@@ -136,6 +136,67 @@ class ApiClient {
 
   Future<void> openDir(String which) => _send('POST', '/v1/open-dir', {'which': which});
 
+  Future<List<DestKey>> keys() async {
+    final json = await _get('/v1/keys');
+    return (json['keys'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => DestKey.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<DestKey> generateKey(String name) async {
+    final json = await _sendJson('POST', '/v1/keys', {'name': name});
+    return DestKey.fromJson(json);
+  }
+
+  Future<DestKey> importKey(String path, {String name = ''}) async {
+    final json = await _sendJson('POST', '/v1/keys/import', {'path': path, 'name': name});
+    return DestKey.fromJson(json);
+  }
+
+  Future<void> deleteKey(String name) async {
+    final uri = Uri.parse('$baseUrl/v1/keys?name=${Uri.encodeQueryComponent(name)}');
+    final res = await http.delete(uri, headers: _headers);
+    _ensure(res);
+  }
+
+  Future<List<Eepsite>> eepsites() async {
+    final json = await _get('/v1/eepsites');
+    return (json['sites'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => Eepsite.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<Eepsite> createEepsite(Map<String, dynamic> body) async {
+    final json = await _sendJson('POST', '/v1/eepsites', body);
+    return Eepsite.fromJson(json);
+  }
+
+  Future<void> startEepsite(String id) => _post('/v1/eepsites/start?id=${Uri.encodeQueryComponent(id)}');
+  Future<void> stopEepsite(String id) => _post('/v1/eepsites/stop?id=${Uri.encodeQueryComponent(id)}');
+
+  Future<void> deleteEepsite(String id) async {
+    final uri = Uri.parse('$baseUrl/v1/eepsites?id=${Uri.encodeQueryComponent(id)}');
+    final res = await http.delete(uri, headers: _headers);
+    _ensure(res);
+  }
+
+  Future<List<String>> eepsiteFiles(String id) async {
+    final json = await _get('/v1/eepsites/files?id=${Uri.encodeQueryComponent(id)}&list=1');
+    return (json['files'] as List? ?? []).map((e) => '$e').toList();
+  }
+
+  Future<String> readEepsiteFile(String id, String path) async {
+    final json = await _get('/v1/eepsites/files?id=${Uri.encodeQueryComponent(id)}&path=${Uri.encodeQueryComponent(path)}');
+    return '${json['text'] ?? ''}';
+  }
+
+  Future<void> writeEepsiteFile(String id, String path, String text) =>
+      _send('PUT', '/v1/eepsites/files', {'id': id, 'path': path, 'text': text});
+
+  Future<void> openEepsiteFolder(String id) => _send('POST', '/v1/eepsites/open', {'id': id});
+
   Future<Map<String, dynamic>> _get(String path) async {
     final res = await http.get(Uri.parse('$baseUrl$path'), headers: _headers);
     _ensure(res);
@@ -148,11 +209,17 @@ class ApiClient {
   }
 
   Future<void> _send(String method, String path, Map<String, dynamic> body) async {
+    await _sendJson(method, path, body);
+  }
+
+  Future<Map<String, dynamic>> _sendJson(String method, String path, Map<String, dynamic> body) async {
     final req = http.Request(method, Uri.parse('$baseUrl$path'))
       ..headers.addAll(_headers)
       ..body = jsonEncode(body);
     final res = await http.Response.fromStream(await req.send());
     _ensure(res);
+    if (res.body.isEmpty) return {};
+    return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
   void _ensure(http.Response res) {

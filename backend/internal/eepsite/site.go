@@ -1,0 +1,735 @@
+package eepsite
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"i2pd-desktop/backend/internal/destkeys"
+	"i2pd-desktop/backend/internal/tunnels"
+)
+
+const starterHTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My I2P Site</title>
+  <style>
+    body { font-family: Georgia, serif; max-width: 42rem; margin: 3rem auto; padding: 0 1.25rem; line-height: 1.5; color: #1b2421; }
+    h1 { font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>Welcome to your eepsite</h1>
+  <p>Edit this page from I2P Desktop → Eepsites → Edit Site.</p>
+</body>
+</html>
+`
+
+var slugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
+
+// Site is a persisted eepsite definition.
+type Site struct {
+	ID               string `json:"id"`
+	Name             string `json:"name"`
+	Slug             string `json:"slug"`
+	Mode             string `json:"mode"`
+	Root             string `json:"root"`
+	ProxyHost        string `json:"proxyHost,omitempty"`
+	ProxyPort        int    `json:"proxyPort,omitempty"`
+	LocalPort        int    `json:"localPort"`
+	Keys             string `json:"keys"`
+	DirectoryListing bool   `json:"directoryListing"`
+	Running          bool   `json:"running"`
+	InboundLength    string `json:"inboundLength,omitempty"`
+	OutboundLength   string `json:"outboundLength,omitempty"`
+	InboundQuantity  string `json:"inboundQuantity,omitempty"`
+	OutboundQuantity string `json:"outboundQuantity,omitempty"`
+	B32              string `json:"b32,omitempty"`
+	Destination      string `json:"destination,omitempty"`
+	LocalURL         string `json:"localUrl,omitempty"`
+	Tunnel           string `json:"tunnel,omitempty"`
+}
+
+type persisted struct {
+	Sites []Site `json:"sites"`
+}
+
+type live struct {
+	server *http.Server
+	ln     net.Listener
+}
+
+// Manager owns eepsite HTTP servers and tunnel wiring.
+type Manager struct {
+	configPath  string
+	sitesRoot   string
+	keysDir     string
+	tunnelsPath string
+	restart     func()
+
+	mu    sync.Mutex
+	sites []Site
+	live  map[string]*live
+}
+
+func New(configPath, sitesRoot, keysDir, tunnelsPath string, restart func()) *Manager {
+	return &Manager{
+		configPath:  configPath,
+		sitesRoot:   sitesRoot,
+		keysDir:     keysDir,
+		tunnelsPath: tunnelsPath,
+		restart:     restart,
+		live:        map[string]*live{},
+	}
+}
+
+func (m *Manager) SetRestart(fn func()) {
+	m.mu.Lock()
+	m.restart = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) Load() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loadLocked()
+}
+
+func (m *Manager) loadLocked() error {
+	raw, err := os.ReadFile(m.configPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			m.sites = []Site{}
+			return nil
+		}
+		return err
+	}
+	var p persisted
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return err
+	}
+	m.sites = p.Sites
+	if m.sites == nil {
+		m.sites = []Site{}
+	}
+	return nil
+}
+
+func (m *Manager) saveLocked() error {
+	if err := os.MkdirAll(filepath.Dir(m.configPath), 0o700); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(persisted{Sites: m.sites}, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := m.configPath + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, m.configPath)
+}
+
+// Restore starts sites that were running when the app last exited.
+func (m *Manager) Restore() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.loadLocked(); err != nil {
+		return err
+	}
+	changed := false
+	for i := range m.sites {
+		m.decorateLocked(&m.sites[i])
+		if m.sites[i].Running {
+			if err := m.startLocked(&m.sites[i]); err != nil {
+				m.sites[i].Running = false
+				changed = true
+			}
+		}
+	}
+	if changed {
+		_ = m.saveLocked()
+	}
+	if err := m.syncTunnelsLocked(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (m *Manager) List() []Site {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Site, len(m.sites))
+	for i := range m.sites {
+		m.decorateLocked(&m.sites[i])
+		out[i] = m.sites[i]
+		out[i].Running = m.live[m.sites[i].ID] != nil
+	}
+	return out
+}
+
+func (m *Manager) decorateLocked(s *Site) {
+	s.Tunnel = tunnelName(s.Slug)
+	if s.LocalPort > 0 {
+		s.LocalURL = fmt.Sprintf("http://127.0.0.1:%d/", s.LocalPort)
+	}
+	if info, err := destkeys.ParseFile(filepath.Join(m.keysDir, s.Keys)); err == nil {
+		s.B32 = info.B32
+		s.Destination = info.Destination
+	}
+}
+
+// CreateRequest is the payload for creating an eepsite.
+type CreateRequest struct {
+	Name             string `json:"name"`
+	Mode             string `json:"mode"`
+	Root             string `json:"root"`
+	ProxyPort        int    `json:"proxyPort"`
+	Keys             string `json:"keys"`
+	GenerateKey      bool   `json:"generateKey"`
+	DirectoryListing bool   `json:"directoryListing"`
+	InboundLength    string `json:"inboundLength"`
+	OutboundLength   string `json:"outboundLength"`
+	InboundQuantity  string `json:"inboundQuantity"`
+	OutboundQuantity string `json:"outboundQuantity"`
+	Start            bool   `json:"start"`
+}
+
+func (m *Manager) Create(req CreateRequest) (Site, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.loadLocked(); err != nil {
+		return Site{}, err
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return Site{}, fmt.Errorf("site name is required")
+	}
+	slug := slugify(name)
+	if !slugRE.MatchString(slug) {
+		return Site{}, fmt.Errorf("site name must contain letters or numbers")
+	}
+	for _, s := range m.sites {
+		if s.Slug == slug {
+			return Site{}, fmt.Errorf("an eepsite named %s already exists", slug)
+		}
+	}
+	mode := req.Mode
+	if mode == "" {
+		mode = "static"
+	}
+	if mode != "static" && mode != "proxy" {
+		return Site{}, fmt.Errorf("mode must be static or proxy")
+	}
+
+	keys := req.Keys
+	if req.GenerateKey || keys == "" {
+		norm, err := destkeys.NormalizeName(slug)
+		if err != nil {
+			return Site{}, err
+		}
+		keys = norm
+		if _, err := os.Stat(filepath.Join(m.keysDir, keys)); err == nil {
+			keys = slug + "-site.dat"
+		}
+		if _, err := destkeys.Generate(filepath.Join(m.keysDir, keys)); err != nil {
+			return Site{}, err
+		}
+	} else {
+		norm, err := destkeys.NormalizeName(keys)
+		if err != nil {
+			return Site{}, err
+		}
+		keys = norm
+		if _, err := destkeys.ParseFile(filepath.Join(m.keysDir, keys)); err != nil {
+			return Site{}, fmt.Errorf("key file %s: %w", keys, err)
+		}
+	}
+
+	root := strings.TrimSpace(req.Root)
+	if mode == "static" {
+		if root == "" {
+			root = filepath.Join(m.sitesRoot, slug)
+		}
+		if err := os.MkdirAll(root, 0o700); err != nil {
+			return Site{}, err
+		}
+		index := filepath.Join(root, "index.html")
+		if _, err := os.Stat(index); os.IsNotExist(err) {
+			if err := os.WriteFile(index, []byte(starterHTML), 0o600); err != nil {
+				return Site{}, err
+			}
+		}
+	} else {
+		if req.ProxyPort <= 0 || req.ProxyPort > 65535 {
+			return Site{}, fmt.Errorf("proxy port is required")
+		}
+	}
+
+	port, err := freePort()
+	if err != nil {
+		return Site{}, err
+	}
+	site := Site{
+		ID:               slug,
+		Name:             name,
+		Slug:             slug,
+		Mode:             mode,
+		Root:             root,
+		ProxyHost:        "127.0.0.1",
+		ProxyPort:        req.ProxyPort,
+		LocalPort:        port,
+		Keys:             keys,
+		DirectoryListing: req.DirectoryListing,
+		InboundLength:    defaultHop(req.InboundLength, "3"),
+		OutboundLength:   defaultHop(req.OutboundLength, "3"),
+		InboundQuantity:  defaultHop(req.InboundQuantity, "5"),
+		OutboundQuantity: defaultHop(req.OutboundQuantity, "5"),
+		Running:          req.Start,
+	}
+	if req.Start {
+		if err := m.startLocked(&site); err != nil {
+			return Site{}, err
+		}
+		site.Running = true
+	}
+	m.sites = append(m.sites, site)
+	if err := m.saveLocked(); err != nil {
+		return Site{}, err
+	}
+	if err := m.syncTunnelsLocked(); err != nil {
+		return Site{}, err
+	}
+	m.decorateLocked(&site)
+	site.Running = m.live[site.ID] != nil
+	if m.restart != nil {
+		m.restart()
+	}
+	return site, nil
+}
+
+func (m *Manager) Start(id string) (Site, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	site, idx, err := m.findLocked(id)
+	if err != nil {
+		return Site{}, err
+	}
+	if err := m.startLocked(site); err != nil {
+		return Site{}, err
+	}
+	site.Running = true
+	m.sites[idx] = *site
+	if err := m.saveLocked(); err != nil {
+		return Site{}, err
+	}
+	if err := m.syncTunnelsLocked(); err != nil {
+		return Site{}, err
+	}
+	m.decorateLocked(site)
+	if m.restart != nil {
+		m.restart()
+	}
+	return *site, nil
+}
+
+func (m *Manager) Stop(id string) (Site, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	site, idx, err := m.findLocked(id)
+	if err != nil {
+		return Site{}, err
+	}
+	m.stopLocked(id)
+	site.Running = false
+	m.sites[idx] = *site
+	if err := m.saveLocked(); err != nil {
+		return Site{}, err
+	}
+	if err := m.syncTunnelsLocked(); err != nil {
+		return Site{}, err
+	}
+	m.decorateLocked(site)
+	if m.restart != nil {
+		m.restart()
+	}
+	return *site, nil
+}
+
+func (m *Manager) Delete(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, idx, err := m.findLocked(id)
+	if err != nil {
+		return err
+	}
+	m.stopLocked(id)
+	m.sites = append(m.sites[:idx], m.sites[idx+1:]...)
+	if err := m.saveLocked(); err != nil {
+		return err
+	}
+	if err := m.syncTunnelsLocked(); err != nil {
+		return err
+	}
+	if m.restart != nil {
+		m.restart()
+	}
+	return nil
+}
+
+func (m *Manager) StopAll() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id := range m.live {
+		m.stopLocked(id)
+	}
+}
+
+func (m *Manager) KeyInUse(name string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, s := range m.sites {
+		if s.Keys == name {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) ListFiles(id string) ([]string, error) {
+	site, err := m.siteCopy(id)
+	if err != nil {
+		return nil, err
+	}
+	if site.Mode != "static" {
+		return nil, fmt.Errorf("file editing is only available for static sites")
+	}
+	var out []string
+	err = filepath.Walk(site.Root, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(site.Root, p)
+		if err != nil {
+			return err
+		}
+		out = append(out, filepath.ToSlash(rel))
+		return nil
+	})
+	return out, err
+}
+
+func (m *Manager) ReadFile(id, rel string) (string, error) {
+	site, err := m.siteCopy(id)
+	if err != nil {
+		return "", err
+	}
+	path, err := safeJoin(site.Root, rel)
+	if err != nil {
+		return "", err
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	if len(raw) > 1<<20 {
+		return "", fmt.Errorf("file is too large to edit")
+	}
+	return string(raw), nil
+}
+
+func (m *Manager) WriteFile(id, rel, content string) error {
+	site, err := m.siteCopy(id)
+	if err != nil {
+		return err
+	}
+	if site.Mode != "static" {
+		return fmt.Errorf("file editing is only available for static sites")
+	}
+	if len(content) > 1<<20 {
+		return fmt.Errorf("file is too large to edit")
+	}
+	path, err := safeJoin(site.Root, rel)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(content), 0o600)
+}
+
+func (m *Manager) siteCopy(id string) (Site, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	site, _, err := m.findLocked(id)
+	if err != nil {
+		return Site{}, err
+	}
+	return *site, nil
+}
+
+func (m *Manager) findLocked(id string) (*Site, int, error) {
+	for i := range m.sites {
+		if m.sites[i].ID == id || m.sites[i].Slug == id {
+			s := m.sites[i]
+			return &s, i, nil
+		}
+	}
+	return nil, -1, fmt.Errorf("eepsite not found")
+}
+
+func (m *Manager) startLocked(site *Site) error {
+	if m.live[site.ID] != nil {
+		return nil
+	}
+	if site.LocalPort <= 0 {
+		port, err := freePort()
+		if err != nil {
+			return err
+		}
+		site.LocalPort = port
+	}
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", site.LocalPort))
+	if err != nil {
+		port, err2 := freePort()
+		if err2 != nil {
+			return err
+		}
+		site.LocalPort = port
+		ln, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", site.LocalPort))
+		if err != nil {
+			return err
+		}
+	}
+	handler, err := m.handlerFor(site)
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	srv := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	m.live[site.ID] = &live{server: srv, ln: ln}
+	go func() { _ = srv.Serve(ln) }()
+	return nil
+}
+
+func (m *Manager) stopLocked(id string) {
+	cur := m.live[id]
+	if cur == nil {
+		return
+	}
+	_ = cur.server.Close()
+	_ = cur.ln.Close()
+	delete(m.live, id)
+}
+
+func (m *Manager) handlerFor(site *Site) (http.Handler, error) {
+	var inner http.Handler
+	if site.Mode == "proxy" {
+		target, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", site.ProxyPort))
+		if err != nil {
+			return nil, err
+		}
+		proxy := httputil.NewSingleHostReverseProxy(target)
+		inner = proxy
+	} else {
+		inner = staticHandler(site.Root, site.DirectoryListing)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Del("Server")
+		inner.ServeHTTP(&stripServer{ResponseWriter: w}, r)
+		w.Header().Del("Server")
+	}), nil
+}
+
+type stripServer struct{ http.ResponseWriter }
+
+func (w *stripServer) WriteHeader(code int) {
+	w.Header().Del("Server")
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *stripServer) Write(b []byte) (int, error) {
+	w.Header().Del("Server")
+	return w.ResponseWriter.Write(b)
+}
+
+func staticHandler(root string, listing bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rel := path.Clean("/" + r.URL.Path)
+		full, err := safeJoin(root, strings.TrimPrefix(rel, "/"))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		info, err := os.Stat(full)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		if info.IsDir() {
+			index := filepath.Join(full, "index.html")
+			if st, err := os.Stat(index); err == nil && !st.IsDir() {
+				serveLocalFile(w, r, index)
+				return
+			}
+			if !listing {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		serveLocalFile(w, r, full)
+	})
+}
+
+func serveLocalFile(w http.ResponseWriter, r *http.Request, path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || info.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+}
+
+func safeJoin(root, rel string) (string, error) {
+	if root == "" {
+		return "", fmt.Errorf("site root is missing")
+	}
+	rel = strings.TrimSpace(rel)
+	if rel == "" || rel == "." {
+		rel = "index.html"
+	}
+	if filepath.IsAbs(rel) || strings.Contains(rel, "..") {
+		return "", fmt.Errorf("invalid path")
+	}
+	cleanRoot, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	full, err := filepath.Abs(filepath.Join(cleanRoot, filepath.FromSlash(rel)))
+	if err != nil {
+		return "", err
+	}
+	sep := string(os.PathSeparator)
+	if full != cleanRoot && !strings.HasPrefix(full, cleanRoot+sep) {
+		return "", fmt.Errorf("path escapes site root")
+	}
+	return full, nil
+}
+
+func (m *Manager) syncTunnelsLocked() error {
+	list, err := tunnels.Load(m.tunnelsPath)
+	if err != nil {
+		return err
+	}
+	keep := list[:0]
+	for _, t := range list {
+		if !strings.HasPrefix(t.Name, "eepsite-") {
+			keep = append(keep, t)
+		}
+	}
+	for _, s := range m.sites {
+		running := m.live[s.ID] != nil || s.Running
+		if !running {
+			continue
+		}
+		keep = append(keep, tunnels.Tunnel{
+			Name:             tunnelName(s.Slug),
+			Type:             "http",
+			Host:             "127.0.0.1",
+			Port:             fmt.Sprintf("%d", s.LocalPort),
+			Keys:             s.Keys,
+			InboundLength:    s.InboundLength,
+			OutboundLength:   s.OutboundLength,
+			InboundQuantity:  s.InboundQuantity,
+			OutboundQuantity: s.OutboundQuantity,
+			SignatureType:    "7",
+		})
+	}
+	return tunnels.Save(m.tunnelsPath, keep)
+}
+
+func tunnelName(slug string) string { return "eepsite-" + slug }
+
+func slugify(name string) string {
+	name = strings.ToLower(strings.TrimSpace(name))
+	var b strings.Builder
+	lastDash := false
+	for _, r := range name {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			lastDash = false
+			continue
+		}
+		if !lastDash {
+			b.WriteByte('-')
+			lastDash = true
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+func defaultHop(v, fallback string) string {
+	if strings.TrimSpace(v) == "" {
+		return fallback
+	}
+	return v
+}
+
+func freePort() (int, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	defer ln.Close()
+	return ln.Addr().(*net.TCPAddr).Port, nil
+}
+
+// ServeForTest exposes the static handler for unit tests.
+func ServeForTest(root string, listing bool) http.Handler {
+	return staticHandler(root, listing)
+}
+
+// CopyFile is a small helper used by import flows.
+func CopyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return err
+	}
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	_, err = io.Copy(out, in)
+	return err
+}

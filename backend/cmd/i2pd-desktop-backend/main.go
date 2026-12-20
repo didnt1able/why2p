@@ -15,6 +15,7 @@ import (
 	"i2pd-desktop/backend/internal/api"
 	"i2pd-desktop/backend/internal/certs"
 	"i2pd-desktop/backend/internal/config"
+	"i2pd-desktop/backend/internal/eepsite"
 	"i2pd-desktop/backend/internal/logs"
 	"i2pd-desktop/backend/internal/process"
 	"i2pd-desktop/backend/internal/xdg"
@@ -58,12 +59,18 @@ func main() {
 	}
 	_, portStr, _ := splitHostPort(ln.Addr().String())
 
+	sites := eepsite.New(dirs.EepsitesConf(), dirs.EepsitesDir(), dirs.I2PDData(), dirs.TunnelsConf(), nil)
+	if err := sites.Restore(); err != nil {
+		fmt.Fprintf(os.Stderr, "eepsites restore: %v\n", err)
+	}
+
 	srv := &api.Server{
-		Dirs:    dirs,
-		Token:   token,
-		Proc:    proc,
-		Logs:    logs.New(dirs.I2PDLog()),
-		PACPort: atoi(portStr),
+		Dirs:     dirs,
+		Token:    token,
+		Proc:     proc,
+		Logs:     logs.New(dirs.I2PDLog()),
+		PACPort:  atoi(portStr),
+		Eepsites: sites,
 	}
 	httpSrv := &http.Server{Handler: srv.Handler()}
 
@@ -72,6 +79,11 @@ func main() {
 			fmt.Fprintf(os.Stderr, "i2pd start: %v\n", err)
 		}
 	}
+	sites.SetRestart(func() {
+		if proc.Running() {
+			_ = proc.Restart()
+		}
+	})
 
 	api.WriteReady(os.Stdout, ln.Addr().String(), token)
 
@@ -99,6 +111,7 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(ctx)
+	sites.StopAll()
 	_ = proc.Stop(8 * time.Second)
 }
 

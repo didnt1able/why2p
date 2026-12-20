@@ -345,6 +345,77 @@ class AddressEntry {
       );
 }
 
+class DestKey {
+  DestKey({
+    required this.name,
+    this.path = '',
+    this.b32 = '',
+    this.destination = '',
+    this.signatureType = 7,
+    this.error = '',
+  });
+  final String name;
+  final String path;
+  final String b32;
+  final String destination;
+  final int signatureType;
+  final String error;
+  factory DestKey.fromJson(Map<String, dynamic> json) => DestKey(
+        name: '${json['name'] ?? ''}',
+        path: '${json['path'] ?? ''}',
+        b32: '${json['b32'] ?? ''}',
+        destination: '${json['destination'] ?? ''}',
+        signatureType: _asInt(json['signatureType']),
+        error: '${json['error'] ?? ''}',
+      );
+}
+
+class Eepsite {
+  Eepsite({
+    required this.id,
+    required this.name,
+    this.slug = '',
+    this.mode = 'static',
+    this.root = '',
+    this.proxyPort = 0,
+    this.localPort = 0,
+    this.keys = '',
+    this.running = false,
+    this.b32 = '',
+    this.destination = '',
+    this.localUrl = '',
+    this.directoryListing = false,
+  });
+  final String id;
+  String name;
+  final String slug;
+  final String mode;
+  final String root;
+  final int proxyPort;
+  final int localPort;
+  final String keys;
+  bool running;
+  final String b32;
+  final String destination;
+  final String localUrl;
+  final bool directoryListing;
+  factory Eepsite.fromJson(Map<String, dynamic> json) => Eepsite(
+        id: '${json['id'] ?? ''}',
+        name: '${json['name'] ?? ''}',
+        slug: '${json['slug'] ?? ''}',
+        mode: '${json['mode'] ?? 'static'}',
+        root: '${json['root'] ?? ''}',
+        proxyPort: _asInt(json['proxyPort']),
+        localPort: _asInt(json['localPort']),
+        keys: '${json['keys'] ?? ''}',
+        running: json['running'] == true,
+        b32: '${json['b32'] ?? ''}',
+        destination: '${json['destination'] ?? ''}',
+        localUrl: '${json['localUrl'] ?? ''}',
+        directoryListing: json['directoryListing'] == true,
+      );
+}
+
 class BrowserInfo {
   BrowserInfo({required this.id, required this.name, required this.kind});
   final String id;

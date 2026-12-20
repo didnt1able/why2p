@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"i2pd-desktop/backend/internal/config"
+	"i2pd-desktop/backend/internal/eepsite"
 	"i2pd-desktop/backend/internal/logs"
 	"i2pd-desktop/backend/internal/process"
 	"i2pd-desktop/backend/internal/xdg"
@@ -34,7 +35,9 @@ func testServer(t *testing.T) (*Server, xdg.Dirs) {
 		t.Fatal(err)
 	}
 	proc := process.New(bin, dirs.I2PDData(), dirs.I2PDConf(), dirs.TunnelsConf(), dirs.I2PDData(), dirs.I2PDLog(), dirs.PIDFile())
-	return &Server{Dirs: dirs, Token: "secret", Proc: proc, Logs: logs.New(dirs.I2PDLog()), PACPort: 18080}, dirs
+	sites := eepsite.New(dirs.EepsitesConf(), dirs.EepsitesDir(), dirs.I2PDData(), dirs.TunnelsConf(), nil)
+	_ = sites.Load()
+	return &Server{Dirs: dirs, Token: "secret", Proc: proc, Logs: logs.New(dirs.I2PDLog()), PACPort: 18080, Eepsites: sites}, dirs
 }
 
 func TestAuthAndInterfaces(t *testing.T) {
@@ -144,6 +147,75 @@ func TestAddressbookDeleteAPI(t *testing.T) {
 	if !bytes.Contains(rr.Body.Bytes(), []byte("reg.i2p")) {
 		t.Fatalf("remaining host missing: %s", rr.Body.String())
 	}
+}
+
+func TestKeysAndEepsitesAPI(t *testing.T) {
+	s, dirs := testServer(t)
+	defer s.Eepsites.StopAll()
+	h := s.Handler()
+
+	body, _ := json.Marshal(map[string]string{"name": "blog"})
+	req := httptest.NewRequest(http.MethodPost, "/v1/keys", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer secret")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("generate key: %s", rr.Body.String())
+	}
+	if !bytes.Contains(rr.Body.Bytes(), []byte(".b32.i2p")) {
+		t.Fatalf("missing b32: %s", rr.Body.String())
+	}
+
+	body, _ = json.Marshal(map[string]any{"name": "API Site", "mode": "static", "keys": "blog.dat", "start": true})
+	req = httptest.NewRequest(http.MethodPost, "/v1/eepsites", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer secret")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("create site: %s", rr.Body.String())
+	}
+	var site map[string]any
+	if err := json.Unmarshal(rr.Body.Bytes(), &site); err != nil {
+		t.Fatal(err)
+	}
+	localURL, _ := site["localUrl"].(string)
+	if localURL == "" {
+		t.Fatalf("missing local url: %s", rr.Body.String())
+	}
+	resp, err := http.Get(localURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("site status %d", resp.StatusCode)
+	}
+
+	req = httptest.NewRequest(http.MethodDelete, "/v1/keys?name=blog.dat", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusConflict {
+		t.Fatalf("expected key delete safeguard, got %d %s", rr.Code, rr.Body.String())
+	}
+
+	id, _ := site["id"].(string)
+	req = httptest.NewRequest(http.MethodGet, "/v1/eepsites/files?id="+id+"&path=index.html", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || !bytes.Contains(rr.Body.Bytes(), []byte("Welcome to your eepsite")) {
+		t.Fatalf("read file: %s", rr.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodDelete, "/v1/eepsites?id="+id, nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("delete site: %s", rr.Body.String())
+	}
+	_ = dirs
 }
 
 func TestListenLocalRejectsPublicBind(t *testing.T) {

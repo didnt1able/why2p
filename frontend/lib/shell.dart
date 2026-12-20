@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'app_controller.dart';
+import 'eepsites_page.dart';
 import 'models.dart';
 import 'widgets.dart';
 
@@ -21,6 +22,7 @@ class _AppShellState extends State<AppShell> {
     (Icons.lan_outlined, Icons.lan, 'Network'),
     (Icons.alt_route_outlined, Icons.alt_route, 'Tunnels'),
     (Icons.menu_book_outlined, Icons.menu_book, 'Addressbook'),
+    (Icons.language_outlined, Icons.language, 'Eepsites'),
     (Icons.hub_outlined, Icons.hub, 'Services'),
     (Icons.travel_explore_outlined, Icons.travel_explore, 'Browser'),
     (Icons.dns_outlined, Icons.dns, 'Router'),
@@ -111,10 +113,12 @@ class _AppShellState extends State<AppShell> {
       case 3:
         return AddressbookPage(controller: c);
       case 4:
-        return ServicesPage(controller: c);
+        return EepsitesPage(controller: c);
       case 5:
-        return BrowserPage(controller: c);
+        return ServicesPage(controller: c);
       case 6:
+        return BrowserPage(controller: c);
+      case 7:
         return RouterPage(controller: c);
       default:
         return LogsPage(controller: c);
@@ -428,17 +432,25 @@ class TunnelsPage extends StatelessWidget {
               ActionChip(label: const Text('UDP client'), onPressed: () => _edit(context, TunnelEntry(name: 'udp-out', type: 'udpclient', port: '1194', destination: 'example.i2p'))),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 18),
           if (controller.tunnels.isEmpty) const Text('No custom tunnels yet. Built-in HTTP and SOCKS proxies live under Services.'),
-          ...controller.tunnels.map((t) => Card(
-                child: ListTile(
-                  title: Text('${t.name}  ·  ${t.type}'),
-                  subtitle: Text([t.destination, t.host, t.port, t.keys].where((e) => e.isNotEmpty).join('  ·  ')),
-                  trailing: Wrap(
-                    children: [
-                      IconButton(onPressed: () => _edit(context, t), icon: const Icon(Icons.edit_outlined)),
-                      IconButton(onPressed: () => controller.run((api) => api.deleteTunnel(t.name)), icon: const Icon(Icons.delete_outline)),
-                    ],
+          ...controller.tunnels.map((t) => Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Card(
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                    minVerticalPadding: 16,
+                    title: Text('${t.name}  ·  ${t.type}'),
+                    subtitle: Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text([t.destination, t.host, t.port, t.keys].where((e) => e.isNotEmpty).join('  ·  ')),
+                    ),
+                    trailing: Wrap(
+                      children: [
+                        IconButton(onPressed: () => _edit(context, t), icon: const Icon(Icons.edit_outlined)),
+                        IconButton(onPressed: () => controller.run((api) => api.deleteTunnel(t.name)), icon: const Icon(Icons.delete_outline)),
+                      ],
+                    ),
                   ),
                 ),
               )),

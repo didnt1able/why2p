@@ -17,6 +17,7 @@ import (
 	"i2pd-desktop/backend/internal/addressbook"
 	"i2pd-desktop/backend/internal/browser"
 	"i2pd-desktop/backend/internal/config"
+	"i2pd-desktop/backend/internal/eepsite"
 	"i2pd-desktop/backend/internal/i2pcontrol"
 	"i2pd-desktop/backend/internal/iniconf"
 	"i2pd-desktop/backend/internal/interfaces"
@@ -28,11 +29,12 @@ import (
 )
 
 type Server struct {
-	Dirs    xdg.Dirs
-	Token   string
-	Proc    *process.Manager
-	Logs    *logs.Reader
-	PACPort int
+	Dirs     xdg.Dirs
+	Token    string
+	Proc     *process.Manager
+	Logs     *logs.Reader
+	PACPort  int
+	Eepsites *eepsite.Manager
 
 	mu      sync.Mutex
 	history []BandwidthSample
@@ -45,14 +47,14 @@ type BandwidthSample struct {
 }
 
 type StatusResponse struct {
-	Process    process.Snapshot   `json:"process"`
+	Process    process.Snapshot       `json:"process"`
 	Router     i2pcontrol.RouterStats `json:"router"`
-	Config     config.RouterConfig `json:"config"`
-	ControlOK  bool               `json:"controlOk"`
-	ControlErr string             `json:"controlErr,omitempty"`
-	History    []BandwidthSample  `json:"history"`
-	Proxies    map[string]string  `json:"proxies"`
-	Paths      map[string]string  `json:"paths"`
+	Config     config.RouterConfig    `json:"config"`
+	ControlOK  bool                   `json:"controlOk"`
+	ControlErr string                 `json:"controlErr,omitempty"`
+	History    []BandwidthSample      `json:"history"`
+	Proxies    map[string]string      `json:"proxies"`
+	Paths      map[string]string      `json:"paths"`
 }
 
 func (s *Server) Handler() http.Handler {
@@ -82,6 +84,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/proxy/health", s.auth(s.handleProxyHealth))
 	mux.HandleFunc("/v1/paths", s.auth(s.handlePaths))
 	mux.HandleFunc("/v1/open-dir", s.auth(s.handleOpenDir))
+	mux.HandleFunc("/v1/keys", s.auth(s.handleKeys))
+	mux.HandleFunc("/v1/keys/import", s.auth(s.handleKeyImport))
+	mux.HandleFunc("/v1/keys/export", s.auth(s.handleKeyExport))
+	mux.HandleFunc("/v1/eepsites", s.auth(s.handleEepsites))
+	mux.HandleFunc("/v1/eepsites/start", s.auth(s.handleEepsiteStart))
+	mux.HandleFunc("/v1/eepsites/stop", s.auth(s.handleEepsiteStop))
+	mux.HandleFunc("/v1/eepsites/files", s.auth(s.handleEepsiteFiles))
+	mux.HandleFunc("/v1/eepsites/open", s.auth(s.handleEepsiteOpen))
 	return mux
 }
 
@@ -467,8 +477,8 @@ func (s *Server) handleSubscriptions(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		writeJSON(w, http.StatusOK, map[string]any{
-			"defaulturl":     f.Get("addressbook", "defaulturl"),
-			"subscriptions":  splitCSV(f.Get("addressbook", "subscriptions")),
+			"defaulturl":    f.Get("addressbook", "defaulturl"),
+			"subscriptions": splitCSV(f.Get("addressbook", "subscriptions")),
 		})
 	case http.MethodPut:
 		var body struct {

@@ -82,4 +82,89 @@ void main() {
     expect(find.text('reg.i2p'), findsOneWidget);
     expect(controller.hosts.any((e) => e.host == 'forum.i2p'), isFalse);
   });
+
+  testWidgets('tunnels tab uses comfortable vertical spacing', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = AppController(demo: true);
+    await controller.boot();
+    await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byIcon(Icons.alt_route_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('irc-out  ·  client'), findsOneWidget);
+    expect(find.text('website  ·  http'), findsOneWidget);
+    final first = tester.getRect(find.text('irc-out  ·  client'));
+    final second = tester.getRect(find.text('website  ·  http'));
+    expect(second.top - first.bottom, greaterThan(24));
+  });
+
+  testWidgets('eepsites and key manager UI', (tester) async {
+    tester.view.physicalSize = const Size(1400, 980);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = AppController(demo: true);
+    await controller.boot();
+    await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.byIcon(Icons.language_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Eepsites'), findsWidgets);
+    expect(find.text('Demo Site'), findsOneWidget);
+    expect(find.text('Running'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('edit-demo-site')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('eepsite-editor')), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.text('Keys'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('demo.dat'), findsOneWidget);
+    expect(find.text('Generate Key File'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('generate-key')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(find.byKey(const Key('key-name')), 'blog');
+    await tester.tap(find.byKey(const Key('confirm-generate-key')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('blog.dat'), findsOneWidget);
+
+    await tester.tap(find.text('Sites'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('create-eepsite')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(find.byKey(const Key('eepsite-name')), 'Notes');
+    await tester.tap(find.byKey(const Key('confirm-create-eepsite')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Notes'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('delete-site-demo-site')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('confirm-delete-site')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Demo Site'), findsNothing);
+    expect(find.text('Notes'), findsOneWidget);
+  });
 }

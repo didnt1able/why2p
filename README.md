@@ -11,6 +11,7 @@ Target desktop: Bazzite / Fedora Atomic (x86_64, KDE Wayland with X11 fallback).
 - Network interface picker (`ifname`, `ifname4`, `ifname6`, `address4`, `address6`)
 - `i2pd.conf` and `tunnels.conf` editors, including raw advanced editing
 - Address book, subscriptions, local `.i2p` hosts, and confirmed delete of any entry
+- Built-in eepsite hosting, static/proxy local servers, and `.dat` destination key management
 - HTTP / SOCKS5 / SAM / I2CP / BOB / I2PControl / web console toggles
 - Isolated I2P browser launch with proxy leak protection
 - Local PAC file and proxy health check

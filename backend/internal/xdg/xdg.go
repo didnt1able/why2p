@@ -42,6 +42,7 @@ func (d Dirs) Ensure() error {
 		filepath.Join(d.Data, "i2pd"),
 		filepath.Join(d.Data, "browser-profile"),
 		filepath.Join(d.Data, "i2pd", "certificates"),
+		filepath.Join(d.Data, "eepsites"),
 		filepath.Join(d.Config, "tunnels.d"),
 	} {
 		if err := os.MkdirAll(p, 0o700); err != nil {
@@ -51,13 +52,13 @@ func (d Dirs) Ensure() error {
 	return nil
 }
 
-func (d Dirs) I2PDConf() string     { return filepath.Join(d.Config, "i2pd.conf") }
-func (d Dirs) TunnelsConf() string  { return filepath.Join(d.Config, "tunnels.conf") }
-func (d Dirs) AppSettings() string  { return filepath.Join(d.Config, "app.json") }
-func (d Dirs) I2PDData() string     { return filepath.Join(d.Data, "i2pd") }
-func (d Dirs) I2PDLog() string      { return filepath.Join(d.Log, "i2pd.log") }
-func (d Dirs) BackendLog() string   { return filepath.Join(d.Log, "backend.log") }
-func (d Dirs) PIDFile() string      { return filepath.Join(d.Data, "i2pd.pid") }
+func (d Dirs) I2PDConf() string    { return filepath.Join(d.Config, "i2pd.conf") }
+func (d Dirs) TunnelsConf() string { return filepath.Join(d.Config, "tunnels.conf") }
+func (d Dirs) AppSettings() string { return filepath.Join(d.Config, "app.json") }
+func (d Dirs) I2PDData() string    { return filepath.Join(d.Data, "i2pd") }
+func (d Dirs) I2PDLog() string     { return filepath.Join(d.Log, "i2pd.log") }
+func (d Dirs) BackendLog() string  { return filepath.Join(d.Log, "backend.log") }
+func (d Dirs) PIDFile() string     { return filepath.Join(d.Data, "i2pd.pid") }
 func (d Dirs) BrowserProfile() string {
 	return filepath.Join(d.Data, "browser-profile")
 }
@@ -65,6 +66,8 @@ func (d Dirs) HostsFile() string { return filepath.Join(d.Data, "i2pd", "hosts.t
 func (d Dirs) AddressbookDir() string {
 	return filepath.Join(d.Data, "i2pd", "addressbook")
 }
+func (d Dirs) EepsitesDir() string  { return filepath.Join(d.Data, "eepsites") }
+func (d Dirs) EepsitesConf() string { return filepath.Join(d.Config, "eepsites.json") }
 
 func envOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {

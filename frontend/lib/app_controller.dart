@@ -20,6 +20,9 @@ class AppController extends ChangeNotifier {
   List<AddressEntry> hosts = [];
   List<BrowserInfo> browsers = [];
   List<LogLine> logs = [];
+  List<Eepsite> eepsites = [];
+  List<DestKey> keys = [];
+  Map<String, String> demoFiles = {};
   String? error;
   bool connecting = true;
   ThemeMode themeMode = ThemeMode.system;
@@ -60,6 +63,34 @@ class AppController extends ChangeNotifier {
         AddressEntry(host: 'forum.i2p', destination: 'BBBB', source: 'local'),
         AddressEntry(host: 'stats.i2p', destination: 'CCCC', source: 'hosts'),
       ];
+      eepsites = [
+        Eepsite(
+          id: 'demo-site',
+          name: 'Demo Site',
+          slug: 'demo-site',
+          mode: 'static',
+          root: '/tmp/demo-site',
+          localPort: 18090,
+          keys: 'demo.dat',
+          running: true,
+          b32: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.b32.i2p',
+          destination: 'DEMOBASE64DESTINATION',
+          localUrl: 'http://127.0.0.1:18090/',
+        ),
+      ];
+      keys = [
+        DestKey(
+          name: 'demo.dat',
+          path: '/tmp/demo.dat',
+          b32: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.b32.i2p',
+          destination: 'DEMOBASE64DESTINATION',
+        ),
+      ];
+      demoFiles = {'demo-site:index.html': '<h1>Welcome to your eepsite</h1>'};
+      tunnels = [
+        TunnelEntry(name: 'irc-out', type: 'client', port: '6668', destination: 'irc.ilita.i2p', keys: 'irc.dat'),
+        TunnelEntry(name: 'website', type: 'http', host: '127.0.0.1', port: '8080', keys: 'website.dat'),
+      ];
       notifyListeners();
       return;
     }
@@ -84,6 +115,8 @@ class AppController extends ChangeNotifier {
       refreshHosts(),
       refreshBrowsers(),
       refreshLogs(),
+      refreshEepsites(),
+      refreshKeys(),
     ]);
   }
 
@@ -132,6 +165,105 @@ class AppController extends ChangeNotifier {
     if (client == null) return;
     logs = await client.logs(level: level, q: q);
     notifyListeners();
+  }
+
+  Future<void> refreshEepsites() async {
+    final client = api;
+    if (client == null) return;
+    eepsites = await client.eepsites();
+    notifyListeners();
+  }
+
+  Future<void> refreshKeys() async {
+    final client = api;
+    if (client == null) return;
+    keys = await client.keys();
+    notifyListeners();
+  }
+
+  Future<void> createEepsite(Map<String, dynamic> body) async {
+    if (demo) {
+      final name = '${body['name'] ?? 'site'}';
+      final slug = name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-');
+      eepsites = [
+        ...eepsites,
+        Eepsite(
+          id: slug,
+          name: name,
+          slug: slug,
+          mode: '${body['mode'] ?? 'static'}',
+          root: '${body['root'] ?? '/tmp/$slug'}',
+          localPort: 18091,
+          keys: '${body['keys'] ?? '$slug.dat'}',
+          running: true,
+          b32: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.b32.i2p',
+          localUrl: 'http://127.0.0.1:18091/',
+        ),
+      ];
+      notifyListeners();
+      return;
+    }
+    await run((api) async {
+      await api.createEepsite(body);
+    });
+  }
+
+  Future<void> setEepsiteRunning(String id, bool running) async {
+    if (demo) {
+      for (final site in eepsites) {
+        if (site.id == id) site.running = running;
+      }
+      notifyListeners();
+      return;
+    }
+    await run((api) => running ? api.startEepsite(id) : api.stopEepsite(id));
+  }
+
+  Future<void> deleteEepsite(String id) async {
+    if (demo) {
+      eepsites = eepsites.where((e) => e.id != id).toList();
+      notifyListeners();
+      return;
+    }
+    await run((api) => api.deleteEepsite(id));
+  }
+
+  Future<void> generateKey(String name) async {
+    if (demo) {
+      final file = name.endsWith('.dat') ? name : '$name.dat';
+      keys = [
+        ...keys,
+        DestKey(name: file, b32: 'cccccccccccccccccccccccccccccccccccccccccccccccccccc.b32.i2p', destination: 'NEWKEYDEST'),
+      ];
+      notifyListeners();
+      return;
+    }
+    await run((api) async {
+      await api.generateKey(name);
+    });
+  }
+
+  Future<void> deleteKey(String name) async {
+    if (demo) {
+      keys = keys.where((e) => e.name != name).toList();
+      notifyListeners();
+      return;
+    }
+    await run((api) => api.deleteKey(name));
+  }
+
+  Future<String> readSiteFile(String id, String path) async {
+    if (demo) return demoFiles['$id:$path'] ?? '';
+    return api!.readEepsiteFile(id, path);
+  }
+
+  Future<void> writeSiteFile(String id, String path, String text) async {
+    if (demo) {
+      demoFiles['$id:$path'] = text;
+      notifyListeners();
+      return;
+    }
+    await run((api) => api.writeEepsiteFile(id, path, text));
   }
 
   Future<void> deleteHost(String host) async {
