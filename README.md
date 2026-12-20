@@ -10,7 +10,7 @@ Target desktop: Bazzite / Fedora Atomic (x86_64, KDE Wayland with X11 fallback).
 - Live status, bandwidth graph, tunnels, peers, and logs
 - Network interface picker (`ifname`, `ifname4`, `ifname6`, `address4`, `address6`)
 - `i2pd.conf` and `tunnels.conf` editors, including raw advanced editing
-- Address book, subscriptions, and local `.i2p` hosts
+- Address book, subscriptions, local `.i2p` hosts, and confirmed delete of any entry
 - HTTP / SOCKS5 / SAM / I2CP / BOB / I2PControl / web console toggles
 - Isolated I2P browser launch with proxy leak protection
 - Local PAC file and proxy health check

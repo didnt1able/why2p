@@ -110,6 +110,42 @@ func TestConfigAndTunnelsAPI(t *testing.T) {
 	}
 }
 
+func TestAddressbookDeleteAPI(t *testing.T) {
+	s, dirs := testServer(t)
+	h := s.Handler()
+	if err := os.MkdirAll(dirs.AddressbookDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dirs.HostsFile(), []byte("reg.i2p=AAAA\nforum.i2p=BBBB\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dirs.AddressbookDir(), "addresses.csv"), []byte("forum.i2p,BBBB\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodDelete, "/v1/addressbook?host=forum.i2p", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("delete: %d %s", rr.Code, rr.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/v1/addressbook", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("list: %s", rr.Body.String())
+	}
+	if bytes.Contains(rr.Body.Bytes(), []byte("forum.i2p")) {
+		t.Fatalf("deleted host still listed: %s", rr.Body.String())
+	}
+	if !bytes.Contains(rr.Body.Bytes(), []byte("reg.i2p")) {
+		t.Fatalf("remaining host missing: %s", rr.Body.String())
+	}
+}
+
 func TestListenLocalRejectsPublicBind(t *testing.T) {
 	if _, err := ListenLocal("0.0.0.0:0"); err == nil {
 		t.Fatal("expected public bind to fail")

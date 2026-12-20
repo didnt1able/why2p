@@ -41,4 +41,45 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Network & Interface'), findsOneWidget);
   });
+
+  testWidgets('addressbook delete confirms and removes the entry', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = AppController(demo: true);
+    await controller.boot();
+    await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.byIcon(Icons.menu_book_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Addressbook'), findsWidgets);
+    expect(find.text('forum.i2p'), findsOneWidget);
+    expect(find.text('reg.i2p'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('delete-forum.i2p')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Delete addressbook entry'), findsOneWidget);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('forum.i2p'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('delete-forum.i2p')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('confirm-delete-host')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('forum.i2p'), findsNothing);
+    expect(find.text('reg.i2p'), findsOneWidget);
+    expect(controller.hosts.any((e) => e.host == 'forum.i2p'), isFalse);
+  });
 }

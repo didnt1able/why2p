@@ -549,6 +549,27 @@ class _AddressbookPageState extends State<AddressbookPage> {
     subs.text = widget.controller.status.config.addressbookSubscriptions;
   }
 
+  Future<void> _confirmDelete(AddressEntry entry) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete addressbook entry'),
+        content: Text('Remove ${entry.host} from the addressbook? This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            key: const Key('confirm-delete-host'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await widget.controller.deleteHost(entry.host);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return PageFrame(
@@ -596,11 +617,12 @@ class _AddressbookPageState extends State<AddressbookPage> {
                               onPressed: () => widget.controller.run((api) => api.launchBrowser(url: 'http://${e.host}/')),
                               icon: const Icon(Icons.open_in_browser),
                             ),
-                            if (e.source == 'local')
-                              IconButton(
-                                onPressed: () => widget.controller.run((api) => api.removeHost(e.host)),
-                                icon: const Icon(Icons.delete_outline),
-                              ),
+                            IconButton(
+                              key: Key('delete-${e.host}'),
+                              tooltip: 'Delete ${e.host}',
+                              onPressed: () => _confirmDelete(e),
+                              icon: const Icon(Icons.delete_outline),
+                            ),
                           ],
                         ),
                       ))

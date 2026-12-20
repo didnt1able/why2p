@@ -96,6 +96,13 @@ curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/interfaces" | pytho
 curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/status" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("state", d["process"]["state"], "ifname", d["config"].get("ifname",""))'
 curl -fsS "http://$ADDR/proxy.pac" | grep -q "127.0.0.1:4444"
 
+echo "==> Addressbook add/delete"
+curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"host":"smoke.i2p","destination":"SMOKEDEST"}' "http://$ADDR/v1/addressbook" >/dev/null
+curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/addressbook?q=smoke" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert any(e["host"]=="smoke.i2p" for e in d["entries"]), d'
+curl -fsS -X DELETE -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/addressbook?host=smoke.i2p" >/dev/null
+curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/addressbook?q=smoke" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert not any(e["host"]=="smoke.i2p" for e in d["entries"]), d'
+
 echo "==> Stopping backend"
 kill -TERM "$BACKEND_PID"
 wait "$BACKEND_PID" || true

@@ -444,7 +444,11 @@ func (s *Server) handleAddressbook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	case http.MethodDelete:
 		host := r.URL.Query().Get("host")
-		if err := addressbook.RemoveLocal(s.Dirs.AddressbookDir(), host); err != nil {
+		if strings.TrimSpace(host) == "" {
+			writeErr(w, http.StatusBadRequest, "host is required")
+			return
+		}
+		if err := addressbook.Remove(s.Dirs.HostsFile(), s.Dirs.AddressbookDir(), host); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}

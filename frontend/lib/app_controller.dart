@@ -55,6 +55,11 @@ class AppController extends ChangeNotifier {
           'sam': '127.0.0.1:7656',
         },
       );
+      hosts = [
+        AddressEntry(host: 'reg.i2p', destination: 'AAAA', source: 'subscription'),
+        AddressEntry(host: 'forum.i2p', destination: 'BBBB', source: 'local'),
+        AddressEntry(host: 'stats.i2p', destination: 'CCCC', source: 'hosts'),
+      ];
       notifyListeners();
       return;
     }
@@ -127,6 +132,15 @@ class AppController extends ChangeNotifier {
     if (client == null) return;
     logs = await client.logs(level: level, q: q);
     notifyListeners();
+  }
+
+  Future<void> deleteHost(String host) async {
+    if (demo) {
+      hosts = hosts.where((e) => e.host != host).toList();
+      notifyListeners();
+      return;
+    }
+    await run((api) => api.removeHost(host));
   }
 
   Future<void> run(Future<void> Function(ApiClient api) action) async {
