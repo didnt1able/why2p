@@ -1,0 +1,265 @@
+package process
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync"
+	"syscall"
+	"time"
+)
+
+type State string
+
+const (
+	StateStopped  State = "stopped"
+	StateStarting State = "starting"
+	StateRunning  State = "running"
+	StateStopping State = "stopping"
+	StateCrashed  State = "crashed"
+)
+
+type Snapshot struct {
+	State     State     `json:"state"`
+	PID       int       `json:"pid"`
+	StartedAt time.Time `json:"startedAt,omitempty"`
+	ExitCode  int       `json:"exitCode"`
+	LastError string    `json:"lastError,omitempty"`
+	Binary    string    `json:"binary"`
+	Version   string    `json:"version,omitempty"`
+}
+
+type Manager struct {
+	mu        sync.Mutex
+	binary    string
+	dataDir   string
+	confPath  string
+	tunPath   string
+	certsDir  string
+	logPath   string
+	pidFile   string
+	cmd       *exec.Cmd
+	state     State
+	startedAt time.Time
+	exitCode  int
+	lastError string
+	version   string
+	waitDone  chan struct{}
+}
+
+func New(binary, dataDir, confPath, tunPath, certsDir, logPath, pidFile string) *Manager {
+	return &Manager{
+		binary:   binary,
+		dataDir:  dataDir,
+		confPath: confPath,
+		tunPath:  tunPath,
+		certsDir: certsDir,
+		logPath:  logPath,
+		pidFile:  pidFile,
+		state:    StateStopped,
+		exitCode: -1,
+	}
+}
+
+func FindBinary() string {
+	if v := os.Getenv("I2PD_DESKTOP_I2PD"); v != "" {
+		return v
+	}
+	if exe, err := os.Executable(); err == nil {
+		candidates := []string{
+			filepath.Join(filepath.Dir(exe), "i2pd"),
+			filepath.Join(filepath.Dir(exe), "..", "lib", "i2pd", "i2pd"),
+		}
+		if appdir := os.Getenv("APPDIR"); appdir != "" {
+			candidates = append([]string{filepath.Join(appdir, "usr", "bin", "i2pd")}, candidates...)
+		}
+		for _, c := range candidates {
+			if st, err := os.Stat(c); err == nil && !st.IsDir() {
+				return c
+			}
+		}
+	}
+	if p, err := exec.LookPath("i2pd"); err == nil {
+		return p
+	}
+	return "i2pd"
+}
+
+func (m *Manager) Binary() string { return m.binary }
+
+func (m *Manager) ProbeVersion() string {
+	cmd := exec.Command(m.binary, "--version")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return ""
+	}
+	m.mu.Lock()
+	m.version = trimVersion(string(out))
+	v := m.version
+	m.mu.Unlock()
+	return v
+}
+
+func (m *Manager) Snapshot() Snapshot {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pid := 0
+	if m.cmd != nil && m.cmd.Process != nil && (m.state == StateRunning || m.state == StateStarting || m.state == StateStopping) {
+		pid = m.cmd.Process.Pid
+	}
+	return Snapshot{
+		State:     m.state,
+		PID:       pid,
+		StartedAt: m.startedAt,
+		ExitCode:  m.exitCode,
+		LastError: m.lastError,
+		Binary:    m.binary,
+		Version:   m.version,
+	}
+}
+
+func (m *Manager) Start() error {
+	m.mu.Lock()
+	if m.state == StateRunning || m.state == StateStarting {
+		m.mu.Unlock()
+		return nil
+	}
+	if _, err := os.Stat(m.binary); err != nil {
+		m.lastError = fmt.Sprintf("i2pd binary not found: %s", m.binary)
+		m.state = StateCrashed
+		m.mu.Unlock()
+		return fmt.Errorf("%s", m.lastError)
+	}
+	if err := os.MkdirAll(m.dataDir, 0o700); err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(m.logPath), 0o700); err != nil {
+		m.mu.Unlock()
+		return err
+	}
+
+	args := []string{
+		"--datadir=" + m.dataDir,
+		"--conf=" + m.confPath,
+		"--tunconf=" + m.tunPath,
+		"--certsdir=" + m.certsDir,
+		"--pidfile=" + m.pidFile,
+		"--logfile=" + m.logPath,
+		"--log=file",
+	}
+	cmd := exec.Command(m.binary, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	logf, err := os.OpenFile(m.logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	cmd.Stdout = logf
+	cmd.Stderr = logf
+	m.state = StateStarting
+	m.lastError = ""
+	m.exitCode = -1
+	if err := cmd.Start(); err != nil {
+		_ = logf.Close()
+		m.state = StateCrashed
+		m.lastError = err.Error()
+		m.mu.Unlock()
+		return err
+	}
+	m.cmd = cmd
+	m.startedAt = time.Now()
+	m.waitDone = make(chan struct{})
+	m.state = StateRunning
+	m.mu.Unlock()
+
+	go m.reap(cmd, logf)
+	return nil
+}
+
+func (m *Manager) reap(cmd *exec.Cmd, logf *os.File) {
+	err := cmd.Wait()
+	_ = logf.Close()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.cmd != cmd {
+		close(m.waitDone)
+		return
+	}
+	code := 0
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		} else {
+			code = -1
+			m.lastError = err.Error()
+		}
+	}
+	m.exitCode = code
+	if m.state == StateStopping {
+		m.state = StateStopped
+	} else if code == 0 {
+		m.state = StateStopped
+	} else {
+		m.state = StateCrashed
+		if m.lastError == "" {
+			m.lastError = fmt.Sprintf("i2pd exited with code %d", code)
+		}
+	}
+	m.cmd = nil
+	close(m.waitDone)
+}
+
+func (m *Manager) Stop(timeout time.Duration) error {
+	m.mu.Lock()
+	if m.cmd == nil || m.cmd.Process == nil {
+		m.state = StateStopped
+		m.mu.Unlock()
+		return nil
+	}
+	cmd := m.cmd
+	done := m.waitDone
+	m.state = StateStopping
+	pid := cmd.Process.Pid
+	m.mu.Unlock()
+
+	_ = syscall.Kill(-pid, syscall.SIGTERM)
+	_ = cmd.Process.Signal(syscall.SIGTERM)
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return nil
+	case <-timer.C:
+		_ = syscall.Kill(-pid, syscall.SIGKILL)
+		_ = cmd.Process.Kill()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+		}
+		return nil
+	}
+}
+
+func (m *Manager) Restart() error {
+	if err := m.Stop(8 * time.Second); err != nil {
+		return err
+	}
+	return m.Start()
+}
+
+func (m *Manager) Running() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.state == StateRunning
+}
+
+func trimVersion(s string) string {
+	s = string([]byte(s))
+	for len(s) > 0 && (s[len(s)-1] == '\n' || s[len(s)-1] == '\r') {
+		s = s[:len(s)-1]
+	}
+	return s
+}

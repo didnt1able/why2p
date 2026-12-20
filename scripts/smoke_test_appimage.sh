@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APPIMAGE="${1:-}"
+if [[ -z "$APPIMAGE" || ! -f "$APPIMAGE" ]]; then
+  echo "usage: $0 path/to/I2PD-Desktop-x86_64.AppImage" >&2
+  exit 1
+fi
+
+WORKDIR="$(mktemp -d)"
+cleanup() {
+  if [[ -n "${BACKEND_PID:-}" ]] && kill -0 "$BACKEND_PID" 2>/dev/null; then
+    kill -TERM "$BACKEND_PID" 2>/dev/null || true
+    wait "$BACKEND_PID" 2>/dev/null || true
+  fi
+  rm -rf "$WORKDIR"
+}
+trap cleanup EXIT
+
+echo "==> Extracting AppImage"
+(
+  cd "$WORKDIR"
+  if ! "$APPIMAGE" --appimage-extract >/dev/null 2>&1; then
+    unsquashfs -d squashfs-root "$APPIMAGE" >/dev/null
+  fi
+)
+ROOT="$WORKDIR/squashfs-root"
+export APPDIR="$ROOT"
+export LD_LIBRARY_PATH="$ROOT/usr/lib:${LD_LIBRARY_PATH:-}"
+
+echo "==> Bundled i2pd --version"
+"$ROOT/usr/bin/i2pd" --version
+
+echo "==> ldd missing libraries"
+missing=0
+for bin in "$ROOT/usr/bin/i2pd" "$ROOT/usr/bin/i2pd-desktop-backend" "$ROOT/usr/lib/i2pd-desktop/i2pd_desktop"; do
+  echo "-- $bin"
+  if ldd "$bin" | grep -q "not found"; then
+    ldd "$bin"
+    missing=1
+  else
+    echo "no missing libraries"
+  fi
+done
+if [[ "$missing" -ne 0 ]]; then
+  echo "missing libraries detected" >&2
+  exit 1
+fi
+
+echo "==> Starting backend against temp XDG dirs"
+export XDG_CONFIG_HOME="$WORKDIR/config"
+export XDG_DATA_HOME="$WORKDIR/data"
+export XDG_CACHE_HOME="$WORKDIR/cache"
+READY_FILE="$WORKDIR/ready.txt"
+"$ROOT/usr/bin/i2pd-desktop-backend" --i2pd "$ROOT/usr/bin/i2pd" --autostart=true --parent-pid $$ >"$READY_FILE" 2>"$WORKDIR/backend.err" &
+BACKEND_PID=$!
+
+for i in $(seq 1 40); do
+  if grep -q I2PD_DESKTOP_READY "$READY_FILE" 2>/dev/null; then
+    break
+  fi
+  sleep 0.25
+done
+if ! grep -q I2PD_DESKTOP_READY "$READY_FILE"; then
+  echo "backend did not become ready" >&2
+  cat "$WORKDIR/backend.err" >&2 || true
+  cat "$READY_FILE" >&2 || true
+  exit 1
+fi
+
+READY_JSON="$(sed -n 's/^I2PD_DESKTOP_READY //p' "$READY_FILE" | head -1)"
+ADDR="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["addr"])' "$READY_JSON")"
+TOKEN="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["token"])' "$READY_JSON")"
+
+echo "==> Waiting for i2pd process"
+I2PD_PID=""
+for i in $(seq 1 40); do
+  STATUS="$(curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/status" || true)"
+  I2PD_PID="$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d.get("process",{}).get("pid") or "")' "$STATUS" 2>/dev/null || true)"
+  STATE="$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d.get("process",{}).get("state") or "")' "$STATUS" 2>/dev/null || true)"
+  if [[ "$STATE" == "running" && -n "$I2PD_PID" ]]; then
+    break
+  fi
+  sleep 0.25
+done
+if [[ -z "$I2PD_PID" ]]; then
+  echo "i2pd did not start" >&2
+  echo "$STATUS" >&2
+  cat "$WORKDIR/backend.err" >&2 || true
+  exit 1
+fi
+echo "i2pd pid $I2PD_PID"
+
+echo "==> Interfaces + status"
+curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/interfaces" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["interfaces"], d; print("interfaces", len(d["interfaces"]))'
+curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/status" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("state", d["process"]["state"], "ifname", d["config"].get("ifname",""))'
+curl -fsS "http://$ADDR/proxy.pac" | grep -q "127.0.0.1:4444"
+
+echo "==> Stopping backend"
+kill -TERM "$BACKEND_PID"
+wait "$BACKEND_PID" || true
+BACKEND_PID=""
+sleep 0.5
+if kill -0 "$I2PD_PID" 2>/dev/null; then
+  echo "orphan i2pd process $I2PD_PID still running" >&2
+  exit 1
+fi
+if pgrep -f "$ROOT/usr/bin/i2pd" >/dev/null; then
+  echo "orphan bundled i2pd still running" >&2
+  pgrep -af "$ROOT/usr/bin/i2pd" >&2 || true
+  exit 1
+fi
+echo "SMOKE_OK"

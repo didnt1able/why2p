@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DIST="$ROOT/dist"
+APPDIR="$DIST/AppDir"
+I2PD_VERSION="${I2PD_VERSION:-3.0.0.1}"
+TOOLS="${APPIMAGE_TOOLS:-/opt/appimage-tools}"
+JOBS="${JOBS:-2}"
+
+need() { command -v "$1" >/dev/null || { echo "missing $1" >&2; exit 1; }; }
+need go
+need cmake
+need g++
+need python3
+
+export PATH="${FLUTTER_ROOT:-/opt/flutter}/bin:$PATH"
+need flutter
+
+mkdir -p "$DIST" "$ROOT/third_party/i2pd" "$TOOLS"
+
+echo "==> Building i2pd $I2PD_VERSION"
+if [[ ! -x "$ROOT/third_party/i2pd/i2pd" ]]; then
+  SRC="$DIST/i2pd-src"
+  if [[ ! -d "$SRC/.git" ]]; then
+    rm -rf "$SRC"
+    git clone --depth 1 --branch "$I2PD_VERSION" https://github.com/PurpleI2P/i2pd.git "$SRC" \
+      || git clone --depth 1 --branch 3.0.0 https://github.com/PurpleI2P/i2pd.git "$SRC"
+  fi
+  cmake -S "$SRC/build" -B "$DIST/i2pd-build" \
+    -DCMAKE_BUILD_TYPE=Release -DWITH_UPNP=ON -DWITH_LIBRARY=OFF -DWITH_BINARY=ON -DWITH_TORRENTS=OFF
+  cmake --build "$DIST/i2pd-build" -j"$JOBS"
+  install -m 755 "$DIST/i2pd-build/i2pd" "$ROOT/third_party/i2pd/i2pd"
+  mkdir -p "$ROOT/third_party/i2pd/certificates"
+  cp -a "$SRC/contrib/certificates/." "$ROOT/third_party/i2pd/certificates/"
+fi
+if [[ ! -d "$ROOT/third_party/i2pd/certificates/reseed" ]]; then
+  SRC="$DIST/i2pd-src"
+  if [[ ! -d "$SRC/contrib/certificates" ]]; then
+    rm -rf "$SRC"
+    git clone --depth 1 --branch "$I2PD_VERSION" https://github.com/PurpleI2P/i2pd.git "$SRC" \
+      || git clone --depth 1 --branch 3.0.0 https://github.com/PurpleI2P/i2pd.git "$SRC"
+  fi
+  mkdir -p "$ROOT/third_party/i2pd/certificates"
+  cp -a "$SRC/contrib/certificates/." "$ROOT/third_party/i2pd/certificates/"
+fi
+
+echo "==> Building Go backend"
+mkdir -p "$ROOT/backend/bin"
+(cd "$ROOT/backend" && go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/i2pd-desktop-backend ./cmd/i2pd-desktop-backend)
+
+echo "==> Building Flutter Linux release"
+(cd "$ROOT/frontend" && flutter pub get && flutter analyze && flutter test && flutter build linux --release)
+
+echo "==> Assembling AppDir"
+rm -rf "$APPDIR"
+mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/lib/i2pd-desktop" "$APPDIR/usr/share/i2pd" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
+
+python3 "$ROOT/scripts/generate_icon.py"
+install -m 755 "$ROOT/packaging/AppRun" "$APPDIR/AppRun"
+install -m 644 "$ROOT/packaging/i2pd-desktop.desktop" "$APPDIR/i2pd-desktop.desktop"
+install -m 644 "$ROOT/packaging/i2pd-desktop.desktop" "$APPDIR/usr/share/applications/i2pd-desktop.desktop"
+install -m 644 "$ROOT/packaging/i2pd-desktop.png" "$APPDIR/i2pd-desktop.png"
+install -m 644 "$ROOT/packaging/i2pd-desktop.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/i2pd-desktop.png"
+install -m 755 "$ROOT/backend/bin/i2pd-desktop-backend" "$APPDIR/usr/bin/i2pd-desktop-backend"
+install -m 755 "$ROOT/third_party/i2pd/i2pd" "$APPDIR/usr/bin/i2pd"
+if [[ -d "$ROOT/third_party/i2pd/certificates" ]]; then
+  cp -a "$ROOT/third_party/i2pd/certificates" "$APPDIR/usr/share/i2pd/certificates"
+fi
+
+FLUTTER_BUNDLE="$ROOT/frontend/build/linux/x64/release/bundle"
+cp -a "$FLUTTER_BUNDLE/." "$APPDIR/usr/lib/i2pd-desktop/"
+
+echo "==> Bundling non-system shared libraries for i2pd"
+bundle_libs() {
+  local bin="$1"
+  ldd "$bin" | awk '/=>/ {print $3}' | while read -r lib; do
+    [[ -f "$lib" ]] || continue
+    base="$(basename "$lib")"
+    case "$base" in
+      libc.so.*|libm.so.*|libpthread.so.*|libdl.so.*|librt.so.*|ld-linux*.so.*|libresolv.so.*|libanl.so.*|libutil.so.*)
+        continue ;;
+      libGL.so.*|libGLX.so.*|libGLdispatch.so.*|libX11.so.*|libX11-xcb.so.*|libxcb.so.*|libwayland-*.so.*)
+        continue ;;
+    esac
+    if [[ ! -e "$APPDIR/usr/lib/$base" ]]; then
+      cp -L "$lib" "$APPDIR/usr/lib/$base"
+    fi
+  done
+}
+bundle_libs "$APPDIR/usr/bin/i2pd"
+# Recurse one level for bundled libs' own non-system deps.
+for lib in "$APPDIR/usr/lib/"*.so*; do
+  [[ -e "$lib" ]] || continue
+  bundle_libs "$lib"
+done
+
+# Flutter engine libraries stay next to the Flutter binary; also expose them on LD_LIBRARY_PATH.
+if [[ -d "$APPDIR/usr/lib/i2pd-desktop/lib" ]]; then
+  cp -a "$APPDIR/usr/lib/i2pd-desktop/lib/." "$APPDIR/usr/lib/"
+fi
+
+echo "==> Fetching AppImage tools if needed"
+if [[ ! -x "$TOOLS/appimagetool/AppRun" ]]; then
+  mkdir -p "$TOOLS"
+  curl -fL --retry 4 -o "$TOOLS/appimagetool-x86_64.AppImage" \
+    https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+  chmod +x "$TOOLS/appimagetool-x86_64.AppImage"
+  (cd "$TOOLS" && ./appimagetool-x86_64.AppImage --appimage-extract >/dev/null && rm -rf appimagetool && mv squashfs-root appimagetool)
+fi
+
+echo "==> Creating AppImage"
+OUT="$DIST/I2PD-Desktop-x86_64.AppImage"
+rm -f "$OUT"
+ARCH=x86_64 "$TOOLS/appimagetool/AppRun" "$APPDIR" "$OUT"
+chmod +x "$OUT"
+echo "Wrote $OUT"
+ls -l "$OUT"

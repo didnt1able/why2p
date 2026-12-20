@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+HERE="$(dirname "$(readlink -f "$0")")"
+export APPDIR="${APPDIR:-$HERE}"
+export PATH="$APPDIR/usr/bin:$PATH"
+export LD_LIBRARY_PATH="$APPDIR/usr/lib:${LD_LIBRARY_PATH:-}"
+export I2PD_DESKTOP_BACKEND="$APPDIR/usr/bin/i2pd-desktop-backend"
+export I2PD_DESKTOP_I2PD="$APPDIR/usr/bin/i2pd"
+export I2PD_DESKTOP_CERTS="$APPDIR/usr/share/i2pd/certificates"
+exec "$APPDIR/usr/lib/i2pd-desktop/i2pd_desktop" "$@"

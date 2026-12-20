@@ -1,0 +1,77 @@
+package process
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func writeFakeI2PD(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "i2pd")
+	script := `#!/bin/bash
+if [[ "$1" == "--version" ]]; then
+  echo "i2pd version 0.0.0-fake"
+  exit 0
+fi
+logfile=""
+for arg in "$@"; do
+  case "$arg" in
+    --logfile=*) logfile="${arg#--logfile=}" ;;
+  esac
+done
+if [[ -n "$logfile" ]]; then
+  echo "$(date +%T) info fake i2pd started" >> "$logfile"
+fi
+trap 'echo stopped >> "$logfile"; exit 0' TERM INT
+while true; do sleep 0.2; done
+`
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestStartStopAndCrash(t *testing.T) {
+	bin := writeFakeI2PD(t)
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "i2pd.log")
+	m := New(bin, dir, filepath.Join(dir, "i2pd.conf"), filepath.Join(dir, "tunnels.conf"), dir, logPath, filepath.Join(dir, "i2pd.pid"))
+	if v := m.ProbeVersion(); v == "" {
+		t.Fatal("expected version")
+	}
+	if err := m.Start(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && !m.Running() {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !m.Running() {
+		t.Fatalf("not running: %+v", m.Snapshot())
+	}
+	if err := m.Stop(3 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if m.Snapshot().State != StateStopped {
+		t.Fatalf("state after stop: %s", m.Snapshot().State)
+	}
+
+	crash := filepath.Join(dir, "crash-i2pd")
+	if err := os.WriteFile(crash, []byte("#!/bin/bash\nexit 7\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m2 := New(crash, dir, filepath.Join(dir, "i2pd.conf"), filepath.Join(dir, "tunnels.conf"), dir, logPath, filepath.Join(dir, "i2pd.pid"))
+	if err := m2.Start(); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && m2.Snapshot().State != StateCrashed {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if m2.Snapshot().State != StateCrashed {
+		t.Fatalf("expected crash, got %+v", m2.Snapshot())
+	}
+}

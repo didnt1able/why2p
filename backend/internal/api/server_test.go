@@ -1,0 +1,117 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"i2pd-desktop/backend/internal/config"
+	"i2pd-desktop/backend/internal/logs"
+	"i2pd-desktop/backend/internal/process"
+	"i2pd-desktop/backend/internal/xdg"
+)
+
+func testServer(t *testing.T) (*Server, xdg.Dirs) {
+	t.Helper()
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "cache"))
+	dirs, err := xdg.Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.EnsureFiles(dirs); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(root, "i2pd")
+	script := "#!/bin/bash\nif [[ \"$1\" == \"--version\" ]]; then echo fake; exit 0; fi\ntrap 'exit 0' TERM INT\nwhile true; do sleep 0.2; done\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	proc := process.New(bin, dirs.I2PDData(), dirs.I2PDConf(), dirs.TunnelsConf(), dirs.I2PDData(), dirs.I2PDLog(), dirs.PIDFile())
+	return &Server{Dirs: dirs, Token: "secret", Proc: proc, Logs: logs.New(dirs.I2PDLog()), PACPort: 18080}, dirs
+}
+
+func TestAuthAndInterfaces(t *testing.T) {
+	s, _ := testServer(t)
+	h := s.Handler()
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/interfaces", nil)
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", rr.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/v1/interfaces", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("interfaces: %d %s", rr.Code, rr.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/proxy.pac", nil)
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || !bytes.Contains(rr.Body.Bytes(), []byte(".i2p")) {
+		t.Fatalf("pac: %d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestConfigAndTunnelsAPI(t *testing.T) {
+	s, _ := testServer(t)
+	h := s.Handler()
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/config", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("config get: %s", rr.Body.String())
+	}
+
+	body, _ := json.Marshal(map[string]any{
+		"name": "site", "type": "http", "host": "127.0.0.1", "port": "8080", "keys": "site.dat",
+	})
+	req = httptest.NewRequest(http.MethodPost, "/v1/tunnels", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer secret")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("tunnel add: %s", rr.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/v1/router/start", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("start: %s", rr.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodGet, "/v1/status", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status: %s", rr.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodPost, "/v1/router/stop", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("stop: %s", rr.Body.String())
+	}
+}
+
+func TestListenLocalRejectsPublicBind(t *testing.T) {
+	if _, err := ListenLocal("0.0.0.0:0"); err == nil {
+		t.Fatal("expected public bind to fail")
+	}
+}

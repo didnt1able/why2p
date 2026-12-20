@@ -1,0 +1,396 @@
+class RouterStats {
+  RouterStats({
+    this.version = '',
+    this.ready = false,
+    this.netStatusText = 'Offline',
+    this.uptimeMs = 0,
+    this.inboundBps = 0,
+    this.outboundBps = 0,
+    this.knownPeers = 0,
+    this.activePeers = 0,
+    this.floodfills = 0,
+    this.participatingTunnels = 0,
+    this.inboundTunnels = 0,
+    this.outboundTunnels = 0,
+    this.tunnelSuccessRate = 0,
+  });
+
+  final String version;
+  final bool ready;
+  final String netStatusText;
+  final int uptimeMs;
+  final double inboundBps;
+  final double outboundBps;
+  final int knownPeers;
+  final int activePeers;
+  final int floodfills;
+  final int participatingTunnels;
+  final int inboundTunnels;
+  final int outboundTunnels;
+  final int tunnelSuccessRate;
+
+  factory RouterStats.fromJson(Map<String, dynamic>? json) {
+    json ??= {};
+    return RouterStats(
+      version: '${json['version'] ?? ''}',
+      ready: json['ready'] == true,
+      netStatusText: '${json['netStatusText'] ?? 'Unknown'}',
+      uptimeMs: _asInt(json['uptimeMs']),
+      inboundBps: _asDouble(json['inboundBps']),
+      outboundBps: _asDouble(json['outboundBps']),
+      knownPeers: _asInt(json['knownPeers']),
+      activePeers: _asInt(json['activePeers']),
+      floodfills: _asInt(json['floodfills']),
+      participatingTunnels: _asInt(json['participatingTunnels']),
+      inboundTunnels: _asInt(json['inboundTunnels']),
+      outboundTunnels: _asInt(json['outboundTunnels']),
+      tunnelSuccessRate: _asInt(json['tunnelSuccessRate']),
+    );
+  }
+}
+
+class ProcessStatus {
+  ProcessStatus({this.state = 'stopped', this.pid = 0, this.version = '', this.lastError = ''});
+  final String state;
+  final int pid;
+  final String version;
+  final String lastError;
+
+  factory ProcessStatus.fromJson(Map<String, dynamic>? json) {
+    json ??= {};
+    return ProcessStatus(
+      state: '${json['state'] ?? 'stopped'}',
+      pid: _asInt(json['pid']),
+      version: '${json['version'] ?? ''}',
+      lastError: '${json['lastError'] ?? ''}',
+    );
+  }
+}
+
+class BandwidthSample {
+  BandwidthSample({required this.t, required this.inboundBps, required this.outboundBps});
+  final int t;
+  final double inboundBps;
+  final double outboundBps;
+
+  factory BandwidthSample.fromJson(Map<String, dynamic> json) => BandwidthSample(
+        t: _asInt(json['t']),
+        inboundBps: _asDouble(json['inboundBps']),
+        outboundBps: _asDouble(json['outboundBps']),
+      );
+}
+
+class ServiceConfig {
+  ServiceConfig({this.enabled = false, this.address = '127.0.0.1', this.port = 0});
+  bool enabled;
+  String address;
+  int port;
+
+  factory ServiceConfig.fromJson(Map<String, dynamic>? json) {
+    json ??= {};
+    return ServiceConfig(
+      enabled: json['enabled'] == true,
+      address: '${json['address'] ?? '127.0.0.1'}',
+      port: _asInt(json['port']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'enabled': enabled, 'address': address, 'port': port};
+}
+
+class AppRouterConfig {
+  AppRouterConfig();
+
+  String ifname = '';
+  String ifname4 = '';
+  String ifname6 = '';
+  String address4 = '';
+  String address6 = '';
+  String port = '';
+  bool ipv4 = true;
+  bool ipv6 = false;
+  bool nat = true;
+  bool notransit = false;
+  bool floodfill = false;
+  String bandwidth = 'L';
+  int share = 100;
+  bool upnp = true;
+  String loglevel = 'info';
+  ServiceConfig httpproxy = ServiceConfig(enabled: true, port: 4444);
+  ServiceConfig socksproxy = ServiceConfig(enabled: true, port: 4447);
+  ServiceConfig sam = ServiceConfig(enabled: true, port: 7656);
+  ServiceConfig i2cp = ServiceConfig(port: 7654);
+  ServiceConfig bob = ServiceConfig(port: 2827);
+  ServiceConfig i2pcontrol = ServiceConfig(enabled: true, port: 7650);
+  ServiceConfig webconsole = ServiceConfig(enabled: true, port: 7070);
+  String httpOutproxy = '';
+  String socksOutproxy = '';
+  bool socksOutproxyEnabled = false;
+  String reseedUrls = '';
+  bool reseedVerify = true;
+  bool addressbookEnabled = true;
+  String addressbookDefaultUrl = '';
+  String addressbookSubscriptions = '';
+
+  factory AppRouterConfig.fromJson(Map<String, dynamic>? json) {
+    final c = AppRouterConfig();
+    if (json == null) return c;
+    c.ifname = '${json['ifname'] ?? ''}';
+    c.ifname4 = '${json['ifname4'] ?? ''}';
+    c.ifname6 = '${json['ifname6'] ?? ''}';
+    c.address4 = '${json['address4'] ?? ''}';
+    c.address6 = '${json['address6'] ?? ''}';
+    c.port = '${json['port'] ?? ''}';
+    c.ipv4 = json['ipv4'] != false;
+    c.ipv6 = json['ipv6'] == true;
+    c.nat = json['nat'] != false;
+    c.notransit = json['notransit'] == true;
+    c.floodfill = json['floodfill'] == true;
+    c.bandwidth = '${json['bandwidth'] ?? 'L'}';
+    c.share = _asInt(json['share'] ?? 100);
+    c.upnp = json['upnp'] != false;
+    c.loglevel = '${json['loglevel'] ?? 'info'}';
+    c.httpproxy = ServiceConfig.fromJson(json['httpproxy'] as Map<String, dynamic>?);
+    c.socksproxy = ServiceConfig.fromJson(json['socksproxy'] as Map<String, dynamic>?);
+    c.sam = ServiceConfig.fromJson(json['sam'] as Map<String, dynamic>?);
+    c.i2cp = ServiceConfig.fromJson(json['i2cp'] as Map<String, dynamic>?);
+    c.bob = ServiceConfig.fromJson(json['bob'] as Map<String, dynamic>?);
+    c.i2pcontrol = ServiceConfig.fromJson(json['i2pcontrol'] as Map<String, dynamic>?);
+    c.webconsole = ServiceConfig.fromJson(json['webconsole'] as Map<String, dynamic>?);
+    c.httpOutproxy = '${json['httpOutproxy'] ?? ''}';
+    c.socksOutproxy = '${json['socksOutproxy'] ?? ''}';
+    c.socksOutproxyEnabled = json['socksOutproxyEnabled'] == true;
+    c.reseedUrls = '${json['reseedUrls'] ?? ''}';
+    c.reseedVerify = json['reseedVerify'] != false;
+    c.addressbookEnabled = json['addressbookEnabled'] != false;
+    c.addressbookDefaultUrl = '${json['addressbookDefaultUrl'] ?? ''}';
+    c.addressbookSubscriptions = '${json['addressbookSubscriptions'] ?? ''}';
+    return c;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'ifname': ifname,
+        'ifname4': ifname4,
+        'ifname6': ifname6,
+        'address4': address4,
+        'address6': address6,
+        'port': port,
+        'ipv4': ipv4,
+        'ipv6': ipv6,
+        'nat': nat,
+        'notransit': notransit,
+        'floodfill': floodfill,
+        'bandwidth': bandwidth,
+        'share': share,
+        'upnp': upnp,
+        'loglevel': loglevel,
+        'httpproxy': httpproxy.toJson(),
+        'socksproxy': socksproxy.toJson(),
+        'sam': sam.toJson(),
+        'i2cp': i2cp.toJson(),
+        'bob': bob.toJson(),
+        'i2pcontrol': i2pcontrol.toJson(),
+        'webconsole': webconsole.toJson(),
+        'httpOutproxy': httpOutproxy,
+        'socksOutproxy': socksOutproxy,
+        'socksOutproxyEnabled': socksOutproxyEnabled,
+        'reseedUrls': reseedUrls,
+        'reseedVerify': reseedVerify,
+        'addressbookEnabled': addressbookEnabled,
+        'addressbookDefaultUrl': addressbookDefaultUrl,
+        'addressbookSubscriptions': addressbookSubscriptions,
+      };
+}
+
+class StatusSnapshot {
+  StatusSnapshot({
+    ProcessStatus? process,
+    RouterStats? router,
+    AppRouterConfig? config,
+    this.controlOk = false,
+    this.controlErr = '',
+    List<BandwidthSample>? history,
+    Map<String, String>? proxies,
+  })  : process = process ?? ProcessStatus(),
+        router = router ?? RouterStats(),
+        config = config ?? AppRouterConfig(),
+        history = history ?? const [],
+        proxies = proxies ?? const {};
+
+  final ProcessStatus process;
+  final RouterStats router;
+  final AppRouterConfig config;
+  final bool controlOk;
+  final String controlErr;
+  final List<BandwidthSample> history;
+  final Map<String, String> proxies;
+
+  factory StatusSnapshot.fromJson(Map<String, dynamic> json) {
+    final history = (json['history'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => BandwidthSample.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    final proxies = <String, String>{};
+    (json['proxies'] as Map? ?? {}).forEach((k, v) => proxies['$k'] = '$v');
+    return StatusSnapshot(
+      process: ProcessStatus.fromJson(json['process'] as Map<String, dynamic>?),
+      router: RouterStats.fromJson(json['router'] as Map<String, dynamic>?),
+      config: AppRouterConfig.fromJson(json['config'] as Map<String, dynamic>?),
+      controlOk: json['controlOk'] == true,
+      controlErr: '${json['controlErr'] ?? ''}',
+      history: history,
+      proxies: proxies,
+    );
+  }
+}
+
+class HostInterface {
+  HostInterface({
+    required this.name,
+    required this.up,
+    required this.loopback,
+    required this.pointToPoint,
+    required this.addresses,
+  });
+  final String name;
+  final bool up;
+  final bool loopback;
+  final bool pointToPoint;
+  final List<String> addresses;
+
+  factory HostInterface.fromJson(Map<String, dynamic> json) {
+    final addrs = (json['addresses'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => '${e['ip']}')
+        .toList();
+    return HostInterface(
+      name: '${json['name']}',
+      up: json['up'] == true,
+      loopback: json['loopback'] == true,
+      pointToPoint: json['pointToPoint'] == true,
+      addresses: addrs,
+    );
+  }
+}
+
+class TunnelEntry {
+  TunnelEntry({
+    this.name = '',
+    this.type = 'client',
+    this.address = '127.0.0.1',
+    this.host = '127.0.0.1',
+    this.port = '',
+    this.destination = '',
+    this.keys = '',
+    this.inport = '',
+    this.inboundLength = '3',
+    this.outboundLength = '3',
+    this.inboundQuantity = '5',
+    this.outboundQuantity = '5',
+  });
+
+  String name;
+  String type;
+  String address;
+  String host;
+  String port;
+  String destination;
+  String keys;
+  String inport;
+  String inboundLength;
+  String outboundLength;
+  String inboundQuantity;
+  String outboundQuantity;
+
+  factory TunnelEntry.fromJson(Map<String, dynamic> json) => TunnelEntry(
+        name: '${json['name'] ?? ''}',
+        type: '${json['type'] ?? 'client'}',
+        address: '${json['address'] ?? ''}',
+        host: '${json['host'] ?? ''}',
+        port: '${json['port'] ?? ''}',
+        destination: '${json['destination'] ?? ''}',
+        keys: '${json['keys'] ?? ''}',
+        inport: '${json['inport'] ?? ''}',
+        inboundLength: '${json['inboundLength'] ?? ''}',
+        outboundLength: '${json['outboundLength'] ?? ''}',
+        inboundQuantity: '${json['inboundQuantity'] ?? ''}',
+        outboundQuantity: '${json['outboundQuantity'] ?? ''}',
+      );
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'type': type,
+        'address': address,
+        'host': host,
+        'port': port,
+        'destination': destination,
+        'keys': keys,
+        'inport': inport,
+        'inboundLength': inboundLength,
+        'outboundLength': outboundLength,
+        'inboundQuantity': inboundQuantity,
+        'outboundQuantity': outboundQuantity,
+      };
+}
+
+class AddressEntry {
+  AddressEntry({required this.host, required this.destination, required this.source});
+  final String host;
+  final String destination;
+  final String source;
+  factory AddressEntry.fromJson(Map<String, dynamic> json) => AddressEntry(
+        host: '${json['host']}',
+        destination: '${json['destination']}',
+        source: '${json['source']}',
+      );
+}
+
+class BrowserInfo {
+  BrowserInfo({required this.id, required this.name, required this.kind});
+  final String id;
+  final String name;
+  final String kind;
+  factory BrowserInfo.fromJson(Map<String, dynamic> json) => BrowserInfo(
+        id: '${json['id']}',
+        name: '${json['name']}',
+        kind: '${json['kind']}',
+      );
+}
+
+class LogLine {
+  LogLine({required this.raw, required this.level});
+  final String raw;
+  final String level;
+  factory LogLine.fromJson(Map<String, dynamic> json) => LogLine(
+        raw: '${json['raw'] ?? ''}',
+        level: '${json['level'] ?? 'info'}',
+      );
+}
+
+int _asInt(dynamic v) {
+  if (v is int) return v;
+  if (v is double) return v.toInt();
+  return int.tryParse('$v') ?? 0;
+}
+
+double _asDouble(dynamic v) {
+  if (v is double) return v;
+  if (v is int) return v.toDouble();
+  return double.tryParse('$v') ?? 0;
+}
+
+String formatUptime(int ms) {
+  final d = Duration(milliseconds: ms);
+  final h = d.inHours;
+  final m = d.inMinutes.remainder(60);
+  final s = d.inSeconds.remainder(60);
+  if (h > 0) return '${h}h ${m}m';
+  if (m > 0) return '${m}m ${s}s';
+  return '${s}s';
+}
+
+String formatRate(double bps) {
+  final kb = bps / 1024.0;
+  if (kb >= 1024) return '${(kb / 1024).toStringAsFixed(2)} MB/s';
+  return '${kb.toStringAsFixed(1)} KB/s';
+}

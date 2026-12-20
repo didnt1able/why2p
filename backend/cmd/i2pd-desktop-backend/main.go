@@ -1,0 +1,145 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"flag"
+	"fmt"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"i2pd-desktop/backend/internal/api"
+	"i2pd-desktop/backend/internal/certs"
+	"i2pd-desktop/backend/internal/config"
+	"i2pd-desktop/backend/internal/logs"
+	"i2pd-desktop/backend/internal/process"
+	"i2pd-desktop/backend/internal/xdg"
+)
+
+func main() {
+	listen := flag.String("listen", "127.0.0.1:0", "local API listen address")
+	tokenFlag := flag.String("token", "", "bearer token (generated if empty)")
+	parentPID := flag.Int("parent-pid", 0, "exit when this parent PID disappears")
+	autostart := flag.Bool("autostart", true, "start i2pd on launch")
+	i2pdBin := flag.String("i2pd", "", "path to i2pd binary")
+	flag.Parse()
+
+	dirs, err := xdg.Resolve()
+	if err != nil {
+		fatal(err)
+	}
+	if err := config.EnsureFiles(dirs); err != nil {
+		fatal(err)
+	}
+	_ = certs.Install(certs.FindSource(), api.CertsDir(dirs))
+
+	bin := *i2pdBin
+	if bin == "" {
+		bin = process.FindBinary()
+	}
+	proc := process.New(bin, dirs.I2PDData(), dirs.I2PDConf(), dirs.TunnelsConf(), api.CertsDir(dirs), dirs.I2PDLog(), dirs.PIDFile())
+	proc.ProbeVersion()
+
+	token := *tokenFlag
+	if token == "" {
+		token = os.Getenv("I2PD_DESKTOP_TOKEN")
+	}
+	if token == "" {
+		token = randomToken()
+	}
+
+	ln, err := api.ListenLocal(*listen)
+	if err != nil {
+		fatal(err)
+	}
+	_, portStr, _ := splitHostPort(ln.Addr().String())
+
+	srv := &api.Server{
+		Dirs:    dirs,
+		Token:   token,
+		Proc:    proc,
+		Logs:    logs.New(dirs.I2PDLog()),
+		PACPort: atoi(portStr),
+	}
+	httpSrv := &http.Server{Handler: srv.Handler()}
+
+	if *autostart {
+		if err := proc.Start(); err != nil {
+			fmt.Fprintf(os.Stderr, "i2pd start: %v\n", err)
+		}
+	}
+
+	api.WriteReady(os.Stdout, ln.Addr().String(), token)
+
+	go func() {
+		if err := httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
+			fmt.Fprintf(os.Stderr, "api: %v\n", err)
+		}
+	}()
+
+	sig := make(chan os.Signal, 2)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	stop := make(chan struct{})
+
+	if *parentPID > 0 {
+		go watchParent(*parentPID, stop)
+	} else if ppid := os.Getppid(); ppid > 1 {
+		go watchParent(ppid, stop)
+	}
+
+	select {
+	case <-sig:
+	case <-stop:
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = httpSrv.Shutdown(ctx)
+	_ = proc.Stop(8 * time.Second)
+}
+
+func watchParent(pid int, stop chan struct{}) {
+	ticker := time.NewTicker(1 * time.Second)
+	defer ticker.Stop()
+	for range ticker.C {
+		if err := syscall.Kill(pid, 0); err != nil {
+			close(stop)
+			return
+		}
+	}
+}
+
+func randomToken() string {
+	var b [24]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+func fatal(err error) {
+	fmt.Fprintln(os.Stderr, err)
+	os.Exit(1)
+}
+
+func splitHostPort(addr string) (string, string, error) {
+	for i := len(addr) - 1; i >= 0; i-- {
+		if addr[i] == ':' {
+			return addr[:i], addr[i+1:], nil
+		}
+	}
+	return addr, "", fmt.Errorf("bad addr")
+}
+
+func atoi(s string) int {
+	n := 0
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return n
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n
+}
