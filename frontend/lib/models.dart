@@ -503,6 +503,8 @@ class RouteReport {
     this.ipv4 = '',
     this.defaultIfname = '',
     this.isDefaultRoute = true,
+    this.routedVia = '',
+    this.status = 'ok',
     this.warning = '',
     this.commands = const [],
   });
@@ -510,6 +512,8 @@ class RouteReport {
   final String ipv4;
   final String defaultIfname;
   final bool isDefaultRoute;
+  final String routedVia;
+  final String status;
   final String warning;
   final List<String> commands;
   factory RouteReport.fromJson(Map<String, dynamic>? json) {
@@ -519,6 +523,8 @@ class RouteReport {
       ipv4: '${json['ipv4'] ?? ''}',
       defaultIfname: '${json['defaultIfname'] ?? ''}',
       isDefaultRoute: json['isDefaultRoute'] != false,
+      routedVia: '${json['routedVia'] ?? ''}',
+      status: '${json['status'] ?? 'ok'}',
       warning: '${json['warning'] ?? ''}',
       commands: (json['commands'] as List? ?? []).map((e) => '$e').toList(),
     );

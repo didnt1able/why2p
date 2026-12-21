@@ -49,6 +49,10 @@ void main() {
     expect(find.byKey(const Key('perf-stealth')), findsOneWidget);
     expect(find.byKey(const Key('nat-card')), findsOneWidget);
     expect(find.byKey(const Key('route-warning')), findsOneWidget);
+    expect(find.byKey(const Key('recheck-route')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('recheck-route')));
+    await tester.pump();
+    expect(find.byKey(const Key('route-warning')), findsOneWidget);
   });
 
   testWidgets('addressbook delete confirms and removes the entry', (

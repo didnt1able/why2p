@@ -65,7 +65,14 @@ class _AppShellState extends State<AppShell> {
                       child: NavigationRail(
                         selectedIndex: index,
                         extended: extended,
-                        onDestinationSelected: (i) => setState(() => index = i),
+                        onDestinationSelected: (i) {
+                          setState(() => index = i);
+                          if (i == 1) {
+                            widget.controller.refreshDiagnostics(
+                              widget.controller.status.config.ifname,
+                            );
+                          }
+                        },
                         leading: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 16),
                           child: Column(
@@ -500,6 +507,9 @@ class _NetworkPageState extends State<NetworkPage> {
   void initState() {
     super.initState();
     _sync();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.controller.refreshDiagnostics(ifname);
+    });
   }
 
   void _sync() {
@@ -531,6 +541,12 @@ class _NetworkPageState extends State<NetworkPage> {
     return PageFrame(
       title: 'Network & Interface',
       actions: [
+        OutlinedButton(
+          key: const Key('recheck-route'),
+          onPressed: () => widget.controller.refreshDiagnostics(ifname),
+          child: const Text('Recheck route'),
+        ),
+        const SizedBox(width: 8),
         FilledButton(
           onPressed: () async {
             cfg.port = port.text.trim();
@@ -614,6 +630,19 @@ class _NetworkPageState extends State<NetworkPage> {
             ),
           ),
           const SizedBox(height: 12),
+          if (route.isDefaultRoute && route.ifname.isNotEmpty)
+            Card(
+              key: const Key('route-ok'),
+              color: Theme.of(context).colorScheme.primaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  'Routed via ${route.routedVia.isEmpty ? route.ifname : route.routedVia}',
+                ),
+              ),
+            ),
+          if (route.isDefaultRoute && route.ifname.isNotEmpty)
+            const SizedBox(height: 12),
           if (!route.isDefaultRoute && route.warning.isNotEmpty)
             Card(
               key: const Key('route-warning'),

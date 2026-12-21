@@ -319,9 +319,10 @@ class AppController extends ChangeNotifier {
         ipv4: '10.8.0.2',
         defaultIfname: 'eth0',
         isDefaultRoute: false,
+        status: 'warning',
         warning: 'wg0 is not the default route (currently eth0). Add policy routing so return traffic leaves through the same interface.',
         commands: const [
-          'sudo ip rule add from 10.8.0.2 table 100',
+          'sudo ip rule add from 10.8.0.2/32 table 100',
           'sudo ip route add default dev wg0 table 100',
         ],
       );
@@ -398,10 +399,11 @@ class AppController extends ChangeNotifier {
           ipv4: '10.8.0.2',
           defaultIfname: 'eth0',
           isDefaultRoute: false,
+          status: 'warning',
           warning:
               '$ifname is not the default route (currently eth0). Add policy routing so return traffic leaves through the same interface.',
           commands: [
-            'sudo ip rule add from 10.8.0.2 table 100',
+            'sudo ip rule add from 10.8.0.2/32 table 100',
             'sudo ip route add default dev $ifname table 100',
           ],
         );
