@@ -150,10 +150,11 @@ static gboolean my_application_local_command_line(GApplication* application,
     return TRUE;
   }
 
+  // A previous instance is stopped before this process starts. Do not hand
+  // the launch back to a remote primary and exit: that left the old window
+  // in place and made a relaunch look like a no-op.
   if (g_application_get_is_remote(application)) {
-    g_application_activate(application);
-    *exit_status = 0;
-    return TRUE;
+    g_warning("I2P Desktop is still registered on the session bus; opening this process anyway");
   }
 
   g_application_activate(application);
@@ -210,6 +211,7 @@ MyApplication* my_application_new() {
   // the application to be recognized beyond its binary name.
   g_set_prgname(APPLICATION_ID);
 
-  return MY_APPLICATION(g_object_new(my_application_get_type(),
-                                     "application-id", APPLICATION_ID, nullptr));
+  return MY_APPLICATION(g_object_new(
+      my_application_get_type(), "application-id", APPLICATION_ID, "flags",
+      G_APPLICATION_NON_UNIQUE, nullptr));
 }

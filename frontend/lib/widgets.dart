@@ -251,15 +251,8 @@ class _ChartPainter extends CustomPainter {
 }
 
 class TunnelVisualizer extends StatefulWidget {
-  const TunnelVisualizer({
-    super.key,
-    required this.inbound,
-    required this.outbound,
-    required this.transit,
-  });
-  final int inbound;
-  final int outbound;
-  final int transit;
+  const TunnelVisualizer({super.key, required this.tunnels});
+  final List<LiveTunnel> tunnels;
 
   @override
   State<TunnelVisualizer> createState() => _TunnelVisualizerState();
@@ -268,13 +261,14 @@ class TunnelVisualizer extends StatefulWidget {
 class _TunnelVisualizerState extends State<TunnelVisualizer>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+  String? selected;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1800),
+      duration: const Duration(milliseconds: 2200),
     )..repeat();
   }
 
@@ -287,77 +281,164 @@ class _TunnelVisualizerState extends State<TunnelVisualizer>
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final inbound = _of('inbound');
+    final outbound = _of('outbound');
+    final transit = _of('transit');
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
+        child: AnimatedBuilder(
+          animation: _controller,
+          builder: (context, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Tunnel activity',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Inbound ${inbound.length}   Outbound ${outbound.length}   Transit ${transit.length}',
+              ),
+              const SizedBox(height: 12),
+              _lane(
+                keyName: 'lane-inbound',
+                title: 'Inbound',
+                caption: 'Gateway → Hop → You',
+                tunnels: inbound,
+                color: scheme.primary,
+              ),
+              _lane(
+                keyName: 'lane-outbound',
+                title: 'Outbound',
+                caption: 'You → Hop → Endpoint',
+                tunnels: outbound,
+                color: scheme.tertiary,
+              ),
+              _lane(
+                keyName: 'lane-transit',
+                title: 'Transit',
+                caption: 'Peer → You → Peer',
+                tunnels: transit,
+                color: scheme.secondary,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Gateway   Hop   You   Endpoint   Peer',
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<LiveTunnel> _of(String direction) =>
+      widget.tunnels.where((t) => t.direction == direction).toList();
+
+  Widget _lane({
+    required String keyName,
+    required String title,
+    required String caption,
+    required List<LiveTunnel> tunnels,
+    required Color color,
+  }) {
+    return Padding(
+      key: Key(keyName),
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: Theme.of(context).textTheme.titleSmall),
+          Text(caption, style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 6),
+          if (tunnels.isEmpty)
+            Text(
+              'No $title tunnels',
+              style: Theme.of(context).textTheme.bodySmall,
+            )
+          else
+            for (final tunnel in tunnels) _route(tunnel, color),
+        ],
+      ),
+    );
+  }
+
+  Widget _route(LiveTunnel tunnel, Color color) {
+    final open = selected == tunnel.id;
+    return InkWell(
+      key: Key('route-${tunnel.id}'),
+      onTap: () => setState(() => selected = open ? null : tunnel.id),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Tunnel activity',
-              style: Theme.of(context).textTheme.titleMedium,
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                for (var i = 0; i < tunnel.hops.length; i++) ...[
+                  if (i > 0) _packet(color, i, tunnel.hops.length),
+                  _node(tunnel.hops[i], color),
+                ],
+              ],
             ),
-            const SizedBox(height: 12),
-            AnimatedBuilder(
-              animation: _controller,
-              builder: (context, _) => CustomPaint(
-                painter: _TunnelPainter(
-                  progress: _controller.value,
-                  inbound: widget.inbound,
-                  outbound: widget.outbound,
-                  transit: widget.transit,
-                  color: scheme.primary,
+            if (open)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '${tunnel.id} · ${tunnel.state} · ${tunnel.bytes.isEmpty ? 'no byte count' : tunnel.bytes} · ${tunnel.hops.map((h) => h.label).join(' → ')}',
+                  key: Key('route-detail-${tunnel.id}'),
                 ),
-                child: const SizedBox(height: 92, width: double.infinity),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Inbound ${widget.inbound}   Outbound ${widget.outbound}   Transit ${widget.transit}',
-            ),
           ],
         ),
       ),
     );
   }
-}
 
-class _TunnelPainter extends CustomPainter {
-  _TunnelPainter({
-    required this.progress,
-    required this.inbound,
-    required this.outbound,
-    required this.transit,
-    required this.color,
-  });
-  final double progress;
-  final int inbound;
-  final int outbound;
-  final int transit;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    void lane(double y, int count, Color c) {
-      final paint = Paint()
-        ..color = c
-        ..strokeWidth = 3
-        ..style = PaintingStyle.stroke;
-      canvas.drawLine(Offset(12, y), Offset(size.width - 12, y), paint);
-      final hops = math.max(3, math.min(6, count == 0 ? 3 : count));
-      for (var i = 0; i < hops; i++) {
-        final x = 12 + (size.width - 24) * ((i + progress) % hops) / hops;
-        canvas.drawCircle(Offset(x, y), 5, Paint()..color = c);
-      }
-    }
-
-    lane(22, inbound, color);
-    lane(46, outbound, color.withValues(alpha: 0.75));
-    lane(70, transit, color.withValues(alpha: 0.5));
+  Widget _node(LiveHop hop, Color color) {
+    final you = hop.label == 'You';
+    final fg = you ? color : null;
+    return Tooltip(
+      message: '${hop.role}: ${hop.label}',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: you
+                  ? color.withValues(alpha: 0.18)
+                  : color.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: color.withValues(alpha: you ? 0.9 : 0.45),
+              ),
+            ),
+            child: Text(
+              hop.label,
+              style: TextStyle(color: fg, fontWeight: FontWeight.w600),
+            ),
+          ),
+          Text(hop.role, style: Theme.of(context).textTheme.labelSmall),
+        ],
+      ),
+    );
   }
 
-  @override
-  bool shouldRepaint(covariant _TunnelPainter oldDelegate) => true;
+  Widget _packet(Color color, int index, int hops) {
+    final slot = (_controller.value * hops).floor() % hops;
+    final lit = slot == index;
+    return Icon(
+      Icons.arrow_right_alt,
+      size: 18,
+      color: color.withValues(alpha: lit ? 1 : 0.28),
+    );
+  }
 }
 
 class MetricTile extends StatelessWidget {

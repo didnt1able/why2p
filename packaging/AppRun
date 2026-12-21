@@ -7,4 +7,11 @@ export LD_LIBRARY_PATH="$APPDIR/usr/lib:${LD_LIBRARY_PATH:-}"
 export I2PD_DESKTOP_BACKEND="$APPDIR/usr/bin/i2pd-desktop-backend"
 export I2PD_DESKTOP_I2PD="$APPDIR/usr/bin/i2pd"
 export I2PD_DESKTOP_CERTS="$APPDIR/usr/share/i2pd/certificates"
+# Stop a previous desktop, backend, and managed i2pd before GTK registers
+# this process. Registration is non-unique, so a leftover bus name must not
+# make this launch hand the window to the old instance and exit.
+BACKEND="$APPDIR/usr/bin/i2pd-desktop-backend"
+if [[ -x "$BACKEND" ]]; then
+  "$BACKEND" --takeover-only || true
+fi
 exec "$APPDIR/usr/lib/i2pd-desktop/i2pd_desktop" "$@"

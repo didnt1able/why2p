@@ -1,8 +1,7 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'app_controller.dart';
-import 'command_palette.dart';
 import 'directory_page.dart';
 import 'eepsites_page.dart';
 import 'main.dart';
@@ -44,101 +43,87 @@ class _AppShellState extends State<AppShell> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncTray());
     final extended = MediaQuery.sizeOf(context).width > 1180;
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
-            _openPalette(context),
-      },
-      child: Focus(
-        autofocus: true,
-        child: Scaffold(
-          body: Row(
-            children: [
-              SizedBox(
-                width: extended ? 228 : 88,
-                child: SingleChildScrollView(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: MediaQuery.sizeOf(context).height,
-                    ),
-                    child: IntrinsicHeight(
-                      child: NavigationRail(
-                        selectedIndex: index,
-                        extended: extended,
-                        onDestinationSelected: (i) {
-                          setState(() => index = i);
-                          if (i == 1) {
-                            widget.controller.refreshDiagnostics(
-                              widget.controller.status.config.ifname,
-                            );
-                          }
-                        },
-                        leading: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: Column(
-                            children: [
-                              const Icon(Icons.security, size: 28),
-                              const SizedBox(height: 6),
-                              Text(
-                                'I2P',
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                            ],
+    return Scaffold(
+      body: Row(
+        children: [
+          SizedBox(
+            width: extended ? 228 : 88,
+            child: SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: MediaQuery.sizeOf(context).height,
+                ),
+                child: IntrinsicHeight(
+                  child: NavigationRail(
+                    selectedIndex: index,
+                    extended: extended,
+                    onDestinationSelected: (i) {
+                      setState(() => index = i);
+                      if (i == 1) {
+                        widget.controller.refreshDiagnostics(
+                          widget.controller.status.config.ifname,
+                        );
+                      }
+                    },
+                    leading: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: Column(
+                        children: [
+                          const Icon(Icons.security, size: 28),
+                          const SizedBox(height: 6),
+                          Text(
+                            'I2P',
+                            style: Theme.of(context).textTheme.titleMedium,
                           ),
-                        ),
-                        trailing: Padding(
-                          padding: const EdgeInsets.only(top: 18, bottom: 16),
-                          child: Column(
-                            children: [
-                              IconButton(
-                                tooltip: 'Command palette (Ctrl+K)',
-                                onPressed: () => _openPalette(context),
-                                icon: const Icon(Icons.search),
-                              ),
-                              IconButton(
-                                tooltip: 'Theme',
-                                onPressed: () {
-                                  final next = switch (c.themeMode) {
-                                    ThemeMode.system => ThemeMode.light,
-                                    ThemeMode.light => ThemeMode.dark,
-                                    ThemeMode.dark => ThemeMode.system,
-                                  };
-                                  c.setTheme(next);
-                                },
-                                icon: Icon(switch (c.themeMode) {
-                                  ThemeMode.light => Icons.light_mode,
-                                  ThemeMode.dark => Icons.dark_mode,
-                                  ThemeMode.system => Icons.brightness_auto,
-                                }),
-                              ),
-                            ],
-                          ),
-                        ),
-                        destinations: [
-                          for (final d in destinations)
-                            NavigationRailDestination(
-                              icon: Icon(d.$1),
-                              selectedIcon: Icon(d.$2),
-                              label: Text(d.$3),
-                            ),
                         ],
                       ),
                     ),
+                    trailing: Padding(
+                      padding: const EdgeInsets.only(top: 18, bottom: 16),
+                      child: Column(
+                        children: [
+                          IconButton(
+                            tooltip: 'Theme',
+                            onPressed: () {
+                              final next = switch (c.themeMode) {
+                                ThemeMode.system => ThemeMode.light,
+                                ThemeMode.light => ThemeMode.dark,
+                                ThemeMode.dark => ThemeMode.system,
+                              };
+                              c.setTheme(next);
+                            },
+                            icon: Icon(switch (c.themeMode) {
+                              ThemeMode.light => Icons.light_mode,
+                              ThemeMode.dark => Icons.dark_mode,
+                              ThemeMode.system => Icons.brightness_auto,
+                            }),
+                          ),
+                        ],
+                      ),
+                    ),
+                    destinations: [
+                      for (final d in destinations)
+                        NavigationRailDestination(
+                          icon: Icon(d.$1),
+                          selectedIcon: Icon(d.$2),
+                          label: Text(d.$3),
+                        ),
+                    ],
                   ),
                 ),
               ),
-              const VerticalDivider(width: 1),
-              Expanded(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 280),
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
-                  child: KeyedSubtree(key: ValueKey(index), child: _page(c)),
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
+          const VerticalDivider(width: 1),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 280),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: KeyedSubtree(key: ValueKey(index), child: _page(c)),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -183,74 +168,6 @@ class _AppShellState extends State<AppShell> {
     } finally {
       _trayBusy = false;
     }
-  }
-
-  Future<void> _openPalette(BuildContext context) async {
-    final c = widget.controller;
-    await showCommandPalette(context, [
-      for (var i = 0; i < destinations.length; i++)
-        PaletteAction(
-          'tab-$i',
-          'Go to ${destinations[i].$3}',
-          () => setState(() => index = i),
-        ),
-      PaletteAction('start', 'Start router', () => c.run((api) => api.start())),
-      PaletteAction('stop', 'Stop router', () => c.run((api) => api.stop())),
-      PaletteAction(
-        'restart',
-        'Restart router',
-        () => c.run((api) => api.restart()),
-      ),
-      PaletteAction(
-        'browser',
-        'Launch I2P Browser',
-        () => c.run((api) => api.launchBrowser(ephemeral: c.ephemeralBrowser)),
-      ),
-      PaletteAction(
-        'ephemeral',
-        'Launch ephemeral I2P Browser',
-        () => c.run((api) => api.launchBrowser(ephemeral: true)),
-      ),
-      PaletteAction(
-        'eepsite',
-        'Create an eepsite',
-        () => setState(() => index = 5),
-      ),
-      PaletteAction(
-        'key',
-        'Generate a .dat key',
-        () => setState(() => index = 5),
-      ),
-      PaletteAction(
-        'stats',
-        'Open stats.i2p',
-        () => c.run((api) => api.launchBrowser(url: 'http://stats.i2p/')),
-      ),
-      for (final host in c.hosts)
-        PaletteAction(
-          'host-${host.host}',
-          'Open ${host.host}',
-          () => c.run(
-            (api) => api.launchBrowser(
-              url: 'http://${host.host}/',
-              ephemeral: c.ephemeralBrowser,
-            ),
-          ),
-        ),
-      PaletteAction('theme', 'Switch theme', () {
-        final next = switch (c.themeMode) {
-          ThemeMode.system => ThemeMode.light,
-          ThemeMode.light => ThemeMode.dark,
-          ThemeMode.dark => ThemeMode.system,
-        };
-        c.setTheme(next);
-      }),
-      PaletteAction('accent', 'Cycle accent color', () {
-        const accents = ['teal', 'indigo', 'amber', 'rose', 'slate'];
-        final i = accents.indexOf(c.accent);
-        c.setAccent(accents[(i + 1) % accents.length]);
-      }),
-    ]);
   }
 
   Widget _page(AppController c) {
@@ -346,8 +263,22 @@ class DashboardPage extends StatelessWidget {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              '${s.router.netStatusText}  ·  ${_shortVersion(s.process.version.isEmpty ? s.router.version : s.process.version)}',
+                              '${controller.reachabilityLabel.isEmpty ? s.router.netStatusText : controller.reachabilityLabel}  ·  ${_shortVersion(s.process.version.isEmpty ? s.router.version : s.process.version)}',
                             ),
+                            if (controller
+                                .reachabilityExplanation
+                                .isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                controller.reachabilityExplanation,
+                                key: const Key('reachability-explanation'),
+                              ),
+                            ],
+                            if (controller.reachabilityDetail.isNotEmpty)
+                              Text(
+                                controller.reachabilityDetail,
+                                key: const Key('reachability-detail'),
+                              ),
                             const SizedBox(height: 8),
                             Wrap(
                               spacing: 8,
@@ -423,11 +354,7 @@ class DashboardPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
-          TunnelVisualizer(
-            inbound: s.router.inboundTunnels,
-            outbound: s.router.outboundTunnels,
-            transit: s.router.participatingTunnels,
-          ),
+          TunnelVisualizer(tunnels: controller.liveTunnels),
           const SizedBox(height: 16),
           GridView.count(
             crossAxisCount: MediaQuery.sizeOf(context).width > 1100 ? 4 : 2,
@@ -526,9 +453,26 @@ class _NetworkPageState extends State<NetworkPage> {
   }
 
   Future<void> _applyPreset(String id) async {
-    await widget.controller.applyPerfPreset(id);
+    final msg = await widget.controller.applyPerfPreset(id);
     if (!mounted) return;
     setState(_sync);
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  String? _activePresetId() {
+    final current = widget.controller.status.config;
+    for (final preset in widget.controller.perfPresets) {
+      final share = int.tryParse('${preset['share']}') ?? -1;
+      if ('${preset['bandwidth']}' == current.bandwidth &&
+          share == current.share &&
+          preset['notransit'] == current.notransit &&
+          preset['floodfill'] == current.floodfill) {
+        return '${preset['id']}';
+      }
+    }
+    return null;
   }
 
   @override
@@ -538,13 +482,40 @@ class _NetworkPageState extends State<NetworkPage> {
     final firewalled = widget.controller.diagnosticsStatus
         .toLowerCase()
         .contains('firewalled');
+    final activePreset = _activePresetId();
+    final natLabel = widget.controller.reachabilityLabel.isEmpty
+        ? widget.controller.diagnosticsStatus
+        : widget.controller.reachabilityLabel;
     return PageFrame(
       title: 'Network & Interface',
       actions: [
         OutlinedButton(
           key: const Key('recheck-route'),
-          onPressed: () => widget.controller.refreshDiagnostics(ifname),
-          child: const Text('Recheck route'),
+          onPressed: widget.controller.routeChecking
+              ? null
+              : () async {
+                  final msg = await widget.controller.refreshDiagnostics(
+                    ifname,
+                  );
+                  if (!context.mounted) return;
+                  final messenger = ScaffoldMessenger.of(context);
+                  messenger.clearSnackBars();
+                  messenger.showSnackBar(SnackBar(content: Text(msg)));
+                },
+          child: widget.controller.routeChecking
+              ? const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    SizedBox(width: 8),
+                    Text('Checking route'),
+                  ],
+                )
+              : const Text('Recheck route'),
         ),
         const SizedBox(width: 8),
         FilledButton(
@@ -566,9 +537,16 @@ class _NetworkPageState extends State<NetworkPage> {
       ],
       child: ListView(
         children: [
-          Text(
-            'Performance presets',
-            style: Theme.of(context).textTheme.titleMedium,
+          Row(
+            children: [
+              Text(
+                'Performance presets',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(width: 8),
+              if (activePreset == null)
+                const Chip(key: Key('perf-custom'), label: Text('Custom')),
+            ],
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -580,19 +558,45 @@ class _NetworkPageState extends State<NetworkPage> {
                   width: 240,
                   child: HoverCard(
                     onTap: () => _applyPreset('${preset['id']}'),
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${preset['name']}',
-                            key: Key('perf-${preset['id']}'),
-                            style: Theme.of(context).textTheme.titleSmall,
-                          ),
-                          const SizedBox(height: 6),
-                          Text('${preset['summary'] ?? ''}'),
-                        ],
+                    child: Container(
+                      key: activePreset == '${preset['id']}'
+                          ? Key('perf-active-${preset['id']}')
+                          : null,
+                      decoration: BoxDecoration(
+                        color: activePreset == '${preset['id']}'
+                            ? Theme.of(context).colorScheme.primaryContainer
+                                  .withValues(alpha: 0.55)
+                            : null,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: activePreset == '${preset['id']}'
+                              ? Theme.of(context).colorScheme.primary
+                              : Colors.transparent,
+                          width: 2,
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${preset['name']}',
+                              key: Key('perf-${preset['id']}'),
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                            if (activePreset == '${preset['id']}')
+                              Text(
+                                'Active',
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.primary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            const SizedBox(height: 6),
+                            Text('${preset['summary'] ?? ''}'),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -612,7 +616,17 @@ class _NetworkPageState extends State<NetworkPage> {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 8),
-                  Text('Status: ${widget.controller.diagnosticsStatus}'),
+                  Text('Status: $natLabel', key: const Key('nat-status')),
+                  if (widget.controller.reachabilityExplanation.isNotEmpty)
+                    Text(
+                      widget.controller.reachabilityExplanation,
+                      key: const Key('nat-explanation'),
+                    ),
+                  if (widget.controller.reachabilityDetail.isNotEmpty)
+                    Text(
+                      widget.controller.reachabilityDetail,
+                      key: const Key('nat-detail'),
+                    ),
                   Text(
                     'Listening port: ${widget.controller.diagnosticsPort.isEmpty ? 'auto' : widget.controller.diagnosticsPort}',
                   ),
@@ -665,6 +679,39 @@ class _NetworkPageState extends State<NetworkPage> {
             ),
           if (!route.isDefaultRoute && route.warning.isNotEmpty)
             const SizedBox(height: 12),
+          Card(
+            key: const Key('route-summary'),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (widget.controller.routeChecking)
+                    const LinearProgressIndicator(),
+                  Text(
+                    widget.controller.routeCheckedAt == null
+                        ? 'Not checked yet'
+                        : formatChecked(widget.controller.routeCheckedAt!),
+                    key: const Key('route-checked'),
+                  ),
+                  Text(
+                    'Interface ${route.ifname.isEmpty ? 'default route' : route.ifname}',
+                  ),
+                  Text('Source ${route.ipv4.isEmpty ? 'none' : route.ipv4}'),
+                  Text(
+                    route.routeLine.isEmpty ? 'Route pending' : route.routeLine,
+                    key: const Key('route-line'),
+                  ),
+                  if (route.ruleLine.isNotEmpty) Text(route.ruleLine),
+                  if (route.table.isNotEmpty) Text('Table ${route.table}'),
+                  Text(
+                    route.isDefaultRoute ? 'Verdict: OK' : 'Verdict: warning',
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -760,6 +807,7 @@ class _NetworkPageState extends State<NetworkPage> {
             children: [
               Expanded(
                 child: TextField(
+                  key: const Key('bandwidth-field'),
                   controller: bandwidth,
                   decoration: const InputDecoration(
                     labelText: 'Bandwidth (L/O/P/X or KB/s)',
@@ -851,12 +899,20 @@ class _NetworkPageState extends State<NetworkPage> {
   }
 }
 
-class TunnelsPage extends StatelessWidget {
+class TunnelsPage extends StatefulWidget {
   const TunnelsPage({super.key, required this.controller});
   final AppController controller;
 
   @override
+  State<TunnelsPage> createState() => _TunnelsPageState();
+}
+
+class _TunnelsPageState extends State<TunnelsPage> {
+  final Map<String, bool> _pendingEnabled = {};
+
+  @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
     return PageFrame(
       title: 'Tunnels',
       actions: [
@@ -871,6 +927,10 @@ class TunnelsPage extends StatelessWidget {
           Text(
             'One-click presets',
             style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Apply turns a tunnel on, or off when it is already on. A disabled tunnel stays in this list and is left out of the file i2pd loads until you enable it again.',
           ),
           const SizedBox(height: 10),
           Wrap(
@@ -894,12 +954,21 @@ class TunnelsPage extends StatelessWidget {
                           const SizedBox(height: 6),
                           Text('${preset['description'] ?? ''}'),
                           const SizedBox(height: 10),
+                          Text(
+                            _presetState(preset),
+                            key: Key('preset-state-${preset['id']}'),
+                          ),
+                          const SizedBox(height: 10),
                           Wrap(
                             spacing: 8,
                             children: [
                               FilledButton(
-                                onPressed: () =>
-                                    controller.applyTunnelPreset(preset),
+                                key: Key('apply-preset-${preset['id']}'),
+                                onPressed: () async {
+                                  final msg = await controller
+                                      .applyTunnelPreset(preset);
+                                  _showFeedback(msg);
+                                },
                                 child: const Text('Apply'),
                               ),
                               if (preset['tunnel'] is Map)
@@ -928,51 +997,115 @@ class TunnelsPage extends StatelessWidget {
             const Text(
               'No custom tunnels yet. Built-in HTTP and SOCKS proxies live under Services.',
             ),
-          ...controller.tunnels.map(
-            (t) => Padding(
+          for (final t in controller.tunnels)
+            Padding(
               padding: const EdgeInsets.only(bottom: 16),
               child: Card(
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 16,
-                  ),
-                  minVerticalPadding: 16,
-                  title: Text('${t.name}  ·  ${t.type}'),
-                  subtitle: Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      [
-                        t.destination,
-                        t.host,
-                        t.port,
-                        t.keys,
-                      ].where((e) => e.isNotEmpty).join('  ·  '),
-                    ),
-                  ),
-                  trailing: Wrap(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+                  child: Column(
                     children: [
-                      IconButton(
-                        onPressed: () => _edit(context, t),
-                        icon: const Icon(Icons.edit_outlined),
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        minVerticalPadding: 12,
+                        title: Text('${t.name}  ·  ${t.type}'),
+                        subtitle: Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            [
+                              t.destination,
+                              t.host,
+                              t.port,
+                              t.keys,
+                            ].where((e) => e.isNotEmpty).join('  ·  '),
+                          ),
+                        ),
                       ),
-                      IconButton(
-                        onPressed: () =>
-                            controller.run((api) => api.deleteTunnel(t.name)),
-                        icon: const Icon(Icons.delete_outline),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 8, 8),
+                        child: Row(
+                          children: [
+                            Text(
+                              t.enabled ? 'Enabled' : 'Disabled',
+                              key: Key('tunnel-state-${t.name}'),
+                            ),
+                            Switch(
+                              key: Key('tunnel-enabled-${t.name}'),
+                              value: _pendingEnabled[t.name] ?? t.enabled,
+                              onChanged: (value) => setState(
+                                () => _pendingEnabled[t.name] = value,
+                              ),
+                            ),
+                            const Spacer(),
+                            FilledButton(
+                              key: Key('apply-tunnel-${t.name}'),
+                              onPressed: () async {
+                                final enabled =
+                                    _pendingEnabled[t.name] ?? t.enabled;
+                                final msg = await controller.setTunnelEnabled(
+                                  t,
+                                  enabled,
+                                );
+                                if (mounted) {
+                                  setState(
+                                    () => _pendingEnabled.remove(t.name),
+                                  );
+                                }
+                                _showFeedback(msg);
+                              },
+                              child: const Text('Apply'),
+                            ),
+                            IconButton(
+                              onPressed: () => _edit(context, t),
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
+                            IconButton(
+                              onPressed: () => controller.run(
+                                (api) => api.deleteTunnel(t.name),
+                              ),
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );
   }
 
+  void _showFeedback(String message) {
+    if (!mounted || message.isEmpty) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  String _presetState(Map<String, dynamic> preset) {
+    final raw = preset['tunnel'];
+    if (raw is! Map) {
+      return widget.controller.status.config.sam.enabled
+          ? 'SAM is enabled'
+          : 'SAM is disabled';
+    }
+    final name = '${raw['name'] ?? ''}';
+    for (final tunnel in widget.controller.tunnels) {
+      if (tunnel.name == name) {
+        return tunnel.enabled ? 'Enabled' : 'Disabled';
+      }
+    }
+    return 'Not installed';
+  }
+
   Future<void> _edit(BuildContext context, TunnelEntry tunnel) async {
+    final controller = widget.controller;
     final name = TextEditingController(text: tunnel.name);
     final type = ValueNotifier(tunnel.type);
     final port = TextEditingController(text: tunnel.port);
@@ -1120,6 +1253,7 @@ class TunnelsPage extends StatelessWidget {
         outboundLength: outLen.text.trim(),
         inboundQuantity: inQty.text.trim(),
         outboundQuantity: outQty.text.trim(),
+        enabled: tunnel.enabled,
       );
       final exists = controller.tunnels.any(
         (e) => e.name == tunnel.name && tunnel.name.isNotEmpty,

@@ -20,6 +20,9 @@ type Report struct {
 	Status         string   `json:"status"`
 	Warning        string   `json:"warning,omitempty"`
 	Commands       []string `json:"commands,omitempty"`
+	RouteLine      string   `json:"routeLine,omitempty"`
+	RuleLine       string   `json:"ruleLine,omitempty"`
+	Table          string   `json:"table,omitempty"`
 }
 
 // Source supplies routing data. Tests inject fixtures; production reads the live kernel.
@@ -80,26 +83,62 @@ func DiagnoseWith(ifname string, src Source) (Report, error) {
 	rep.IPv4 = src.IPv4(ifname)
 
 	if routed, via := mainTableRoutesVia(routes, ifname); routed {
+		rep.Table = "main"
+		rep.RouteLine = "dev " + via
 		return okReport(rep, via), nil
 	}
 
 	if src.IP != nil && rep.IPv4 != "" {
 		if out, err := src.IP("route", "get", "1.1.1.1", "from", rep.IPv4); err == nil {
+			line := firstLine(out)
+			if line != "" {
+				rep.RouteLine = line
+			}
 			if ParseRouteGetDev(out) == ifname {
+				if table := fieldAfter(strings.Fields(line), "table"); table != "" {
+					rep.Table = table
+				} else {
+					rep.Table = "main"
+				}
 				return okReport(rep, ifname), nil
 			}
 		}
 	}
 
 	rules, tableRoutes := policySnapshot(src)
-	if routedViaPolicy(rules, tableRoutes, rep.IPv4, ifname) {
+	if hasRule, table := ruleForSource(rules, rep.IPv4); hasRule && routedViaPolicy(rules, tableRoutes, rep.IPv4, ifname) {
+		rep.Table = table
+		rep.RuleLine = fmt.Sprintf("from %s lookup %s", rep.IPv4, table)
+		if rep.RouteLine == "" {
+			rep.RouteLine = fmt.Sprintf("dev %s table %s", ifname, table)
+		}
 		return okReport(rep, ifname), nil
 	}
 
 	rep.IsDefaultRoute = false
 	rep.Status = "warning"
 	rep.Warning, rep.Commands = policyWarning(rep, rules, tableRoutes)
+	if rep.Table == "" {
+		rep.Table = "main"
+	}
+	if rep.RouteLine == "" && rep.DefaultIfName != "" {
+		rep.RouteLine = "dev " + rep.DefaultIfName
+	}
+	if hasRule, table := ruleForSource(rules, rep.IPv4); hasRule {
+		rep.Table = table
+		rep.RuleLine = fmt.Sprintf("from %s lookup %s", emptyDash(rep.IPv4), table)
+	}
 	return rep, nil
+}
+
+func firstLine(out string) string {
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			return line
+		}
+	}
+	return ""
 }
 
 func okReport(rep Report, via string) Report {

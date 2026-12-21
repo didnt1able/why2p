@@ -237,11 +237,15 @@ class StatusSnapshot {
     this.controlErr = '',
     List<BandwidthSample>? history,
     Map<String, String>? proxies,
+    Reachability? reachability,
+    List<LiveTunnel>? liveTunnels,
   }) : process = process ?? ProcessStatus(),
        router = router ?? RouterStats(),
        config = config ?? AppRouterConfig(),
        history = history ?? const [],
-       proxies = proxies ?? const {};
+       proxies = proxies ?? const {},
+       reachability = reachability ?? Reachability(),
+       liveTunnels = liveTunnels ?? const [];
 
   final ProcessStatus process;
   final RouterStats router;
@@ -250,6 +254,8 @@ class StatusSnapshot {
   final String controlErr;
   final List<BandwidthSample> history;
   final Map<String, String> proxies;
+  final Reachability reachability;
+  final List<LiveTunnel> liveTunnels;
 
   factory StatusSnapshot.fromJson(Map<String, dynamic> json) {
     final history = (json['history'] as List? ?? [])
@@ -258,6 +264,10 @@ class StatusSnapshot {
         .toList();
     final proxies = <String, String>{};
     (json['proxies'] as Map? ?? {}).forEach((k, v) => proxies['$k'] = '$v');
+    final liveRaw = json['liveTunnels'];
+    final liveList = liveRaw is Map
+        ? (liveRaw['tunnels'] as List? ?? [])
+        : const [];
     return StatusSnapshot(
       process: ProcessStatus.fromJson(json['process'] as Map<String, dynamic>?),
       router: RouterStats.fromJson(json['router'] as Map<String, dynamic>?),
@@ -266,6 +276,13 @@ class StatusSnapshot {
       controlErr: '${json['controlErr'] ?? ''}',
       history: history,
       proxies: proxies,
+      reachability: Reachability.fromJson(
+        json['reachability'] as Map<String, dynamic>?,
+      ),
+      liveTunnels: liveList
+          .whereType<Map>()
+          .map((e) => LiveTunnel.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
     );
   }
 }
@@ -313,6 +330,7 @@ class TunnelEntry {
     this.outboundLength = '3',
     this.inboundQuantity = '5',
     this.outboundQuantity = '5',
+    this.enabled = true,
   });
 
   String name;
@@ -327,6 +345,7 @@ class TunnelEntry {
   String outboundLength;
   String inboundQuantity;
   String outboundQuantity;
+  bool enabled;
 
   factory TunnelEntry.fromJson(Map<String, dynamic> json) => TunnelEntry(
     name: '${json['name'] ?? ''}',
@@ -341,6 +360,7 @@ class TunnelEntry {
     outboundLength: '${json['outboundLength'] ?? ''}',
     inboundQuantity: '${json['inboundQuantity'] ?? ''}',
     outboundQuantity: '${json['outboundQuantity'] ?? ''}',
+    enabled: json['enabled'] != false,
   );
 
   Map<String, dynamic> toJson() => {
@@ -356,6 +376,7 @@ class TunnelEntry {
     'outboundLength': outboundLength,
     'inboundQuantity': inboundQuantity,
     'outboundQuantity': outboundQuantity,
+    'enabled': enabled,
   };
 }
 
@@ -507,6 +528,9 @@ class RouteReport {
     this.defaultIfname = '',
     this.isDefaultRoute = true,
     this.routedVia = '',
+    this.routeLine = '',
+    this.ruleLine = '',
+    this.table = '',
     this.status = 'ok',
     this.warning = '',
     this.commands = const [],
@@ -516,6 +540,9 @@ class RouteReport {
   final String defaultIfname;
   final bool isDefaultRoute;
   final String routedVia;
+  final String routeLine;
+  final String ruleLine;
+  final String table;
   final String status;
   final String warning;
   final List<String> commands;
@@ -527,11 +554,65 @@ class RouteReport {
       defaultIfname: '${json['defaultIfname'] ?? ''}',
       isDefaultRoute: json['isDefaultRoute'] != false,
       routedVia: '${json['routedVia'] ?? ''}',
+      routeLine: '${json['routeLine'] ?? ''}',
+      ruleLine: '${json['ruleLine'] ?? ''}',
+      table: '${json['table'] ?? ''}',
       status: '${json['status'] ?? 'ok'}',
       warning: '${json['warning'] ?? ''}',
       commands: (json['commands'] as List? ?? []).map((e) => '$e').toList(),
     );
   }
+}
+
+class Reachability {
+  Reachability({this.label = '', this.explanation = '', this.detail = ''});
+  final String label;
+  final String explanation;
+  final String detail;
+
+  factory Reachability.fromJson(Map<String, dynamic>? json) {
+    json ??= {};
+    return Reachability(
+      label: '${json['label'] ?? ''}',
+      explanation: '${json['explanation'] ?? ''}',
+      detail: '${json['detail'] ?? ''}',
+    );
+  }
+}
+
+class LiveHop {
+  LiveHop({required this.label, this.role = ''});
+  final String label;
+  final String role;
+
+  factory LiveHop.fromJson(Map<String, dynamic> json) =>
+      LiveHop(label: '${json['label'] ?? ''}', role: '${json['role'] ?? ''}');
+}
+
+class LiveTunnel {
+  LiveTunnel({
+    required this.direction,
+    required this.id,
+    this.state = '',
+    this.bytes = '',
+    this.hops = const [],
+  });
+  final String direction;
+  final String id;
+  final String state;
+  final String bytes;
+  final List<LiveHop> hops;
+
+  factory LiveTunnel.fromJson(Map<String, dynamic> json) => LiveTunnel(
+    direction: '${json['direction'] ?? ''}',
+    id: '${json['id'] ?? ''}',
+    state: '${json['state'] ?? ''}',
+    bytes: '${json['bytes'] ?? ''}',
+    hops: (json['hops'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => LiveHop.fromJson(Map<String, dynamic>.from(e)))
+        .toList(),
+  );
 }
 
 class BrowserInfo {
@@ -552,6 +633,15 @@ class LogLine {
   final String level;
   factory LogLine.fromJson(Map<String, dynamic> json) =>
       LogLine(raw: '${json['raw'] ?? ''}', level: '${json['level'] ?? 'info'}');
+}
+
+String formatChecked(DateTime time) {
+  final suffix = time.hour >= 12 ? 'PM' : 'AM';
+  var hour = time.hour % 12;
+  if (hour == 0) hour = 12;
+  final minute = time.minute.toString().padLeft(2, '0');
+  final second = time.second.toString().padLeft(2, '0');
+  return 'Checked $hour:$minute:$second $suffix';
 }
 
 int _asInt(dynamic v) {

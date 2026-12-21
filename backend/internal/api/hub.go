@@ -110,36 +110,74 @@ func (s *Server) handleTunnelPresets(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, p := range catalog.TunnelPresets() {
-			if p.ID == body.ID {
-				if p.ID == "sam" {
-					cfg := s.loadConfig()
-					cfg.SAM.Enabled = true
-					if cfg.SAM.Port == 0 {
-						cfg.SAM.Port = 7656
-					}
-					if err := s.saveConfig(cfg, true); err != nil {
-						writeErr(w, http.StatusInternalServerError, err.Error())
-						return
-					}
-					writeJSON(w, http.StatusOK, map[string]any{"ok": true, "preset": p, "sam": "127.0.0.1:7656"})
+			if p.ID != body.ID {
+				continue
+			}
+			if p.ID == "sam" {
+				cfg := s.loadConfig()
+				running := s.Proc != nil && s.Proc.Running()
+				cfg.SAM.Enabled = !cfg.SAM.Enabled
+				if cfg.SAM.Port == 0 {
+					cfg.SAM.Port = 7656
+				}
+				if err := s.saveConfig(cfg, true); err != nil {
+					writeErr(w, http.StatusInternalServerError, err.Error())
 					return
 				}
-				list, _ := tunnels.Load(s.Dirs.TunnelsConf())
-				for _, existing := range list {
-					if existing.Name == p.Tunnel.Name {
-						writeJSON(w, http.StatusOK, map[string]any{"tunnels": list, "preset": p, "existed": true})
-						return
-					}
+				verb := "Disabled"
+				if cfg.SAM.Enabled {
+					verb = "Enabled"
 				}
-				list = append(list, p.Tunnel)
-				if err := tunnels.Save(s.Dirs.TunnelsConf(), list); err != nil {
-					writeErr(w, http.StatusBadRequest, err.Error())
-					return
+				msg := verb + " SAM"
+				if running {
+					msg += " and restarted i2pd"
+				} else {
+					msg += ". i2pd is not running, so this applies on the next start"
 				}
-				s.restartIfRunning()
-				writeJSON(w, http.StatusOK, map[string]any{"tunnels": list, "preset": p})
+				writeJSON(w, http.StatusOK, map[string]any{
+					"ok":      true,
+					"preset":  p,
+					"enabled": cfg.SAM.Enabled,
+					"message": msg,
+					"sam":     "127.0.0.1:7656",
+				})
 				return
 			}
+			list, err := tunnels.Load(s.Dirs.TunnelsConf())
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			enabled := true
+			found := false
+			for i := range list {
+				if list[i].Name != p.Tunnel.Name {
+					continue
+				}
+				found = true
+				enabled = !list[i].IsEnabled()
+				list[i].SetEnabled(enabled)
+				break
+			}
+			if !found {
+				t := p.Tunnel
+				t.SetEnabled(true)
+				list = append(list, t)
+				enabled = true
+			}
+			if err := tunnels.Save(s.Dirs.TunnelsConf(), list); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			reloaded := s.reloadTunnels()
+			writeJSON(w, http.StatusOK, map[string]any{
+				"tunnels":  list,
+				"preset":   p,
+				"enabled":  enabled,
+				"reloaded": reloaded,
+				"message":  tunnelApplyMessage(p.Tunnel.Name, enabled, reloaded),
+			})
+			return
 		}
 		writeErr(w, http.StatusNotFound, "preset not found")
 		return
@@ -179,7 +217,11 @@ func (s *Server) handlePerfPresets(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				s.restartIfRunning()
-				writeJSON(w, http.StatusOK, map[string]any{"config": s.loadConfig(), "preset": p})
+				writeJSON(w, http.StatusOK, map[string]any{
+					"config":  s.loadConfig(),
+					"preset":  p,
+					"message": "Applied " + p.Name,
+				})
 				return
 			}
 		}
@@ -200,24 +242,15 @@ func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	_, _, outcome, _ := s.readRouter(cfg)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"route":     rep,
-		"netStatus": s.statusNet(),
-		"port":      cfg.Port,
-		"upnp":      cfg.UPNP,
-		"nat":       cfg.NAT,
+		"route":        rep,
+		"netStatus":    outcome.Label,
+		"reachability": outcome,
+		"port":         cfg.Port,
+		"upnp":         cfg.UPNP,
+		"nat":          cfg.NAT,
 	})
-}
-
-func (s *Server) statusNet() string {
-	if !s.Proc.Running() {
-		return "Offline"
-	}
-	stats, err := s.controlClient(s.loadConfig()).RouterInfo()
-	if err != nil {
-		return "Unknown"
-	}
-	return stats.NetStatusText
 }
 
 func (s *Server) backupSources() backup.Sources {

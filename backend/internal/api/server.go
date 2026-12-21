@@ -25,7 +25,9 @@ import (
 	"i2pd-desktop/backend/internal/logs"
 	"i2pd-desktop/backend/internal/process"
 	"i2pd-desktop/backend/internal/proxy"
+	"i2pd-desktop/backend/internal/reachability"
 	"i2pd-desktop/backend/internal/tunnels"
+	"i2pd-desktop/backend/internal/webtunnels"
 	"i2pd-desktop/backend/internal/xdg"
 )
 
@@ -39,8 +41,10 @@ type Server struct {
 	Tray      *desktop.Tray
 	readySent bool
 
-	mu      sync.Mutex
-	history []BandwidthSample
+	mu         sync.Mutex
+	history    []BandwidthSample
+	reachLabel string
+	reachSince time.Time
 }
 
 type BandwidthSample struct {
@@ -50,14 +54,16 @@ type BandwidthSample struct {
 }
 
 type StatusResponse struct {
-	Process    process.Snapshot       `json:"process"`
-	Router     i2pcontrol.RouterStats `json:"router"`
-	Config     config.RouterConfig    `json:"config"`
-	ControlOK  bool                   `json:"controlOk"`
-	ControlErr string                 `json:"controlErr,omitempty"`
-	History    []BandwidthSample      `json:"history"`
-	Proxies    map[string]string      `json:"proxies"`
-	Paths      map[string]string      `json:"paths"`
+	Process      process.Snapshot       `json:"process"`
+	Router       i2pcontrol.RouterStats `json:"router"`
+	Config       config.RouterConfig    `json:"config"`
+	ControlOK    bool                   `json:"controlOk"`
+	ControlErr   string                 `json:"controlErr,omitempty"`
+	History      []BandwidthSample      `json:"history"`
+	Proxies      map[string]string      `json:"proxies"`
+	Paths        map[string]string      `json:"paths"`
+	Reachability reachability.Outcome   `json:"reachability"`
+	LiveTunnels  webtunnels.Snapshot    `json:"liveTunnels"`
 }
 
 func (s *Server) Handler() http.Handler {
@@ -75,6 +81,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/config/raw", s.auth(s.handleConfigRaw))
 	mux.HandleFunc("/v1/config/interface", s.auth(s.handleInterfaceApply))
 	mux.HandleFunc("/v1/tunnels", s.auth(s.handleTunnels))
+	mux.HandleFunc("/v1/tunnels/live", s.auth(s.handleLiveTunnels))
 	mux.HandleFunc("/v1/tunnels/raw", s.auth(s.handleTunnelsRaw))
 	mux.HandleFunc("/v1/addressbook", s.auth(s.handleAddressbook))
 	mux.HandleFunc("/v1/addressbook/subscriptions", s.auth(s.handleSubscriptions))
@@ -141,14 +148,17 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		},
 		Paths: s.paths(),
 	}
+	stats, controlOK, outcome, live := s.readRouter(cfg)
+	resp.Reachability = outcome
+	resp.LiveTunnels = live
+	resp.Router.NetStatusText = outcome.Label
 	if s.Proc.Running() {
-		client := s.controlClient(cfg)
-		stats, err := client.RouterInfo()
-		if err != nil {
-			resp.ControlErr = err.Error()
+		if !controlOK {
+			resp.ControlErr = "i2pcontrol unreachable"
 		} else {
 			resp.ControlOK = true
 			resp.Router = stats
+			resp.Router.NetStatusText = outcome.Label
 			s.pushHistory(stats.InboundBps, stats.OutboundBps)
 			resp.History = s.copyHistory()
 			if stats.Ready {
@@ -344,8 +354,13 @@ func (s *Server) handleTunnels(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		s.restartIfRunning()
-		writeJSON(w, http.StatusOK, map[string]any{"tunnels": list})
+		reloaded := s.reloadTunnels()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"tunnels":  list,
+			"enabled":  t.IsEnabled(),
+			"reloaded": reloaded,
+			"message":  tunnelApplyMessage(t.Name, t.IsEnabled(), reloaded),
+		})
 	case http.MethodPut:
 		var t tunnels.Tunnel
 		if err := json.NewDecoder(r.Body).Decode(&t); err != nil {
@@ -369,8 +384,13 @@ func (s *Server) handleTunnels(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		s.restartIfRunning()
-		writeJSON(w, http.StatusOK, map[string]any{"tunnels": list})
+		reloaded := s.reloadTunnels()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"tunnels":  list,
+			"enabled":  t.IsEnabled(),
+			"reloaded": reloaded,
+			"message":  tunnelApplyMessage(t.Name, t.IsEnabled(), reloaded),
+		})
 	case http.MethodDelete:
 		name := r.URL.Query().Get("name")
 		list, _ := tunnels.Load(s.Dirs.TunnelsConf())
@@ -384,7 +404,7 @@ func (s *Server) handleTunnels(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		s.restartIfRunning()
+		s.reloadTunnels()
 		writeJSON(w, http.StatusOK, map[string]any{"tunnels": out})
 	default:
 		writeErr(w, http.StatusMethodNotAllowed, "unsupported method")
@@ -418,7 +438,7 @@ func (s *Server) handleTunnelsRaw(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if body.Restart {
-			s.restartIfRunning()
+			s.reloadTunnels()
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	default:
@@ -675,9 +695,32 @@ func (s *Server) controlClient(cfg config.RouterConfig) *i2pcontrol.Client {
 }
 
 func (s *Server) restartIfRunning() {
-	if s.Proc.Running() {
+	if s.Proc != nil && s.Proc.Running() {
 		_ = s.Proc.Restart()
 	}
+}
+
+// reloadTunnels asks i2pd to reread tunnels.conf. A full restart is the
+// fallback when the process is not in its SIGHUP loop.
+func (s *Server) reloadTunnels() bool {
+	if s.Proc == nil || !s.Proc.Running() {
+		return false
+	}
+	if err := s.Proc.Reload(); err != nil {
+		_ = s.Proc.Restart()
+	}
+	return true
+}
+
+func tunnelApplyMessage(name string, enabled, reloaded bool) string {
+	verb := "Disabled"
+	if enabled {
+		verb = "Enabled"
+	}
+	if reloaded {
+		return fmt.Sprintf("%s %s and reloaded i2pd", verb, name)
+	}
+	return fmt.Sprintf("%s %s. i2pd is not running, so this applies on the next start", verb, name)
 }
 
 func (s *Server) paths() map[string]string {

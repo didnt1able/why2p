@@ -260,8 +260,17 @@ class ApiClient {
         .toList();
   }
 
-  Future<void> applyTunnelPreset(String id) =>
-      _send('POST', '/v1/presets/tunnels', {'id': id});
+  Future<String> applyTunnelPreset(String id) async {
+    final json = await _sendJson('POST', '/v1/presets/tunnels', {'id': id});
+    return '${json['message'] ?? 'Applied'}';
+  }
+
+  Future<String> applyTunnelState(TunnelEntry t) async {
+    final json = await _sendJson('PUT', '/v1/tunnels', t.toJson());
+    final msg = '${json['message'] ?? ''}';
+    if (msg.isNotEmpty) return msg;
+    return t.enabled ? 'Enabled ${t.name}' : 'Disabled ${t.name}';
+  }
 
   Future<List<Map<String, dynamic>>> perfPresets() async {
     final json = await _get('/v1/presets/performance');
@@ -271,8 +280,10 @@ class ApiClient {
         .toList();
   }
 
-  Future<void> applyPerfPreset(String id) =>
-      _send('POST', '/v1/presets/performance', {'id': id});
+  Future<String> applyPerfPreset(String id) async {
+    final json = await _sendJson('POST', '/v1/presets/performance', {'id': id});
+    return '${json['message'] ?? 'Applied'}';
+  }
 
   Future<Map<String, dynamic>> diagnostics({String ifname = ''}) => _get(
     '/v1/network/diagnostics${ifname.isEmpty ? '' : '?ifname=${Uri.encodeQueryComponent(ifname)}'}',

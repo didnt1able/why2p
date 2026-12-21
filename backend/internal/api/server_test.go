@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"i2pd-desktop/backend/internal/config"
 	"i2pd-desktop/backend/internal/eepsite"
@@ -46,7 +48,7 @@ func testServer(t *testing.T) (*Server, xdg.Dirs) {
 	}
 	disableDefaultRouterPorts(t, dirs.I2PDConf())
 	bin := filepath.Join(root, "i2pd")
-	script := "#!/bin/bash\nif [[ \"$1\" == \"--version\" ]]; then echo fake; exit 0; fi\ntrap 'exit 0' TERM INT\nwhile true; do sleep 0.2; done\n"
+	script := "#!/bin/bash\ntrap '' HUP\ntrap 'exit 0' TERM INT\nif [[ \"$1\" == \"--version\" ]]; then echo fake; exit 0; fi\necho fake i2pd started\nwhile true; do sleep 0.2; done\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -295,5 +297,97 @@ func TestHubDirectoryPresetsDiagnosticsAndBackupAPI(t *testing.T) {
 	h.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("backup restore: %s", rr.Body.String())
+	}
+}
+
+func TestTunnelPresetApplyTogglesEnabled(t *testing.T) {
+	s, dirs := testServer(t)
+	h := s.Handler()
+	auth := func(req *http.Request) *http.Request {
+		req.Header.Set("Authorization", "Bearer secret")
+		return req
+	}
+	post := func(path string, body any) map[string]any {
+		t.Helper()
+		raw, _ := json.Marshal(body)
+		req := auth(httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw)))
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("%s: %s", path, rr.Body.String())
+		}
+		var out map[string]any
+		if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	post("/v1/router/start", map[string]any{})
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && !s.Proc.Running() {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !s.Proc.Running() {
+		t.Fatal("router did not start")
+	}
+	logDeadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(logDeadline) {
+		raw, _ := os.ReadFile(dirs.I2PDLog())
+		if strings.Contains(string(raw), "fake i2pd started") {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	first := post("/v1/presets/tunnels", map[string]string{"id": "irc"})
+	if first["enabled"] != true {
+		t.Fatalf("first apply: %#v", first)
+	}
+	if !s.Proc.Running() {
+		t.Fatal("tunnel reload stopped i2pd")
+	}
+	raw, err := os.ReadFile(dirs.TunnelsConf())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte("\n[irc]\n")) {
+		t.Fatalf("enabled tunnel missing:\n%s", raw)
+	}
+
+	second := post("/v1/presets/tunnels", map[string]string{"id": "irc"})
+	if second["enabled"] != false {
+		t.Fatalf("second apply: %#v", second)
+	}
+	msg, _ := second["message"].(string)
+	if msg == "" || !bytes.Contains([]byte(msg), []byte("Disabled irc")) {
+		t.Fatalf("message = %q", msg)
+	}
+	if !s.Proc.Running() {
+		t.Fatal("disable reload stopped i2pd")
+	}
+	raw, _ = os.ReadFile(dirs.TunnelsConf())
+	if bytes.Contains(raw, []byte("\n[irc]\n")) {
+		t.Fatalf("disabled tunnel still active:\n%s", raw)
+	}
+	if !bytes.Contains(raw, []byte("i2pd-desktop-disabled:")) {
+		t.Fatalf("disabled tunnel was not archived:\n%s", raw)
+	}
+
+	putBody, _ := json.Marshal(map[string]any{
+		"name": "irc", "type": "client", "port": "6668", "destination": "irc.ilita.i2p", "enabled": true,
+	})
+	req := auth(httptest.NewRequest(http.MethodPut, "/v1/tunnels", bytes.NewReader(putBody)))
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("put enable: %s", rr.Body.String())
+	}
+	raw, _ = os.ReadFile(dirs.TunnelsConf())
+	if !bytes.Contains(raw, []byte("\n[irc]\n")) {
+		t.Fatalf("apply did not re-enable irc:\n%s", raw)
+	}
+	if !s.Proc.Running() {
+		t.Fatal("put reload stopped i2pd")
 	}
 }

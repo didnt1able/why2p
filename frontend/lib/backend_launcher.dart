@@ -57,7 +57,7 @@ class BackendLauncher {
           if (code == 2) {
             ready.completeError(
               Exception(
-                'I2P Desktop is already running. Close the other window or use the existing tray icon.',
+                'Could not replace the I2P Desktop instance that is already running.',
               ),
             );
           } else {

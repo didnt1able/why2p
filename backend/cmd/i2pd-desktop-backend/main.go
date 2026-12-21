@@ -29,11 +29,30 @@ func main() {
 	parentPID := flag.Int("parent-pid", 0, "exit when this parent PID disappears")
 	autostart := flag.Bool("autostart", true, "start i2pd on launch")
 	i2pdBin := flag.String("i2pd", "", "path to i2pd binary")
+	takeover := flag.Bool("takeover", true, "stop an already running I2P Desktop before starting")
+	takeoverOnly := flag.Bool("takeover-only", false, "stop an already running I2P Desktop and exit")
 	flag.Parse()
 
 	dirs, err := xdg.Resolve()
 	if err != nil {
 		fatal(err)
+	}
+	if *takeover || *takeoverOnly {
+		scope := instance.ScopeUser
+		if os.Getenv("I2PD_DESKTOP_REPLACE_SCOPE") == "xdg" {
+			scope = instance.ScopeDataDir
+		}
+		if _, err := instance.Takeover(instance.TakeoverOptions{
+			DataDir:   dirs.Data,
+			ParentPID: *parentPID,
+			Scope:     scope,
+			Wait:      4 * time.Second,
+		}); err != nil {
+			fmt.Fprintf(os.Stderr, "takeover: %v\n", err)
+		}
+	}
+	if *takeoverOnly {
+		os.Exit(0)
 	}
 	if err := config.EnsureFiles(dirs); err != nil {
 		fatal(err)

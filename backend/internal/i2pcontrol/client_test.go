@@ -16,8 +16,14 @@ func TestNetStatusText(t *testing.T) {
 	if NetStatusText(0) != "OK" {
 		t.Fatal(NetStatusText(0))
 	}
-	if NetStatusText(2) != "Firewalled" {
+	if NetStatusText(1) != "Firewalled" {
+		t.Fatal(NetStatusText(1))
+	}
+	if NetStatusText(2) != "Unknown" {
 		t.Fatal(NetStatusText(2))
+	}
+	if NetStatusText(11) != "Symmetric NAT" {
+		t.Fatal(NetStatusText(11))
 	}
 }
 

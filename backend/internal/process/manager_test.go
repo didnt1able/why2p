@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -13,6 +14,8 @@ func writeFakeI2PD(t *testing.T) string {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "i2pd")
 	script := `#!/bin/bash
+trap '' HUP
+trap 'echo stopped >> "$logfile"; exit 0' TERM INT
 if [[ "$1" == "--version" ]]; then
   echo "i2pd version 0.0.0-fake"
   exit 0
@@ -26,7 +29,6 @@ done
 if [[ -n "$logfile" ]]; then
   echo "$(date +%T) info fake i2pd started" >> "$logfile"
 fi
-trap 'echo stopped >> "$logfile"; exit 0' TERM INT
 while true; do sleep 0.2; done
 `
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
@@ -58,6 +60,32 @@ func TestStartStopAndCrash(t *testing.T) {
 	}
 	if m.Snapshot().State != StateStopped {
 		t.Fatalf("state after stop: %s", m.Snapshot().State)
+	}
+
+	if err := m.Start(); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && !m.Running() {
+		time.Sleep(50 * time.Millisecond)
+	}
+	logDeadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(logDeadline) {
+		raw, _ := os.ReadFile(logPath)
+		if strings.Contains(string(raw), "fake i2pd started") {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := m.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	if !m.Running() {
+		t.Fatalf("SIGHUP stopped i2pd: %+v", m.Snapshot())
+	}
+	if err := m.Stop(3 * time.Second); err != nil {
+		t.Fatal(err)
 	}
 
 	crash := filepath.Join(dir, "crash-i2pd")

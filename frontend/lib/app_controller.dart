@@ -32,6 +32,12 @@ class AppController extends ChangeNotifier {
   String diagnosticsStatus = 'OK';
   String diagnosticsPort = '0';
   bool diagnosticsUpnp = true;
+  String reachabilityLabel = 'OK';
+  String reachabilityExplanation = '';
+  String reachabilityDetail = '';
+  List<LiveTunnel> liveTunnels = [];
+  bool routeChecking = false;
+  DateTime? routeCheckedAt;
   bool trayAvailable = false;
   String? error;
   bool connecting = true;
@@ -333,6 +339,10 @@ class AppController extends ChangeNotifier {
         ipv4: '10.8.0.2',
         defaultIfname: 'eth0',
         isDefaultRoute: false,
+        routedVia: 'wg0',
+        routeLine: '1.1.1.1 from 10.8.0.2 dev wg0 table main',
+        ruleLine: 'from 10.8.0.2 lookup 100',
+        table: '100',
         status: 'warning',
         warning: 'wg0 is not the default route (currently eth0). Add policy routing so return traffic leaves through the same interface.',
         commands: const [
@@ -340,8 +350,47 @@ class AppController extends ChangeNotifier {
           'sudo ip route add default dev wg0 table 100',
         ],
       );
+      liveTunnels = [
+        LiveTunnel(
+          direction: 'inbound',
+          id: '4102',
+          state: 'established',
+          bytes: '1.25 KiB',
+          hops: [
+            LiveHop(label: 'abcd', role: 'gateway'),
+            LiveHop(label: 'efgh', role: 'participant'),
+            LiveHop(label: 'You', role: 'endpoint'),
+          ],
+        ),
+        LiveTunnel(
+          direction: 'outbound',
+          id: '8821',
+          state: 'expiring',
+          bytes: '4.00 KiB',
+          hops: [
+            LiveHop(label: 'You', role: 'gateway'),
+            LiveHop(label: 'ijkl', role: 'participant'),
+            LiveHop(label: 'mnop', role: 'endpoint'),
+          ],
+        ),
+        LiveTunnel(
+          direction: 'transit',
+          id: '77',
+          state: 'established',
+          bytes: '512 B',
+          hops: [
+            LiveHop(label: 'Peer', role: 'gateway'),
+            LiveHop(label: 'You', role: 'participant'),
+            LiveHop(label: 'qrst', role: 'endpoint'),
+          ],
+        ),
+      ];
       status.config.ifname = 'wg0';
       diagnosticsStatus = 'OK';
+      reachabilityLabel = 'OK';
+      reachabilityExplanation =
+          'Reachable — peers can connect directly on port auto.';
+      reachabilityDetail = 'In this state for 2m';
       diagnosticsPort = status.config.port.isEmpty
           ? 'auto'
           : status.config.port;
@@ -403,40 +452,86 @@ class AppController extends ChangeNotifier {
     await refreshDiagnostics(status.config.ifname);
   }
 
-  Future<void> refreshDiagnostics([String ifname = '']) async {
-    if (demo) {
-      if (ifname.isEmpty) {
-        route = RouteReport(isDefaultRoute: true);
-      } else {
-        route = RouteReport(
-          ifname: ifname,
-          ipv4: '10.8.0.2',
-          defaultIfname: 'eth0',
-          isDefaultRoute: false,
-          status: 'warning',
-          warning:
-              '$ifname is not the default route (currently eth0). Add policy routing so return traffic leaves through the same interface.',
-          commands: [
-            'sudo ip rule add from 10.8.0.2/32 table 100',
-            'sudo ip route add default dev $ifname table 100',
-          ],
-        );
-      }
-      notifyListeners();
-      return;
-    }
-    final client = api;
-    if (client == null) return;
-    final diag = await client.diagnostics(
-      ifname: ifname.isEmpty ? status.config.ifname : ifname,
-    );
-    route = RouteReport.fromJson(
-      Map<String, dynamic>.from(diag['route'] as Map? ?? {}),
-    );
-    diagnosticsStatus = '${diag['netStatus'] ?? status.router.netStatusText}';
-    diagnosticsPort = '${diag['port'] ?? status.config.port}';
-    diagnosticsUpnp = diag['upnp'] != false;
+  Future<String> refreshDiagnostics([String ifname = '']) async {
+    routeChecking = true;
     notifyListeners();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    String summary;
+    try {
+      if (demo) {
+        if (ifname.isEmpty) {
+          route = RouteReport(
+            isDefaultRoute: true,
+            routeLine: 'dev default',
+            table: 'main',
+            status: 'ok',
+          );
+        } else {
+          route = RouteReport(
+            ifname: ifname,
+            ipv4: '10.8.0.2',
+            defaultIfname: 'eth0',
+            isDefaultRoute: false,
+            routedVia: ifname,
+            routeLine: '1.1.1.1 from 10.8.0.2 dev $ifname table main',
+            ruleLine: 'from 10.8.0.2 lookup 100',
+            table: '100',
+            status: 'warning',
+            warning:
+                '$ifname is not the default route (currently eth0). Add policy routing so return traffic leaves through the same interface.',
+            commands: [
+              'sudo ip rule add from 10.8.0.2/32 table 100',
+              'sudo ip route add default dev $ifname table 100',
+            ],
+          );
+        }
+      } else {
+        final client = api;
+        if (client == null) {
+          summary = 'Backend is not connected';
+          return summary;
+        }
+        final diag = await client.diagnostics(
+          ifname: ifname.isEmpty ? status.config.ifname : ifname,
+        );
+        route = RouteReport.fromJson(
+          Map<String, dynamic>.from(diag['route'] as Map? ?? {}),
+        );
+        diagnosticsStatus =
+            '${diag['netStatus'] ?? status.router.netStatusText}';
+        diagnosticsPort = '${diag['port'] ?? status.config.port}';
+        diagnosticsUpnp = diag['upnp'] != false;
+        final reach = diag['reachability'];
+        if (reach is Map) {
+          reachabilityLabel = '${reach['label'] ?? diagnosticsStatus}';
+          reachabilityExplanation = '${reach['explanation'] ?? ''}';
+          reachabilityDetail = '${reach['detail'] ?? ''}';
+        }
+      }
+      if (reachabilityLabel.toLowerCase() == 'unknown') {
+        reachabilityLabel = 'Checking';
+      }
+      if (diagnosticsStatus.toLowerCase() == 'unknown') {
+        diagnosticsStatus = reachabilityLabel;
+      }
+      routeCheckedAt = DateTime.now();
+      summary = _routeSummary();
+    } catch (e) {
+      summary = 'Route check failed: $e';
+      error = '$e';
+    } finally {
+      routeChecking = false;
+      notifyListeners();
+    }
+    return summary;
+  }
+
+  String _routeSummary() {
+    final verdict = route.isDefaultRoute ? 'OK' : 'Warning';
+    final iface = route.ifname.isEmpty ? 'default route' : route.ifname;
+    final via = route.routeLine.isEmpty ? route.routedVia : route.routeLine;
+    final table = route.table.isEmpty ? '' : ' table ${route.table}';
+    return '$verdict: $iface ${route.ipv4} $via$table'.trim();
   }
 
   Future<void> pollTray() async {
@@ -466,6 +561,17 @@ class AppController extends ChangeNotifier {
     if (client == null) return;
     try {
       status = await client.status();
+      liveTunnels = status.liveTunnels;
+      if (status.reachability.label.isNotEmpty) {
+        reachabilityLabel = status.reachability.label;
+        reachabilityExplanation = status.reachability.explanation;
+        reachabilityDetail = status.reachability.detail;
+        diagnosticsStatus = status.reachability.label;
+      }
+      if (reachabilityLabel.toLowerCase() == 'unknown') {
+        reachabilityLabel = 'Checking';
+        diagnosticsStatus = 'Checking';
+      }
       error = null;
     } catch (e) {
       error = '$e';
@@ -685,19 +791,73 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> applyTunnelPreset(Map<String, dynamic> preset) async {
+  Future<String> applyTunnelPreset(Map<String, dynamic> preset) async {
+    final raw = preset['tunnel'];
+    final tunnel = raw is Map
+        ? Map<String, dynamic>.from(raw)
+        : <String, dynamic>{};
     if (demo) {
-      final tunnel = Map<String, dynamic>.from(preset['tunnel'] as Map? ?? {});
-      if (tunnel.isNotEmpty) {
-        tunnels = [...tunnels, TunnelEntry.fromJson(tunnel)];
+      if (tunnel.isEmpty) {
+        final next = !status.config.sam.enabled;
+        status.config.sam.enabled = next;
         notifyListeners();
+        return next ? 'Enabled SAM' : 'Disabled SAM';
       }
-      return;
+      final name = '${tunnel['name'] ?? ''}';
+      final index = tunnels.indexWhere((t) => t.name == name);
+      if (index < 0) {
+        final entry = TunnelEntry.fromJson(tunnel);
+        entry.enabled = true;
+        tunnels = [...tunnels, entry];
+        notifyListeners();
+        return 'Enabled $name';
+      }
+      final next = !tunnels[index].enabled;
+      tunnels[index].enabled = next;
+      tunnels = [...tunnels];
+      notifyListeners();
+      return next ? 'Enabled $name' : 'Disabled $name';
     }
-    await run((api) => api.applyTunnelPreset('${preset['id']}'));
+    final client = api;
+    if (client == null) return 'Backend is not connected';
+    try {
+      final msg = await client.applyTunnelPreset('${preset['id']}');
+      error = null;
+      await refreshTunnels();
+      return msg;
+    } catch (e) {
+      error = '$e';
+      notifyListeners();
+      return 'Could not apply tunnel: $e';
+    }
   }
 
-  Future<void> applyPerfPreset(String id) async {
+  Future<String> setTunnelEnabled(TunnelEntry tunnel, bool enabled) async {
+    if (demo) {
+      final index = tunnels.indexWhere((t) => t.name == tunnel.name);
+      if (index >= 0) {
+        tunnels[index].enabled = enabled;
+        tunnels = [...tunnels];
+        notifyListeners();
+      }
+      return enabled ? 'Enabled ${tunnel.name}' : 'Disabled ${tunnel.name}';
+    }
+    final client = api;
+    if (client == null) return 'Backend is not connected';
+    tunnel.enabled = enabled;
+    try {
+      final msg = await client.applyTunnelState(tunnel);
+      error = null;
+      await refreshTunnels();
+      return msg;
+    } catch (e) {
+      error = '$e';
+      notifyListeners();
+      return 'Could not apply tunnel: $e';
+    }
+  }
+
+  Future<String> applyPerfPreset(String id) async {
     if (demo) {
       Map<String, dynamic>? preset;
       for (final item in perfPresets) {
@@ -711,11 +871,23 @@ class AppController extends ChangeNotifier {
             status.config.share;
         status.config.notransit = preset['notransit'] == true;
         status.config.floodfill = preset['floodfill'] == true;
+        notifyListeners();
+        return 'Applied ${preset['name'] ?? id}';
       }
-      notifyListeners();
-      return;
+      return 'Preset not found';
     }
-    await run((api) => api.applyPerfPreset(id));
+    final client = api;
+    if (client == null) return 'Backend is not connected';
+    try {
+      final msg = await client.applyPerfPreset(id);
+      error = null;
+      await refreshAll();
+      return msg;
+    } catch (e) {
+      error = '$e';
+      notifyListeners();
+      return 'Could not apply preset: $e';
+    }
   }
 
   Future<Map<String, dynamic>> siteTree(String id) async {

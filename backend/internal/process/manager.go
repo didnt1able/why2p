@@ -270,6 +270,26 @@ func (m *Manager) Stop(timeout time.Duration) error {
 	}
 }
 
+// Reload asks the running i2pd to reread tunnels.conf. The bundled daemon
+// handles SIGHUP in its signal loop and drops client tunnels that are no
+// longer in the active file.
+func (m *Manager) Reload() error {
+	m.mu.Lock()
+	if m.state != StateRunning && m.state != StateStarting {
+		m.mu.Unlock()
+		return nil
+	}
+	pid := m.adoptedPID
+	if m.cmd != nil && m.cmd.Process != nil {
+		pid = m.cmd.Process.Pid
+	}
+	m.mu.Unlock()
+	if pid <= 1 {
+		return nil
+	}
+	return syscall.Kill(pid, syscall.SIGHUP)
+}
+
 func (m *Manager) Restart() error {
 	if err := m.Stop(8 * time.Second); err != nil {
 		return err

@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:i2pd_desktop/app_controller.dart';
@@ -50,9 +49,16 @@ void main() {
     expect(find.byKey(const Key('nat-card')), findsOneWidget);
     expect(find.byKey(const Key('route-warning')), findsOneWidget);
     expect(find.byKey(const Key('recheck-route')), findsOneWidget);
+    expect(find.byKey(const Key('perf-active-balanced')), findsOneWidget);
     await tester.tap(find.byKey(const Key('recheck-route')));
     await tester.pump();
+    expect(find.text('Checking route'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.byKey(const Key('route-warning')), findsOneWidget);
+    expect(find.byKey(const Key('route-summary')), findsOneWidget);
+    expect(find.textContaining('Checked'), findsWidgets);
+    expect(find.textContaining('dev '), findsWidgets);
+    expect(find.textContaining('10.8.0.2'), findsWidgets);
   });
 
   testWidgets('addressbook delete confirms and removes the entry', (
@@ -99,7 +105,7 @@ void main() {
   });
 
   testWidgets('tunnels tab uses comfortable vertical spacing', (tester) async {
-    tester.view.physicalSize = const Size(1500, 1200);
+    tester.view.physicalSize = const Size(1500, 1800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -117,6 +123,40 @@ void main() {
     final first = tester.getRect(find.text('irc-out  ·  client'));
     final second = tester.getRect(find.text('website  ·  http'));
     expect(second.top - first.bottom, greaterThan(24));
+
+    final preset = find.byKey(const Key('apply-preset-http-server'));
+    await tester.ensureVisible(preset);
+    await tester.tap(preset);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Disabled website'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tunnel-state-website'))).data,
+      'Disabled',
+    );
+    expect(
+      controller.tunnels.firstWhere((t) => t.name == 'website').enabled,
+      isFalse,
+    );
+
+    final toggle = find.byKey(const Key('tunnel-enabled-website'));
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pump();
+    final apply = find.byKey(const Key('apply-tunnel-website'));
+    await tester.ensureVisible(apply);
+    await tester.tap(apply);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Enabled website'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tunnel-state-website'))).data,
+      'Enabled',
+    );
+    expect(
+      controller.tunnels.firstWhere((t) => t.name == 'website').enabled,
+      isTrue,
+    );
   });
 
   testWidgets('eepsites and key manager UI', (tester) async {
@@ -197,9 +237,7 @@ void main() {
     expect(find.text('Demo Proxy'), findsOneWidget);
   });
 
-  testWidgets('command palette, directory, presets, backup, and settings', (
-    tester,
-  ) async {
+  testWidgets('directory, presets, backup, and settings', (tester) async {
     tester.view.physicalSize = const Size(1500, 1100);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -211,18 +249,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Command palette'), findsOneWidget);
-    await tester.enterText(
-      find.byKey(const Key('palette-search')),
-      'Directory',
-    );
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('palette-tab-4')));
+    await tester.tap(find.byIcon(Icons.explore_outlined));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('I2P Directory'), findsOneWidget);
@@ -257,5 +284,94 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('backup-status')), findsOneWidget);
     expect(find.text('Demo backup ready'), findsOneWidget);
+  });
+
+  testWidgets('reachability copy, route diagram, and preset highlight', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1500, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = AppController(demo: true);
+    await controller.boot();
+    await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(
+      find.text('Reachable — peers can connect directly on port auto.'),
+      findsOneWidget,
+    );
+    expect(find.text('In this state for 2m'), findsOneWidget);
+    expect(find.byKey(const Key('lane-inbound')), findsOneWidget);
+    expect(find.byKey(const Key('lane-outbound')), findsOneWidget);
+    expect(find.byKey(const Key('lane-transit')), findsOneWidget);
+    expect(find.text('Gateway → Hop → You'), findsOneWidget);
+    expect(find.text('abcd'), findsOneWidget);
+
+    final route = find.byKey(const Key('route-8821'));
+    await tester.ensureVisible(route);
+    await tester.tap(route);
+    await tester.pump();
+    expect(find.byKey(const Key('route-detail-8821')), findsOneWidget);
+    expect(find.textContaining('mnop'), findsWidgets);
+    expect(find.textContaining('4.00 KiB'), findsWidgets);
+    expect(find.textContaining('8821'), findsWidgets);
+
+    controller.reachabilityLabel = 'Testing';
+    controller.reachabilityExplanation = 'Testing inbound reachability (checking if peers can reach port 12345 directly; outbound tunnels already work if active).';
+    controller.reachabilityDetail = 'In this state for 1m';
+    controller.notifyListeners();
+    await tester.pump();
+    expect(find.textContaining('Testing inbound reachability'), findsOneWidget);
+
+    controller.reachabilityLabel = 'Firewalled';
+    controller.reachabilityExplanation = "Firewalled — outbound I2P works via introducers, but inbound port 18888 isn't directly reachable.";
+    controller.reachabilityDetail = 'In this state for 8m';
+    controller.diagnosticsStatus = 'Firewalled';
+    controller.notifyListeners();
+    await tester.pump();
+    expect(find.textContaining('introducers'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.lan_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('nat-explanation')), findsOneWidget);
+    expect(find.textContaining("isn't directly reachable"), findsWidgets);
+    expect(find.byKey(const Key('perf-active-balanced')), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('perf-fast')));
+    await tester.tap(find.byKey(const Key('perf-fast')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Applied Fast'), findsOneWidget);
+    expect(find.byKey(const Key('perf-active-fast')), findsOneWidget);
+    expect(find.byKey(const Key('perf-active-balanced')), findsNothing);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('bandwidth-field')))
+          .controller!
+          .text,
+      'X',
+    );
+    expect(controller.status.config.bandwidth, 'X');
+    expect(controller.status.config.floodfill, isFalse);
+
+    controller.status.config.bandwidth = 'P';
+    controller.notifyListeners();
+    await tester.pump();
+    final presets = find.text('Performance presets', skipOffstage: false);
+    await tester.ensureVisible(presets);
+    await tester.pump();
+    expect(
+      find.byKey(const Key('perf-custom'), skipOffstage: false),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('perf-active-fast')), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
   });
 }

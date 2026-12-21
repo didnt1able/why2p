@@ -9,11 +9,11 @@ Target desktop: Bazzite / Fedora Atomic (x86_64, KDE Wayland with X11 fallback).
 - Start, stop, restart, and graceful shutdown of the bundled router
 - Live status, interactive bandwidth chart, tunnel activity view, peers, and logs
 - System tray with minimize-to-tray, desktop notifications, and start-on-login
-- Global `Ctrl+K` command palette, accent colors, and Light/Dark/System themes
+- Accent colors and Light/Dark/System themes
 - Network interface picker, performance presets, VPN route diagnostics, and NAT reachability
-- `i2pd.conf` and `tunnels.conf` editors, including raw advanced editing and one-click tunnel presets
+- `i2pd.conf` and `tunnels.conf` editors, including raw advanced editing. Tunnel Apply enables or disables a tunnel, keeps a disabled tunnel out of the file i2pd loads, and reloads the router
 - Address book, subscriptions, local `.i2p` hosts, confirmed delete, and a curated `.i2p` directory
-- Single-instance lock so a second launch raises the existing window instead of starting another router
+- A new launch replaces an already running I2P Desktop: it stops the previous app, backend, and managed router, then starts this one
 - Eepsite Studio with templates, multi-file editing, live preview, hit stats, and `.i2p` registration helper
 - Reverse-proxy eepsites can rewrite Host/Origin/Referer so local apps accept I2P logins
 - `.dat` destination key management

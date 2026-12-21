@@ -9,10 +9,12 @@ fi
 
 WORKDIR="$(mktemp -d)"
 cleanup() {
-  if [[ -n "${BACKEND_PID:-}" ]] && kill -0 "$BACKEND_PID" 2>/dev/null; then
-    kill -TERM "$BACKEND_PID" 2>/dev/null || true
-    wait "$BACKEND_PID" 2>/dev/null || true
-  fi
+  for pid in "${SECOND_PID:-}" "${HOLDER_PID:-}" "${BACKEND_PID:-}"; do
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      kill -TERM "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+    fi
+  done
   rm -rf "$WORKDIR"
 }
 trap cleanup EXIT
@@ -52,7 +54,7 @@ export XDG_CONFIG_HOME="$WORKDIR/config"
 export XDG_DATA_HOME="$WORKDIR/data"
 export XDG_CACHE_HOME="$WORKDIR/cache"
 READY_FILE="$WORKDIR/ready.txt"
-"$ROOT/usr/bin/i2pd-desktop-backend" --i2pd "$ROOT/usr/bin/i2pd" --autostart=false --parent-pid $$ >"$READY_FILE" 2>"$WORKDIR/backend.err" &
+"$ROOT/usr/bin/i2pd-desktop-backend" --i2pd "$ROOT/usr/bin/i2pd" --autostart=false --takeover=false --parent-pid $$ >"$READY_FILE" 2>"$WORKDIR/backend.err" &
 BACKEND_PID=$!
 
 for i in $(seq 1 40); do
@@ -128,17 +130,62 @@ if [[ -z "$I2PD_PID" ]]; then
 fi
 echo "i2pd pid $I2PD_PID"
 
-echo "==> Single-instance lock"
-set +e
-"$ROOT/usr/bin/i2pd-desktop-backend" --i2pd "$ROOT/usr/bin/i2pd" --autostart=false --parent-pid $$ >"$WORKDIR/second.out" 2>"$WORKDIR/second.err"
-SECOND_RC=$?
-set -e
-if [[ "$SECOND_RC" -ne 2 ]]; then
-  echo "second backend should exit 2, got $SECOND_RC" >&2
-  cat "$WORKDIR/second.err" >&2 || true
+echo "==> Replace-on-launch inside an isolated data dir"
+REPLACE="$WORKDIR/replace"
+mkdir -p "$REPLACE/config" "$REPLACE/data" "$REPLACE/cache"
+XDG_CONFIG_HOME="$REPLACE/config" \
+XDG_DATA_HOME="$REPLACE/data" \
+XDG_CACHE_HOME="$REPLACE/cache" \
+  "$ROOT/usr/bin/i2pd-desktop-backend" --i2pd "$ROOT/usr/bin/i2pd" --autostart=false --takeover=false --parent-pid $$ >"$REPLACE/ready.txt" 2>"$REPLACE/holder.err" &
+HOLDER_PID=$!
+for i in $(seq 1 40); do
+  if grep -q I2PD_DESKTOP_READY "$REPLACE/ready.txt" 2>/dev/null; then
+    break
+  fi
+  sleep 0.25
+done
+if ! grep -q I2PD_DESKTOP_READY "$REPLACE/ready.txt"; then
+  echo "holder backend did not become ready" >&2
+  cat "$REPLACE/holder.err" >&2 || true
   exit 1
 fi
-grep -q "already running" "$WORKDIR/second.err"
+if ! kill -0 "$BACKEND_PID" 2>/dev/null; then
+  echo "holder startup stopped the primary smoke backend" >&2
+  exit 1
+fi
+XDG_CONFIG_HOME="$REPLACE/config" \
+XDG_DATA_HOME="$REPLACE/data" \
+XDG_CACHE_HOME="$REPLACE/cache" \
+I2PD_DESKTOP_REPLACE_SCOPE=xdg \
+  "$ROOT/usr/bin/i2pd-desktop-backend" --i2pd "$ROOT/usr/bin/i2pd" --autostart=false --parent-pid $$ >"$REPLACE/second.txt" 2>"$REPLACE/second.err" &
+SECOND_PID=$!
+for i in $(seq 1 50); do
+  holder_gone=0
+  if ! kill -0 "$HOLDER_PID" 2>/dev/null; then
+    holder_gone=1
+  fi
+  if [[ "$holder_gone" -eq 1 ]] && grep -q I2PD_DESKTOP_READY "$REPLACE/second.txt" 2>/dev/null; then
+    break
+  fi
+  sleep 0.25
+done
+if kill -0 "$HOLDER_PID" 2>/dev/null; then
+  echo "replacement launch did not stop the previous backend" >&2
+  cat "$REPLACE/second.err" >&2 || true
+  exit 1
+fi
+if ! grep -q I2PD_DESKTOP_READY "$REPLACE/second.txt"; then
+  echo "replacement backend did not become ready" >&2
+  cat "$REPLACE/second.err" >&2 || true
+  exit 1
+fi
+if ! kill -0 "$BACKEND_PID" 2>/dev/null; then
+  echo "replacement launch stopped the primary smoke backend" >&2
+  exit 1
+fi
+kill -TERM "$SECOND_PID" 2>/dev/null || true
+wait "$SECOND_PID" 2>/dev/null || true
+SECOND_PID=""
 
 echo "==> Interfaces + status"
 curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/interfaces" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["interfaces"], d; print("interfaces", len(d["interfaces"]))'
@@ -173,7 +220,9 @@ echo "==> Hub directory, presets, diagnostics, backup"
 curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/directory" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert any(s["host"]=="stats.i2p" for s in d["sites"]), d'
 curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/presets/tunnels" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert len(d["presets"])>=6, d'
 curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"id":"stealth"}' "http://$ADDR/v1/presets/performance" >/dev/null
-curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/network/diagnostics" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "route" in d, d'
+curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/config" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert str(d.get("bandwidth"))=="256", d'
+curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/network/diagnostics" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "route" in d, d; assert d.get("netStatus") not in ("", "Unknown"), d; r=d.get("reachability") or {}; assert r.get("label") not in ("", "Unknown"), d; assert r.get("explanation"), d'
+curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/tunnels/live" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "tunnels" in d and d.get("source"), d'
 BACKUP="$WORKDIR/smoke.i2pd-backup.enc"
 curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "{\"passphrase\":\"smoke-pass\",\"path\":\"$BACKUP\"}" "http://$ADDR/v1/backup/export" >/dev/null
 test -s "$BACKUP"

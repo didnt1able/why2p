@@ -222,20 +222,27 @@ func (c *Client) call(method string, params map[string]any) (map[string]any, err
 	return envelope.Result, nil
 }
 
+// NetStatusText names bundled i2pd's RouterStatus enum.
+// 0 OK, 1 Firewalled, 2 Unknown, 3 Proxy, 4 Mesh, 5 Stan.
+// Code 2 is the peer-test state the web console prints as "Unknown" or
+// "Unknown (Testing)". The reachability package turns that into a Testing
+// outcome so the UI does not stop at the word Unknown.
+// Codes above 5 are not emitted by this i2pd; they keep the Java I2P names
+// so an unexpected number is still a readable status.
 func NetStatusText(code int) string {
 	switch code {
 	case 0:
 		return "OK"
 	case 1:
-		return "Testing"
-	case 2:
 		return "Firewalled"
+	case 2:
+		return "Unknown"
 	case 3:
-		return "Hidden"
+		return "Proxy"
 	case 4:
-		return "Firewalled and fast"
+		return "Mesh"
 	case 5:
-		return "Firewalled floodfill"
+		return "Stan"
 	case 6:
 		return "Firewalled with inbound TCP"
 	case 7:
