@@ -15,6 +15,7 @@ import (
 	"i2pd-desktop/backend/internal/api"
 	"i2pd-desktop/backend/internal/certs"
 	"i2pd-desktop/backend/internal/config"
+	"i2pd-desktop/backend/internal/desktop"
 	"i2pd-desktop/backend/internal/eepsite"
 	"i2pd-desktop/backend/internal/logs"
 	"i2pd-desktop/backend/internal/process"
@@ -64,6 +65,9 @@ func main() {
 		fmt.Fprintf(os.Stderr, "eepsites restore: %v\n", err)
 	}
 
+	tray := desktop.NewTray()
+	tray.Start()
+
 	srv := &api.Server{
 		Dirs:     dirs,
 		Token:    token,
@@ -71,6 +75,7 @@ func main() {
 		Logs:     logs.New(dirs.I2PDLog()),
 		PACPort:  atoi(portStr),
 		Eepsites: sites,
+		Tray:     tray,
 	}
 	httpSrv := &http.Server{Handler: srv.Handler()}
 
@@ -112,6 +117,7 @@ func main() {
 	defer cancel()
 	_ = httpSrv.Shutdown(ctx)
 	sites.StopAll()
+	tray.Close()
 	_ = proc.Stop(8 * time.Second)
 }
 

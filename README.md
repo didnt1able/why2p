@@ -7,13 +7,17 @@ Target desktop: Bazzite / Fedora Atomic (x86_64, KDE Wayland with X11 fallback).
 ## Features
 
 - Start, stop, restart, and graceful shutdown of the bundled router
-- Live status, bandwidth graph, tunnels, peers, and logs
-- Network interface picker (`ifname`, `ifname4`, `ifname6`, `address4`, `address6`)
-- `i2pd.conf` and `tunnels.conf` editors, including raw advanced editing
-- Address book, subscriptions, local `.i2p` hosts, and confirmed delete of any entry
-- Built-in eepsite hosting, static/proxy local servers, and `.dat` destination key management
+- Live status, interactive bandwidth chart, tunnel activity view, peers, and logs
+- System tray with minimize-to-tray, desktop notifications, and start-on-login
+- Global `Ctrl+K` command palette, accent colors, and Light/Dark/System themes
+- Network interface picker, performance presets, VPN route diagnostics, and NAT reachability
+- `i2pd.conf` and `tunnels.conf` editors, including raw advanced editing and one-click tunnel presets
+- Address book, subscriptions, local `.i2p` hosts, confirmed delete, and a curated `.i2p` directory
+- Eepsite Studio with templates, multi-file editing, live preview, hit stats, and `.i2p` registration helper
+- `.dat` destination key management
 - HTTP / SOCKS5 / SAM / I2CP / BOB / I2PControl / web console toggles
-- Isolated I2P browser launch with proxy leak protection
+- Isolated I2P browser launch, including ephemeral sessions that wipe the temporary profile
+- Encrypted backup and restore of keys, configs, addressbook files, and eepsites
 - Local PAC file and proxy health check
 - Runtime state in XDG directories (`~/.config/i2pd-desktop/`, `~/.local/share/i2pd-desktop/`)
 

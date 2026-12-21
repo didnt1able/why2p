@@ -1,8 +1,11 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_controller.dart';
 import 'shell.dart';
 import 'theme.dart';
+
+const windowChannel = MethodChannel('i2pd_desktop/window');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,7 +22,8 @@ class I2pdDesktopApp extends StatefulWidget {
   State<I2pdDesktopApp> createState() => _I2pdDesktopAppState();
 }
 
-class _I2pdDesktopAppState extends State<I2pdDesktopApp> with WidgetsBindingObserver {
+class _I2pdDesktopAppState extends State<I2pdDesktopApp>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
@@ -49,8 +53,8 @@ class _I2pdDesktopAppState extends State<I2pdDesktopApp> with WidgetsBindingObse
     return MaterialApp(
       title: 'I2P Desktop',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
+      theme: AppTheme.light(widget.controller.accent),
+      darkTheme: AppTheme.dark(widget.controller.accent),
       themeMode: widget.controller.themeMode,
       home: AppShell(controller: widget.controller),
     );

@@ -8,7 +8,7 @@ import 'models.dart';
 
 class AppController extends ChangeNotifier {
   AppController({BackendLauncher? launcher, this.demo = false})
-      : _launcher = launcher ?? BackendLauncher();
+    : _launcher = launcher ?? BackendLauncher();
 
   final BackendLauncher _launcher;
   final bool demo;
@@ -23,14 +23,28 @@ class AppController extends ChangeNotifier {
   List<Eepsite> eepsites = [];
   List<DestKey> keys = [];
   Map<String, String> demoFiles = {};
+  Map<String, Map<String, dynamic>> demoStats = {};
+  List<DirectorySite> directory = [];
+  List<Map<String, dynamic>> tunnelPresets = [];
+  List<Map<String, dynamic>> perfPresets = [];
+  DesktopSettings settings = DesktopSettings();
+  RouteReport route = RouteReport();
+  String diagnosticsStatus = 'OK';
+  String diagnosticsPort = '0';
+  bool diagnosticsUpnp = true;
+  bool trayAvailable = false;
   String? error;
   bool connecting = true;
   ThemeMode themeMode = ThemeMode.system;
+  String accent = 'teal';
+  bool ephemeralBrowser = false;
   Timer? _poll;
+  Timer? _trayPoll;
 
   Future<void> boot() async {
     if (demo) {
       connecting = false;
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       status = StatusSnapshot(
         process: ProcessStatus(state: 'running', pid: 1, version: 'i2pd demo'),
         router: RouterStats(
@@ -48,9 +62,9 @@ class AppController extends ChangeNotifier {
           tunnelSuccessRate: 74,
         ),
         history: [
-          BandwidthSample(t: 1, inboundBps: 8000, outboundBps: 4000),
-          BandwidthSample(t: 2, inboundBps: 16000, outboundBps: 9000),
-          BandwidthSample(t: 3, inboundBps: 24000, outboundBps: 12000),
+          BandwidthSample(t: now - 240, inboundBps: 8000, outboundBps: 4000),
+          BandwidthSample(t: now - 120, inboundBps: 16000, outboundBps: 9000),
+          BandwidthSample(t: now, inboundBps: 24000, outboundBps: 12000),
         ],
         proxies: {
           'http': '127.0.0.1:4444',
@@ -59,9 +73,29 @@ class AppController extends ChangeNotifier {
         },
       );
       hosts = [
-        AddressEntry(host: 'reg.i2p', destination: 'AAAA', source: 'subscription'),
+        AddressEntry(
+          host: 'reg.i2p',
+          destination: 'AAAA',
+          source: 'subscription',
+        ),
         AddressEntry(host: 'forum.i2p', destination: 'BBBB', source: 'local'),
         AddressEntry(host: 'stats.i2p', destination: 'CCCC', source: 'hosts'),
+      ];
+      interfaces = [
+        HostInterface(
+          name: 'eth0',
+          up: true,
+          loopback: false,
+          pointToPoint: false,
+          addresses: ['192.168.1.20'],
+        ),
+        HostInterface(
+          name: 'wg0',
+          up: true,
+          loopback: false,
+          pointToPoint: true,
+          addresses: ['10.8.0.2'],
+        ),
       ];
       eepsites = [
         Eepsite(
@@ -86,11 +120,217 @@ class AppController extends ChangeNotifier {
           destination: 'DEMOBASE64DESTINATION',
         ),
       ];
-      demoFiles = {'demo-site:index.html': '<h1>Welcome to your eepsite</h1>'};
+      demoFiles = {
+        'demo-site:index.html': '<h1>Welcome to your eepsite</h1><p>Edit this page in Eepsite Studio.</p>',
+        'demo-site:style.css': 'body{font-family:Georgia,serif}',
+      };
+      demoStats = {
+        'demo-site': {
+          'hits': 12,
+          'bytes': 4096,
+          'recent': [
+            {
+              'time': '2026-12-21T00:00:00Z',
+              'method': 'GET',
+              'path': '/',
+              'status': 200,
+              'bytes': 128,
+            },
+          ],
+        },
+      };
       tunnels = [
-        TunnelEntry(name: 'irc-out', type: 'client', port: '6668', destination: 'irc.ilita.i2p', keys: 'irc.dat'),
-        TunnelEntry(name: 'website', type: 'http', host: '127.0.0.1', port: '8080', keys: 'website.dat'),
+        TunnelEntry(
+          name: 'irc-out',
+          type: 'client',
+          port: '6668',
+          destination: 'irc.ilita.i2p',
+          keys: 'irc.dat',
+        ),
+        TunnelEntry(
+          name: 'website',
+          type: 'http',
+          host: '127.0.0.1',
+          port: '8080',
+          keys: 'website.dat',
+        ),
       ];
+      directory = [
+        DirectorySite(
+          host: 'stats.i2p',
+          name: 'stats.i2p',
+          category: 'stats',
+          description: 'Network statistics and jump services.',
+        ),
+        DirectorySite(
+          host: 'reg.i2p',
+          name: 'reg.i2p',
+          category: 'reg',
+          description: 'Register a human-readable .i2p hostname.',
+        ),
+        DirectorySite(
+          host: 'notbob.i2p',
+          name: 'notbob.i2p',
+          category: 'search',
+          description: 'Community search engine.',
+        ),
+        DirectorySite(
+          host: 'identiguy.i2p',
+          name: 'identiguy.i2p',
+          category: 'reg',
+          description: 'Addressbook subscription and hostname lookup.',
+        ),
+        DirectorySite(
+          host: 'i2pforum.i2p',
+          name: 'i2pforum.i2p',
+          category: 'forums',
+          description: 'Community discussion forum.',
+        ),
+        DirectorySite(
+          host: 'git.idk.i2p',
+          name: 'git.idk.i2p',
+          category: 'git',
+          description: 'Public Git hosting over I2P.',
+        ),
+        DirectorySite(
+          host: 'postman.i2p',
+          name: 'postman.i2p',
+          category: 'mail',
+          description: 'I2P mail portal.',
+        ),
+        DirectorySite(
+          host: 'tracker2.postman.i2p',
+          name: 'tracker2.postman.i2p',
+          category: 'trackers',
+          description: 'Community BitTorrent tracker.',
+        ),
+      ];
+      tunnelPresets = [
+        {
+          'id': 'irc',
+          'name': 'I2P IRC client',
+          'description': 'Local IRC client tunnel.',
+          'tunnel': {
+            'name': 'irc',
+            'type': 'client',
+            'port': '6668',
+            'destination': 'irc.ilita.i2p',
+            'keys': 'irc.dat',
+          },
+        },
+        {
+          'id': 'ssh-client',
+          'name': 'SSH over I2P client',
+          'description': 'Connect to a remote I2P SSH destination.',
+          'tunnel': {
+            'name': 'ssh-client',
+            'type': 'client',
+            'port': '2222',
+            'destination': 'example.i2p',
+          },
+        },
+        {
+          'id': 'ssh-server',
+          'name': 'SSH over I2P server',
+          'description': 'Publish local SSH as an I2P server tunnel.',
+          'tunnel': {
+            'name': 'ssh-server',
+            'type': 'server',
+            'host': '127.0.0.1',
+            'port': '22',
+            'keys': 'ssh-server.dat',
+          },
+        },
+        {
+          'id': 'git',
+          'name': 'Git over I2P',
+          'description': 'Client tunnel for I2P Git hosts.',
+          'tunnel': {
+            'name': 'git',
+            'type': 'client',
+            'port': '9418',
+            'destination': 'git.idk.i2p',
+          },
+        },
+        {
+          'id': 'http-server',
+          'name': 'HTTP Server',
+          'description': 'Publish a local website.',
+          'tunnel': {
+            'name': 'website',
+            'type': 'http',
+            'host': '127.0.0.1',
+            'port': '8080',
+            'keys': 'website.dat',
+          },
+        },
+        {
+          'id': 'socks',
+          'name': 'SOCKS5 Client',
+          'description': 'Extra local SOCKS5 proxy.',
+          'tunnel': {'name': 'socks-alt', 'type': 'socks', 'port': '14447'},
+        },
+        {
+          'id': 'sam',
+          'name': 'SAM / qBittorrent helper',
+          'description': 'Enable the local SAM bridge on 127.0.0.1:7656.',
+        },
+      ];
+      perfPresets = [
+        {
+          'id': 'stealth',
+          'name': 'Stealth',
+          'bandwidth': '256',
+          'share': 40,
+          'notransit': true,
+          'floodfill': false,
+          'summary': 'No transit, modest bandwidth, 3-hop tunnels.',
+        },
+        {
+          'id': 'balanced',
+          'name': 'Balanced',
+          'bandwidth': 'L',
+          'share': 100,
+          'notransit': false,
+          'floodfill': false,
+          'summary': 'Default desktop balance.',
+        },
+        {
+          'id': 'fast',
+          'name': 'Fast',
+          'bandwidth': 'X',
+          'share': 100,
+          'notransit': false,
+          'floodfill': false,
+          'summary': 'Higher bandwidth and tunnel counts.',
+        },
+        {
+          'id': 'floodfill',
+          'name': 'High-Share / Floodfill',
+          'bandwidth': 'X',
+          'share': 100,
+          'notransit': false,
+          'floodfill': true,
+          'summary': 'Share more capacity.',
+        },
+      ];
+      route = RouteReport(
+        ifname: 'wg0',
+        ipv4: '10.8.0.2',
+        defaultIfname: 'eth0',
+        isDefaultRoute: false,
+        warning: 'wg0 is not the default route (currently eth0). Add policy routing so return traffic leaves through the same interface.',
+        commands: const [
+          'sudo ip rule add from 10.8.0.2 table 100',
+          'sudo ip route add default dev wg0 table 100',
+        ],
+      );
+      status.config.ifname = 'wg0';
+      diagnosticsStatus = 'OK';
+      diagnosticsPort = status.config.port.isEmpty
+          ? 'auto'
+          : status.config.port;
+      diagnosticsUpnp = status.config.upnp;
       notifyListeners();
       return;
     }
@@ -99,7 +339,14 @@ class AppController extends ChangeNotifier {
       api = ApiClient(baseUrl: handle.baseUrl, token: handle.token);
       connecting = false;
       await refreshAll();
-      _poll = Timer.periodic(const Duration(milliseconds: 1500), (_) => refreshStatus());
+      _poll = Timer.periodic(
+        const Duration(milliseconds: 1500),
+        (_) => refreshStatus(),
+      );
+      _trayPoll = Timer.periodic(
+        const Duration(milliseconds: 800),
+        (_) => pollTray(),
+      );
     } catch (e) {
       connecting = false;
       error = '$e';
@@ -108,8 +355,8 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> refreshAll() async {
+    await refreshStatus();
     await Future.wait([
-      refreshStatus(),
       refreshInterfaces(),
       refreshTunnels(),
       refreshHosts(),
@@ -117,7 +364,85 @@ class AppController extends ChangeNotifier {
       refreshLogs(),
       refreshEepsites(),
       refreshKeys(),
+      refreshHub(),
     ]);
+  }
+
+  Future<void> refreshHub() async {
+    final client = api;
+    if (client == null) return;
+    directory = await client.directory();
+    tunnelPresets = await client.tunnelPresets();
+    perfPresets = await client.perfPresets();
+    final payload = await client.desktopSettingsPayload();
+    settings = DesktopSettings.fromJson(
+      Map<String, dynamic>.from(payload['settings'] as Map? ?? {}),
+    );
+    trayAvailable = payload['trayAvailable'] == true;
+    accent = settings.accent;
+    themeMode = switch (settings.themeMode) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
+    await refreshDiagnostics(status.config.ifname);
+  }
+
+  Future<void> refreshDiagnostics([String ifname = '']) async {
+    if (demo) {
+      if (ifname.isEmpty) {
+        route = RouteReport(isDefaultRoute: true);
+      } else {
+        route = RouteReport(
+          ifname: ifname,
+          ipv4: '10.8.0.2',
+          defaultIfname: 'eth0',
+          isDefaultRoute: false,
+          warning:
+              '$ifname is not the default route (currently eth0). Add policy routing so return traffic leaves through the same interface.',
+          commands: [
+            'sudo ip rule add from 10.8.0.2 table 100',
+            'sudo ip route add default dev $ifname table 100',
+          ],
+        );
+      }
+      notifyListeners();
+      return;
+    }
+    final client = api;
+    if (client == null) return;
+    final diag = await client.diagnostics(
+      ifname: ifname.isEmpty ? status.config.ifname : ifname,
+    );
+    route = RouteReport.fromJson(
+      Map<String, dynamic>.from(diag['route'] as Map? ?? {}),
+    );
+    diagnosticsStatus = '${diag['netStatus'] ?? status.router.netStatusText}';
+    diagnosticsPort = '${diag['port'] ?? status.config.port}';
+    diagnosticsUpnp = diag['upnp'] != false;
+    notifyListeners();
+  }
+
+  Future<void> pollTray() async {
+    final client = api;
+    if (client == null) return;
+    try {
+      final json = await client.desktopEvents();
+      trayAvailable = json['trayAvailable'] == true;
+      final actions = (json['actions'] as List? ?? []).map((e) => '$e');
+      for (final action in actions) {
+        pendingTrayAction = action;
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  String? pendingTrayAction;
+
+  String? takeTrayAction() {
+    final action = pendingTrayAction;
+    pendingTrayAction = null;
+    return action;
   }
 
   Future<void> refreshStatus() async {
@@ -197,9 +522,12 @@ class AppController extends ChangeNotifier {
           keys: '${body['keys'] ?? '$slug.dat'}',
           running: true,
           b32: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.b32.i2p',
+          destination: 'NEWBASE64DESTINATION',
           localUrl: 'http://127.0.0.1:18091/',
         ),
       ];
+      demoFiles['$slug:index.html'] = '<h1>$name</h1>';
+      demoStats[slug] = {'hits': 0, 'bytes': 0, 'recent': []};
       notifyListeners();
       return;
     }
@@ -233,7 +561,11 @@ class AppController extends ChangeNotifier {
       final file = name.endsWith('.dat') ? name : '$name.dat';
       keys = [
         ...keys,
-        DestKey(name: file, b32: 'cccccccccccccccccccccccccccccccccccccccccccccccccccc.b32.i2p', destination: 'NEWKEYDEST'),
+        DestKey(
+          name: file,
+          b32: 'cccccccccccccccccccccccccccccccccccccccccccccccccccc.b32.i2p',
+          destination: 'NEWKEYDEST',
+        ),
       ];
       notifyListeners();
       return;
@@ -290,17 +622,169 @@ class AppController extends ChangeNotifier {
 
   void setTheme(ThemeMode mode) {
     themeMode = mode;
+    settings.themeMode = switch (mode) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      ThemeMode.system => 'system',
+    };
     notifyListeners();
+    persistSettings();
+  }
+
+  void setAccent(String value) {
+    accent = value;
+    settings.accent = value;
+    notifyListeners();
+    persistSettings();
+  }
+
+  void setEphemeralBrowser(bool value) {
+    ephemeralBrowser = value;
+    notifyListeners();
+  }
+
+  Future<void> persistSettings() async {
+    final client = api;
+    if (client == null || demo) return;
+    try {
+      await client.saveDesktopSettings(settings);
+    } catch (e) {
+      error = '$e';
+      notifyListeners();
+    }
+  }
+
+  Future<void> applyTunnelPreset(Map<String, dynamic> preset) async {
+    if (demo) {
+      final tunnel = Map<String, dynamic>.from(preset['tunnel'] as Map? ?? {});
+      if (tunnel.isNotEmpty) {
+        tunnels = [...tunnels, TunnelEntry.fromJson(tunnel)];
+        notifyListeners();
+      }
+      return;
+    }
+    await run((api) => api.applyTunnelPreset('${preset['id']}'));
+  }
+
+  Future<void> applyPerfPreset(String id) async {
+    if (demo) {
+      Map<String, dynamic>? preset;
+      for (final item in perfPresets) {
+        if (item['id'] == id) preset = item;
+      }
+      if (preset != null) {
+        status.config.bandwidth =
+            '${preset['bandwidth'] ?? status.config.bandwidth}';
+        status.config.share =
+            int.tryParse('${preset['share'] ?? status.config.share}') ??
+            status.config.share;
+        status.config.notransit = preset['notransit'] == true;
+        status.config.floodfill = preset['floodfill'] == true;
+      }
+      notifyListeners();
+      return;
+    }
+    await run((api) => api.applyPerfPreset(id));
+  }
+
+  Future<Map<String, dynamic>> siteTree(String id) async {
+    if (demo) {
+      final kids = demoFiles.keys.where((k) => k.startsWith('$id:')).map((k) {
+        final path = k.substring(id.length + 1);
+        return {'name': path.split('/').last, 'path': path, 'dir': false};
+      }).toList();
+      return {'name': id, 'path': '', 'dir': true, 'children': kids};
+    }
+    return api!.eepsiteTree(id);
+  }
+
+  Future<Map<String, dynamic>> siteStats(String id) async {
+    if (demo) return demoStats[id] ?? {'hits': 0, 'bytes': 0, 'recent': []};
+    return api!.eepsiteStats(id);
+  }
+
+  Future<void> studioAction(Map<String, dynamic> body) async {
+    if (demo) {
+      final id = '${body['id']}';
+      final action = '${body['action']}';
+      final path = '${body['path'] ?? ''}';
+      if (action == 'write') {
+        demoFiles['$id:$path'] = '${body['to'] ?? ''}';
+      } else if (action == 'delete') {
+        demoFiles.remove('$id:$path');
+      } else if (action == 'rename') {
+        final text = demoFiles.remove('$id:$path');
+        if (text != null) demoFiles['$id:${body['to']}'] = text;
+      } else if (action == 'mkdir' || action == 'import') {
+        demoFiles['$id:$path'] = demoFiles['$id:$path'] ?? '';
+      }
+      notifyListeners();
+      return;
+    }
+    await run((api) => api.studioAction(body));
+  }
+
+  Future<Map<String, dynamic>> domainHelper({
+    String host = '',
+    String destination = '',
+    String key = '',
+  }) async {
+    if (demo) {
+      final cleanHost = host.endsWith('.i2p') || host.isEmpty
+          ? host
+          : '$host.i2p';
+      return {
+        'host': cleanHost,
+        'payload': '$cleanHost=$destination',
+        'reg': 'http://reg.i2p/',
+        'stats': 'http://stats.i2p/',
+        'helper': 'Submit this line on reg.i2p or stats.i2p to register a human-readable hostname.',
+      };
+    }
+    return api!.domainHelper(host: host, destination: destination, key: key);
+  }
+
+  Future<void> addDirectoryHost(
+    DirectorySite site, {
+    String destination = '',
+  }) async {
+    if (hosts.any((e) => e.host == site.host)) return;
+    var dest = destination.trim();
+    if (dest.isEmpty) {
+      for (final entry in hosts) {
+        if (entry.host == site.host) dest = entry.destination;
+      }
+    }
+    if (demo) {
+      hosts = [
+        ...hosts,
+        AddressEntry(
+          host: site.host,
+          destination: dest.isEmpty ? 'DIR${site.host}' : dest,
+          source: 'local',
+        ),
+      ];
+      notifyListeners();
+      return;
+    }
+    if (dest.isEmpty) {
+      throw Exception(
+        'Destination for ${site.host} is not in the local addressbook yet.',
+      );
+    }
+    await run((api) => api.addHost(site.host, dest));
   }
 
   Future<void> shutdown() async {
     _poll?.cancel();
+    _trayPoll?.cancel();
     await _launcher.stop();
   }
 
   @override
   void dispose() {
     _poll?.cancel();
+    _trayPoll?.cancel();
     super.dispose();
   }
 }

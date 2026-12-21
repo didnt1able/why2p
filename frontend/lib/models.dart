@@ -50,7 +50,12 @@ class RouterStats {
 }
 
 class ProcessStatus {
-  ProcessStatus({this.state = 'stopped', this.pid = 0, this.version = '', this.lastError = ''});
+  ProcessStatus({
+    this.state = 'stopped',
+    this.pid = 0,
+    this.version = '',
+    this.lastError = '',
+  });
   final String state;
   final int pid;
   final String version;
@@ -68,12 +73,17 @@ class ProcessStatus {
 }
 
 class BandwidthSample {
-  BandwidthSample({required this.t, required this.inboundBps, required this.outboundBps});
+  BandwidthSample({
+    required this.t,
+    required this.inboundBps,
+    required this.outboundBps,
+  });
   final int t;
   final double inboundBps;
   final double outboundBps;
 
-  factory BandwidthSample.fromJson(Map<String, dynamic> json) => BandwidthSample(
+  factory BandwidthSample.fromJson(Map<String, dynamic> json) =>
+      BandwidthSample(
         t: _asInt(json['t']),
         inboundBps: _asDouble(json['inboundBps']),
         outboundBps: _asDouble(json['outboundBps']),
@@ -81,7 +91,11 @@ class BandwidthSample {
 }
 
 class ServiceConfig {
-  ServiceConfig({this.enabled = false, this.address = '127.0.0.1', this.port = 0});
+  ServiceConfig({
+    this.enabled = false,
+    this.address = '127.0.0.1',
+    this.port = 0,
+  });
   bool enabled;
   String address;
   int port;
@@ -95,7 +109,11 @@ class ServiceConfig {
     );
   }
 
-  Map<String, dynamic> toJson() => {'enabled': enabled, 'address': address, 'port': port};
+  Map<String, dynamic> toJson() => {
+    'enabled': enabled,
+    'address': address,
+    'port': port,
+  };
 }
 
 class AppRouterConfig {
@@ -150,13 +168,21 @@ class AppRouterConfig {
     c.share = _asInt(json['share'] ?? 100);
     c.upnp = json['upnp'] != false;
     c.loglevel = '${json['loglevel'] ?? 'info'}';
-    c.httpproxy = ServiceConfig.fromJson(json['httpproxy'] as Map<String, dynamic>?);
-    c.socksproxy = ServiceConfig.fromJson(json['socksproxy'] as Map<String, dynamic>?);
+    c.httpproxy = ServiceConfig.fromJson(
+      json['httpproxy'] as Map<String, dynamic>?,
+    );
+    c.socksproxy = ServiceConfig.fromJson(
+      json['socksproxy'] as Map<String, dynamic>?,
+    );
     c.sam = ServiceConfig.fromJson(json['sam'] as Map<String, dynamic>?);
     c.i2cp = ServiceConfig.fromJson(json['i2cp'] as Map<String, dynamic>?);
     c.bob = ServiceConfig.fromJson(json['bob'] as Map<String, dynamic>?);
-    c.i2pcontrol = ServiceConfig.fromJson(json['i2pcontrol'] as Map<String, dynamic>?);
-    c.webconsole = ServiceConfig.fromJson(json['webconsole'] as Map<String, dynamic>?);
+    c.i2pcontrol = ServiceConfig.fromJson(
+      json['i2pcontrol'] as Map<String, dynamic>?,
+    );
+    c.webconsole = ServiceConfig.fromJson(
+      json['webconsole'] as Map<String, dynamic>?,
+    );
     c.httpOutproxy = '${json['httpOutproxy'] ?? ''}';
     c.socksOutproxy = '${json['socksOutproxy'] ?? ''}';
     c.socksOutproxyEnabled = json['socksOutproxyEnabled'] == true;
@@ -169,37 +195,37 @@ class AppRouterConfig {
   }
 
   Map<String, dynamic> toJson() => {
-        'ifname': ifname,
-        'ifname4': ifname4,
-        'ifname6': ifname6,
-        'address4': address4,
-        'address6': address6,
-        'port': port,
-        'ipv4': ipv4,
-        'ipv6': ipv6,
-        'nat': nat,
-        'notransit': notransit,
-        'floodfill': floodfill,
-        'bandwidth': bandwidth,
-        'share': share,
-        'upnp': upnp,
-        'loglevel': loglevel,
-        'httpproxy': httpproxy.toJson(),
-        'socksproxy': socksproxy.toJson(),
-        'sam': sam.toJson(),
-        'i2cp': i2cp.toJson(),
-        'bob': bob.toJson(),
-        'i2pcontrol': i2pcontrol.toJson(),
-        'webconsole': webconsole.toJson(),
-        'httpOutproxy': httpOutproxy,
-        'socksOutproxy': socksOutproxy,
-        'socksOutproxyEnabled': socksOutproxyEnabled,
-        'reseedUrls': reseedUrls,
-        'reseedVerify': reseedVerify,
-        'addressbookEnabled': addressbookEnabled,
-        'addressbookDefaultUrl': addressbookDefaultUrl,
-        'addressbookSubscriptions': addressbookSubscriptions,
-      };
+    'ifname': ifname,
+    'ifname4': ifname4,
+    'ifname6': ifname6,
+    'address4': address4,
+    'address6': address6,
+    'port': port,
+    'ipv4': ipv4,
+    'ipv6': ipv6,
+    'nat': nat,
+    'notransit': notransit,
+    'floodfill': floodfill,
+    'bandwidth': bandwidth,
+    'share': share,
+    'upnp': upnp,
+    'loglevel': loglevel,
+    'httpproxy': httpproxy.toJson(),
+    'socksproxy': socksproxy.toJson(),
+    'sam': sam.toJson(),
+    'i2cp': i2cp.toJson(),
+    'bob': bob.toJson(),
+    'i2pcontrol': i2pcontrol.toJson(),
+    'webconsole': webconsole.toJson(),
+    'httpOutproxy': httpOutproxy,
+    'socksOutproxy': socksOutproxy,
+    'socksOutproxyEnabled': socksOutproxyEnabled,
+    'reseedUrls': reseedUrls,
+    'reseedVerify': reseedVerify,
+    'addressbookEnabled': addressbookEnabled,
+    'addressbookDefaultUrl': addressbookDefaultUrl,
+    'addressbookSubscriptions': addressbookSubscriptions,
+  };
 }
 
 class StatusSnapshot {
@@ -211,11 +237,11 @@ class StatusSnapshot {
     this.controlErr = '',
     List<BandwidthSample>? history,
     Map<String, String>? proxies,
-  })  : process = process ?? ProcessStatus(),
-        router = router ?? RouterStats(),
-        config = config ?? AppRouterConfig(),
-        history = history ?? const [],
-        proxies = proxies ?? const {};
+  }) : process = process ?? ProcessStatus(),
+       router = router ?? RouterStats(),
+       config = config ?? AppRouterConfig(),
+       history = history ?? const [],
+       proxies = proxies ?? const {};
 
   final ProcessStatus process;
   final RouterStats router;
@@ -303,46 +329,50 @@ class TunnelEntry {
   String outboundQuantity;
 
   factory TunnelEntry.fromJson(Map<String, dynamic> json) => TunnelEntry(
-        name: '${json['name'] ?? ''}',
-        type: '${json['type'] ?? 'client'}',
-        address: '${json['address'] ?? ''}',
-        host: '${json['host'] ?? ''}',
-        port: '${json['port'] ?? ''}',
-        destination: '${json['destination'] ?? ''}',
-        keys: '${json['keys'] ?? ''}',
-        inport: '${json['inport'] ?? ''}',
-        inboundLength: '${json['inboundLength'] ?? ''}',
-        outboundLength: '${json['outboundLength'] ?? ''}',
-        inboundQuantity: '${json['inboundQuantity'] ?? ''}',
-        outboundQuantity: '${json['outboundQuantity'] ?? ''}',
-      );
+    name: '${json['name'] ?? ''}',
+    type: '${json['type'] ?? 'client'}',
+    address: '${json['address'] ?? ''}',
+    host: '${json['host'] ?? ''}',
+    port: '${json['port'] ?? ''}',
+    destination: '${json['destination'] ?? ''}',
+    keys: '${json['keys'] ?? ''}',
+    inport: '${json['inport'] ?? ''}',
+    inboundLength: '${json['inboundLength'] ?? ''}',
+    outboundLength: '${json['outboundLength'] ?? ''}',
+    inboundQuantity: '${json['inboundQuantity'] ?? ''}',
+    outboundQuantity: '${json['outboundQuantity'] ?? ''}',
+  );
 
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'type': type,
-        'address': address,
-        'host': host,
-        'port': port,
-        'destination': destination,
-        'keys': keys,
-        'inport': inport,
-        'inboundLength': inboundLength,
-        'outboundLength': outboundLength,
-        'inboundQuantity': inboundQuantity,
-        'outboundQuantity': outboundQuantity,
-      };
+    'name': name,
+    'type': type,
+    'address': address,
+    'host': host,
+    'port': port,
+    'destination': destination,
+    'keys': keys,
+    'inport': inport,
+    'inboundLength': inboundLength,
+    'outboundLength': outboundLength,
+    'inboundQuantity': inboundQuantity,
+    'outboundQuantity': outboundQuantity,
+  };
 }
 
 class AddressEntry {
-  AddressEntry({required this.host, required this.destination, required this.source});
+  AddressEntry({
+    required this.host,
+    required this.destination,
+    required this.source,
+  });
   final String host;
   final String destination;
   final String source;
   factory AddressEntry.fromJson(Map<String, dynamic> json) => AddressEntry(
-        host: '${json['host']}',
-        destination: '${json['destination']}',
-        source: '${json['source']}',
-      );
+    host: '${json['host']}',
+    destination: '${json['destination']}',
+    source: '${json['source']}',
+  );
 }
 
 class DestKey {
@@ -361,13 +391,13 @@ class DestKey {
   final int signatureType;
   final String error;
   factory DestKey.fromJson(Map<String, dynamic> json) => DestKey(
-        name: '${json['name'] ?? ''}',
-        path: '${json['path'] ?? ''}',
-        b32: '${json['b32'] ?? ''}',
-        destination: '${json['destination'] ?? ''}',
-        signatureType: _asInt(json['signatureType']),
-        error: '${json['error'] ?? ''}',
-      );
+    name: '${json['name'] ?? ''}',
+    path: '${json['path'] ?? ''}',
+    b32: '${json['b32'] ?? ''}',
+    destination: '${json['destination'] ?? ''}',
+    signatureType: _asInt(json['signatureType']),
+    error: '${json['error'] ?? ''}',
+  );
 }
 
 class Eepsite {
@@ -400,20 +430,99 @@ class Eepsite {
   final String localUrl;
   final bool directoryListing;
   factory Eepsite.fromJson(Map<String, dynamic> json) => Eepsite(
-        id: '${json['id'] ?? ''}',
-        name: '${json['name'] ?? ''}',
-        slug: '${json['slug'] ?? ''}',
-        mode: '${json['mode'] ?? 'static'}',
-        root: '${json['root'] ?? ''}',
-        proxyPort: _asInt(json['proxyPort']),
-        localPort: _asInt(json['localPort']),
-        keys: '${json['keys'] ?? ''}',
-        running: json['running'] == true,
-        b32: '${json['b32'] ?? ''}',
-        destination: '${json['destination'] ?? ''}',
-        localUrl: '${json['localUrl'] ?? ''}',
-        directoryListing: json['directoryListing'] == true,
-      );
+    id: '${json['id'] ?? ''}',
+    name: '${json['name'] ?? ''}',
+    slug: '${json['slug'] ?? ''}',
+    mode: '${json['mode'] ?? 'static'}',
+    root: '${json['root'] ?? ''}',
+    proxyPort: _asInt(json['proxyPort']),
+    localPort: _asInt(json['localPort']),
+    keys: '${json['keys'] ?? ''}',
+    running: json['running'] == true,
+    b32: '${json['b32'] ?? ''}',
+    destination: '${json['destination'] ?? ''}',
+    localUrl: '${json['localUrl'] ?? ''}',
+    directoryListing: json['directoryListing'] == true,
+  );
+}
+
+class DirectorySite {
+  DirectorySite({
+    required this.host,
+    required this.name,
+    required this.category,
+    required this.description,
+  });
+  final String host;
+  final String name;
+  final String category;
+  final String description;
+  factory DirectorySite.fromJson(Map<String, dynamic> json) => DirectorySite(
+    host: '${json['host'] ?? ''}',
+    name: '${json['name'] ?? ''}',
+    category: '${json['category'] ?? ''}',
+    description: '${json['description'] ?? ''}',
+  );
+}
+
+class DesktopSettings {
+  DesktopSettings({
+    this.minimizeToTray = true,
+    this.notifications = true,
+    this.startOnLogin = false,
+    this.accent = 'teal',
+    this.themeMode = 'system',
+  });
+  bool minimizeToTray;
+  bool notifications;
+  bool startOnLogin;
+  String accent;
+  String themeMode;
+  factory DesktopSettings.fromJson(Map<String, dynamic>? json) {
+    json ??= {};
+    return DesktopSettings(
+      minimizeToTray: json['minimizeToTray'] != false,
+      notifications: json['notifications'] != false,
+      startOnLogin: json['startOnLogin'] == true,
+      accent: '${json['accent'] ?? 'teal'}',
+      themeMode: '${json['themeMode'] ?? 'system'}',
+    );
+  }
+  Map<String, dynamic> toJson() => {
+    'minimizeToTray': minimizeToTray,
+    'notifications': notifications,
+    'startOnLogin': startOnLogin,
+    'accent': accent,
+    'themeMode': themeMode,
+  };
+}
+
+class RouteReport {
+  RouteReport({
+    this.ifname = '',
+    this.ipv4 = '',
+    this.defaultIfname = '',
+    this.isDefaultRoute = true,
+    this.warning = '',
+    this.commands = const [],
+  });
+  final String ifname;
+  final String ipv4;
+  final String defaultIfname;
+  final bool isDefaultRoute;
+  final String warning;
+  final List<String> commands;
+  factory RouteReport.fromJson(Map<String, dynamic>? json) {
+    json ??= {};
+    return RouteReport(
+      ifname: '${json['ifname'] ?? ''}',
+      ipv4: '${json['ipv4'] ?? ''}',
+      defaultIfname: '${json['defaultIfname'] ?? ''}',
+      isDefaultRoute: json['isDefaultRoute'] != false,
+      warning: '${json['warning'] ?? ''}',
+      commands: (json['commands'] as List? ?? []).map((e) => '$e').toList(),
+    );
+  }
 }
 
 class BrowserInfo {
@@ -422,20 +531,18 @@ class BrowserInfo {
   final String name;
   final String kind;
   factory BrowserInfo.fromJson(Map<String, dynamic> json) => BrowserInfo(
-        id: '${json['id']}',
-        name: '${json['name']}',
-        kind: '${json['kind']}',
-      );
+    id: '${json['id']}',
+    name: '${json['name']}',
+    kind: '${json['kind']}',
+  );
 }
 
 class LogLine {
   LogLine({required this.raw, required this.level});
   final String raw;
   final String level;
-  factory LogLine.fromJson(Map<String, dynamic> json) => LogLine(
-        raw: '${json['raw'] ?? ''}',
-        level: '${json['level'] ?? 'info'}',
-      );
+  factory LogLine.fromJson(Map<String, dynamic> json) =>
+      LogLine(raw: '${json['raw'] ?? ''}', level: '${json['level'] ?? 'info'}');
 }
 
 int _asInt(dynamic v) {

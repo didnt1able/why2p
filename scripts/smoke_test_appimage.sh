@@ -96,6 +96,17 @@ curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/interfaces" | pytho
 curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/status" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("state", d["process"]["state"], "ifname", d["config"].get("ifname",""))'
 curl -fsS "http://$ADDR/proxy.pac" | grep -q "127.0.0.1:4444"
 
+echo "==> Hub directory, presets, diagnostics, backup"
+curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/directory" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert any(s["host"]=="stats.i2p" for s in d["sites"]), d'
+curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/presets/tunnels" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert len(d["presets"])>=6, d'
+curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"id":"stealth"}' "http://$ADDR/v1/presets/performance" >/dev/null
+curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/network/diagnostics" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "route" in d, d'
+BACKUP="$WORKDIR/smoke.i2pd-backup.enc"
+curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "{\"passphrase\":\"smoke-pass\",\"path\":\"$BACKUP\"}" "http://$ADDR/v1/backup/export" >/dev/null
+test -s "$BACKUP"
+curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "{\"passphrase\":\"smoke-pass\",\"path\":\"$BACKUP\"}" "http://$ADDR/v1/backup/restore" >/dev/null
+curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/desktop/settings" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "settings" in d, d'
+
 echo "==> Addressbook add/delete"
 curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"host":"smoke.i2p","destination":"SMOKEDEST"}' "http://$ADDR/v1/addressbook" >/dev/null

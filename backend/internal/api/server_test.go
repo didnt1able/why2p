@@ -223,3 +223,61 @@ func TestListenLocalRejectsPublicBind(t *testing.T) {
 		t.Fatal("expected public bind to fail")
 	}
 }
+
+func TestHubDirectoryPresetsDiagnosticsAndBackupAPI(t *testing.T) {
+	s, dirs := testServer(t)
+	h := s.Handler()
+	auth := func(req *http.Request) *http.Request {
+		req.Header.Set("Authorization", "Bearer secret")
+		return req
+	}
+
+	req := auth(httptest.NewRequest(http.MethodGet, "/v1/directory", nil))
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || !bytes.Contains(rr.Body.Bytes(), []byte("stats.i2p")) {
+		t.Fatalf("directory: %s", rr.Body.String())
+	}
+
+	body, _ := json.Marshal(map[string]string{"id": "irc"})
+	req = auth(httptest.NewRequest(http.MethodPost, "/v1/presets/tunnels", bytes.NewReader(body)))
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("tunnel preset: %s", rr.Body.String())
+	}
+
+	body, _ = json.Marshal(map[string]string{"id": "stealth"})
+	req = auth(httptest.NewRequest(http.MethodPost, "/v1/presets/performance", bytes.NewReader(body)))
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("perf preset: %s", rr.Body.String())
+	}
+	raw, _ := os.ReadFile(dirs.I2PDConf())
+	if !bytes.Contains(raw, []byte("notransit = true")) {
+		t.Fatalf("stealth preset not applied: %s", raw)
+	}
+
+	req = auth(httptest.NewRequest(http.MethodGet, "/v1/network/diagnostics", nil))
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || !bytes.Contains(rr.Body.Bytes(), []byte("route")) {
+		t.Fatalf("diagnostics: %s", rr.Body.String())
+	}
+
+	backupPath := filepath.Join(t.TempDir(), "roundtrip.i2pd-backup.enc")
+	body, _ = json.Marshal(map[string]string{"passphrase": "hub-secret", "path": backupPath})
+	req = auth(httptest.NewRequest(http.MethodPost, "/v1/backup/export", bytes.NewReader(body)))
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("backup export: %s", rr.Body.String())
+	}
+	req = auth(httptest.NewRequest(http.MethodPost, "/v1/backup/restore", bytes.NewReader(body)))
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("backup restore: %s", rr.Body.String())
+	}
+}

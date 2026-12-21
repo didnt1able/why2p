@@ -1,19 +1,27 @@
 import 'package:material_ui/material_ui.dart';
 
 class AppTheme {
-  static const seed = Color(0xFF3D7A6A);
+  static const accents = <String, Color>{
+    'teal': Color(0xFF3D7A6A),
+    'indigo': Color(0xFF3F51B5),
+    'amber': Color(0xFFC48A1A),
+    'rose': Color(0xFFB54A62),
+    'slate': Color(0xFF4F6272),
+  };
 
-  static ThemeData light() {
+  static Color seedFor(String accent) => accents[accent] ?? accents['teal']!;
+
+  static ThemeData light([String accent = 'teal']) {
     final scheme = ColorScheme.fromSeed(
-      seedColor: seed,
+      seedColor: seedFor(accent),
       brightness: Brightness.light,
     );
     return _base(scheme);
   }
 
-  static ThemeData dark() {
+  static ThemeData dark([String accent = 'teal']) {
     final scheme = ColorScheme.fromSeed(
-      seedColor: seed,
+      seedColor: seedFor(accent),
       brightness: Brightness.dark,
       surface: const Color(0xFF101614),
     );

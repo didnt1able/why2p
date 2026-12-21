@@ -17,6 +17,7 @@ import (
 	"i2pd-desktop/backend/internal/addressbook"
 	"i2pd-desktop/backend/internal/browser"
 	"i2pd-desktop/backend/internal/config"
+	"i2pd-desktop/backend/internal/desktop"
 	"i2pd-desktop/backend/internal/eepsite"
 	"i2pd-desktop/backend/internal/i2pcontrol"
 	"i2pd-desktop/backend/internal/iniconf"
@@ -29,12 +30,14 @@ import (
 )
 
 type Server struct {
-	Dirs     xdg.Dirs
-	Token    string
-	Proc     *process.Manager
-	Logs     *logs.Reader
-	PACPort  int
-	Eepsites *eepsite.Manager
+	Dirs      xdg.Dirs
+	Token     string
+	Proc      *process.Manager
+	Logs      *logs.Reader
+	PACPort   int
+	Eepsites  *eepsite.Manager
+	Tray      *desktop.Tray
+	readySent bool
 
 	mu      sync.Mutex
 	history []BandwidthSample
@@ -92,6 +95,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/eepsites/stop", s.auth(s.handleEepsiteStop))
 	mux.HandleFunc("/v1/eepsites/files", s.auth(s.handleEepsiteFiles))
 	mux.HandleFunc("/v1/eepsites/open", s.auth(s.handleEepsiteOpen))
+	s.registerHub(mux)
 	return mux
 }
 
@@ -147,6 +151,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			resp.Router = stats
 			s.pushHistory(stats.InboundBps, stats.OutboundBps)
 			resp.History = s.copyHistory()
+			if stats.Ready {
+				s.notifyReady()
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)
@@ -585,6 +592,7 @@ func (s *Server) handleBrowserLaunch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		BrowserID string `json:"browserId"`
 		URL       string `json:"url"`
+		Ephemeral bool   `json:"ephemeral"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	cfg := s.loadConfig()
@@ -594,6 +602,7 @@ func (s *Server) handleBrowserLaunch(w http.ResponseWriter, r *http.Request) {
 		URL:         body.URL,
 		HTTPPort:    cfg.HTTPProxy.Port,
 		PACURL:      fmt.Sprintf("http://127.0.0.1:%d/proxy.pac", s.PACPort),
+		Ephemeral:   body.Ephemeral,
 	})
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -685,8 +694,8 @@ func (s *Server) pushHistory(in, out float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.history = append(s.history, BandwidthSample{T: time.Now().Unix(), InboundBps: in, OutboundBps: out})
-	if len(s.history) > 90 {
-		s.history = s.history[len(s.history)-90:]
+	if len(s.history) > 2400 {
+		s.history = s.history[len(s.history)-2400:]
 	}
 }
 

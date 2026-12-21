@@ -1,0 +1,56 @@
+package desktop
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+)
+
+// Settings are desktop-shell preferences stored in XDG config.
+type Settings struct {
+	MinimizeToTray bool   `json:"minimizeToTray"`
+	Notifications  bool   `json:"notifications"`
+	StartOnLogin   bool   `json:"startOnLogin"`
+	Accent         string `json:"accent"`
+	ThemeMode      string `json:"themeMode"`
+}
+
+func DefaultSettings() Settings {
+	return Settings{
+		MinimizeToTray: true,
+		Notifications:  true,
+		Accent:         "teal",
+		ThemeMode:      "system",
+	}
+}
+
+func LoadSettings(path string) Settings {
+	s := DefaultSettings()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return s
+	}
+	_ = json.Unmarshal(raw, &s)
+	if s.Accent == "" {
+		s.Accent = "teal"
+	}
+	if s.ThemeMode == "" {
+		s.ThemeMode = "system"
+	}
+	return s
+}
+
+func SaveSettings(path string, s Settings) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}

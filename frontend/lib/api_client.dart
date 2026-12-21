@@ -11,9 +11,9 @@ class ApiClient {
   final String token;
 
   Map<String, String> get _headers => {
-        'Authorization': 'Bearer $token',
-        'Content-Type': 'application/json',
-      };
+    'Authorization': 'Bearer $token',
+    'Content-Type': 'application/json',
+  };
 
   Future<StatusSnapshot> status() async {
     final json = await _get('/v1/status');
@@ -34,7 +34,8 @@ class ApiClient {
         .toList();
   }
 
-  Future<AppRouterConfig> getConfig() async => AppRouterConfig.fromJson(await _get('/v1/config'));
+  Future<AppRouterConfig> getConfig() async =>
+      AppRouterConfig.fromJson(await _get('/v1/config'));
 
   Future<void> putConfig(AppRouterConfig cfg) async {
     await _send('PUT', '/v1/config', cfg.toJson());
@@ -64,16 +65,22 @@ class ApiClient {
         .toList();
   }
 
-  Future<void> addTunnel(TunnelEntry t) => _send('POST', '/v1/tunnels', t.toJson());
-  Future<void> updateTunnel(TunnelEntry t) => _send('PUT', '/v1/tunnels', t.toJson());
+  Future<void> addTunnel(TunnelEntry t) =>
+      _send('POST', '/v1/tunnels', t.toJson());
+  Future<void> updateTunnel(TunnelEntry t) =>
+      _send('PUT', '/v1/tunnels', t.toJson());
   Future<void> deleteTunnel(String name) async {
-    final uri = Uri.parse('$baseUrl/v1/tunnels?name=${Uri.encodeQueryComponent(name)}');
+    final uri = Uri.parse(
+      '$baseUrl/v1/tunnels?name=${Uri.encodeQueryComponent(name)}',
+    );
     final res = await http.delete(uri, headers: _headers);
     _ensure(res);
   }
 
   Future<List<AddressEntry>> addressbook({String q = ''}) async {
-    final json = await _get('/v1/addressbook${q.isEmpty ? '' : '?q=${Uri.encodeQueryComponent(q)}'}');
+    final json = await _get(
+      '/v1/addressbook${q.isEmpty ? '' : '?q=${Uri.encodeQueryComponent(q)}'}',
+    );
     return (json['entries'] as List? ?? [])
         .whereType<Map>()
         .map((e) => AddressEntry.fromJson(Map<String, dynamic>.from(e)))
@@ -84,21 +91,26 @@ class ApiClient {
       _send('POST', '/v1/addressbook', {'host': host, 'destination': dest});
 
   Future<void> removeHost(String host) async {
-    final uri = Uri.parse('$baseUrl/v1/addressbook?host=${Uri.encodeQueryComponent(host)}');
+    final uri = Uri.parse(
+      '$baseUrl/v1/addressbook?host=${Uri.encodeQueryComponent(host)}',
+    );
     final res = await http.delete(uri, headers: _headers);
     _ensure(res);
   }
 
-  Future<Map<String, dynamic>> subscriptions() => _get('/v1/addressbook/subscriptions');
+  Future<Map<String, dynamic>> subscriptions() =>
+      _get('/v1/addressbook/subscriptions');
 
-  Future<void> saveSubscriptions(String defaultUrl, List<String> subs) =>
-      _send('PUT', '/v1/addressbook/subscriptions', {
-        'defaulturl': defaultUrl,
-        'subscriptions': subs,
-      });
+  Future<void> saveSubscriptions(String defaultUrl, List<String> subs) => _send(
+    'PUT',
+    '/v1/addressbook/subscriptions',
+    {'defaulturl': defaultUrl, 'subscriptions': subs},
+  );
 
   Future<List<LogLine>> logs({String level = '', String q = ''}) async {
-    final json = await _get('/v1/logs?limit=800&level=$level&q=${Uri.encodeQueryComponent(q)}');
+    final json = await _get(
+      '/v1/logs?limit=800&level=$level&q=${Uri.encodeQueryComponent(q)}',
+    );
     return (json['lines'] as List? ?? [])
         .whereType<Map>()
         .map((e) => LogLine.fromJson(Map<String, dynamic>.from(e)))
@@ -108,13 +120,18 @@ class ApiClient {
   Future<void> clearLogs() => _post('/v1/logs/clear');
 
   Future<String> exportLogs() async {
-    final res = await http.get(Uri.parse('$baseUrl/v1/logs/export'), headers: _headers);
+    final res = await http.get(
+      Uri.parse('$baseUrl/v1/logs/export'),
+      headers: _headers,
+    );
     _ensure(res);
     return res.body;
   }
 
-  Future<String> rawConfig() async => '${(await _get('/v1/config/raw'))['text'] ?? ''}';
-  Future<String> rawTunnels() async => '${(await _get('/v1/tunnels/raw'))['text'] ?? ''}';
+  Future<String> rawConfig() async =>
+      '${(await _get('/v1/config/raw'))['text'] ?? ''}';
+  Future<String> rawTunnels() async =>
+      '${(await _get('/v1/tunnels/raw'))['text'] ?? ''}';
 
   Future<void> saveRawConfig(String text) =>
       _send('PUT', '/v1/config/raw', {'text': text, 'restart': true});
@@ -129,12 +146,20 @@ class ApiClient {
         .toList();
   }
 
-  Future<void> launchBrowser({String browserId = '', String url = ''}) =>
-      _send('POST', '/v1/browser/launch', {'browserId': browserId, 'url': url});
+  Future<void> launchBrowser({
+    String browserId = '',
+    String url = '',
+    bool ephemeral = false,
+  }) => _send('POST', '/v1/browser/launch', {
+    'browserId': browserId,
+    'url': url,
+    'ephemeral': ephemeral,
+  });
 
   Future<Map<String, dynamic>> proxyHealth() => _get('/v1/proxy/health');
 
-  Future<void> openDir(String which) => _send('POST', '/v1/open-dir', {'which': which});
+  Future<void> openDir(String which) =>
+      _send('POST', '/v1/open-dir', {'which': which});
 
   Future<List<DestKey>> keys() async {
     final json = await _get('/v1/keys');
@@ -150,12 +175,17 @@ class ApiClient {
   }
 
   Future<DestKey> importKey(String path, {String name = ''}) async {
-    final json = await _sendJson('POST', '/v1/keys/import', {'path': path, 'name': name});
+    final json = await _sendJson('POST', '/v1/keys/import', {
+      'path': path,
+      'name': name,
+    });
     return DestKey.fromJson(json);
   }
 
   Future<void> deleteKey(String name) async {
-    final uri = Uri.parse('$baseUrl/v1/keys?name=${Uri.encodeQueryComponent(name)}');
+    final uri = Uri.parse(
+      '$baseUrl/v1/keys?name=${Uri.encodeQueryComponent(name)}',
+    );
     final res = await http.delete(uri, headers: _headers);
     _ensure(res);
   }
@@ -173,29 +203,125 @@ class ApiClient {
     return Eepsite.fromJson(json);
   }
 
-  Future<void> startEepsite(String id) => _post('/v1/eepsites/start?id=${Uri.encodeQueryComponent(id)}');
-  Future<void> stopEepsite(String id) => _post('/v1/eepsites/stop?id=${Uri.encodeQueryComponent(id)}');
+  Future<void> startEepsite(String id) =>
+      _post('/v1/eepsites/start?id=${Uri.encodeQueryComponent(id)}');
+  Future<void> stopEepsite(String id) =>
+      _post('/v1/eepsites/stop?id=${Uri.encodeQueryComponent(id)}');
 
   Future<void> deleteEepsite(String id) async {
-    final uri = Uri.parse('$baseUrl/v1/eepsites?id=${Uri.encodeQueryComponent(id)}');
+    final uri = Uri.parse(
+      '$baseUrl/v1/eepsites?id=${Uri.encodeQueryComponent(id)}',
+    );
     final res = await http.delete(uri, headers: _headers);
     _ensure(res);
   }
 
   Future<List<String>> eepsiteFiles(String id) async {
-    final json = await _get('/v1/eepsites/files?id=${Uri.encodeQueryComponent(id)}&list=1');
+    final json = await _get(
+      '/v1/eepsites/files?id=${Uri.encodeQueryComponent(id)}&list=1',
+    );
     return (json['files'] as List? ?? []).map((e) => '$e').toList();
   }
 
   Future<String> readEepsiteFile(String id, String path) async {
-    final json = await _get('/v1/eepsites/files?id=${Uri.encodeQueryComponent(id)}&path=${Uri.encodeQueryComponent(path)}');
+    final json = await _get(
+      '/v1/eepsites/files?id=${Uri.encodeQueryComponent(id)}&path=${Uri.encodeQueryComponent(path)}',
+    );
     return '${json['text'] ?? ''}';
   }
 
-  Future<void> writeEepsiteFile(String id, String path, String text) =>
-      _send('PUT', '/v1/eepsites/files', {'id': id, 'path': path, 'text': text});
+  Future<void> writeEepsiteFile(String id, String path, String text) => _send(
+    'PUT',
+    '/v1/eepsites/files',
+    {'id': id, 'path': path, 'text': text},
+  );
 
-  Future<void> openEepsiteFolder(String id) => _send('POST', '/v1/eepsites/open', {'id': id});
+  Future<void> openEepsiteFolder(String id) =>
+      _send('POST', '/v1/eepsites/open', {'id': id});
+
+  Future<List<DirectorySite>> directory() async {
+    final json = await _get('/v1/directory');
+    return (json['sites'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => DirectorySite.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<List<Map<String, dynamic>>> tunnelPresets() async {
+    final json = await _get('/v1/presets/tunnels');
+    return (json['presets'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  Future<void> applyTunnelPreset(String id) =>
+      _send('POST', '/v1/presets/tunnels', {'id': id});
+
+  Future<List<Map<String, dynamic>>> perfPresets() async {
+    final json = await _get('/v1/presets/performance');
+    return (json['presets'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  Future<void> applyPerfPreset(String id) =>
+      _send('POST', '/v1/presets/performance', {'id': id});
+
+  Future<Map<String, dynamic>> diagnostics({String ifname = ''}) => _get(
+    '/v1/network/diagnostics${ifname.isEmpty ? '' : '?ifname=${Uri.encodeQueryComponent(ifname)}'}',
+  );
+
+  Future<Map<String, dynamic>> desktopSettingsPayload() =>
+      _get('/v1/desktop/settings');
+
+  Future<DesktopSettings> desktopSettings() async {
+    final json = await desktopSettingsPayload();
+    return DesktopSettings.fromJson(
+      Map<String, dynamic>.from(json['settings'] as Map? ?? {}),
+    );
+  }
+
+  Future<void> saveDesktopSettings(DesktopSettings settings) =>
+      _send('PUT', '/v1/desktop/settings', settings.toJson());
+
+  Future<Map<String, dynamic>> desktopEvents() => _get('/v1/desktop/events');
+
+  Future<Map<String, dynamic>> exportBackup(
+    String passphrase, {
+    String path = '',
+  }) => _sendJson('POST', '/v1/backup/export', {
+    'passphrase': passphrase,
+    'path': path,
+  });
+
+  Future<void> restoreBackup(
+    String passphrase, {
+    String path = '',
+    String archive = '',
+  }) => _send('POST', '/v1/backup/restore', {
+    'passphrase': passphrase,
+    'path': path,
+    'archive': archive,
+  });
+
+  Future<Map<String, dynamic>> eepsiteTree(String id) =>
+      _get('/v1/eepsites/studio?id=${Uri.encodeQueryComponent(id)}');
+
+  Future<Map<String, dynamic>> eepsiteStats(String id) =>
+      _get('/v1/eepsites/studio?id=${Uri.encodeQueryComponent(id)}&view=stats');
+
+  Future<void> studioAction(Map<String, dynamic> body) =>
+      _send('POST', '/v1/eepsites/studio', body);
+
+  Future<Map<String, dynamic>> domainHelper({
+    String host = '',
+    String destination = '',
+    String key = '',
+  }) => _get(
+    '/v1/domain-helper?host=${Uri.encodeQueryComponent(host)}&destination=${Uri.encodeQueryComponent(destination)}&key=${Uri.encodeQueryComponent(key)}',
+  );
 
   Future<Map<String, dynamic>> _get(String path) async {
     final res = await http.get(Uri.parse('$baseUrl$path'), headers: _headers);
@@ -208,11 +334,19 @@ class ApiClient {
     _ensure(res);
   }
 
-  Future<void> _send(String method, String path, Map<String, dynamic> body) async {
+  Future<void> _send(
+    String method,
+    String path,
+    Map<String, dynamic> body,
+  ) async {
     await _sendJson(method, path, body);
   }
 
-  Future<Map<String, dynamic>> _sendJson(String method, String path, Map<String, dynamic> body) async {
+  Future<Map<String, dynamic>> _sendJson(
+    String method,
+    String path,
+    Map<String, dynamic> body,
+  ) async {
     final req = http.Request(method, Uri.parse('$baseUrl$path'))
       ..headers.addAll(_headers)
       ..body = jsonEncode(body);

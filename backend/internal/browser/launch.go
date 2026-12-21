@@ -13,6 +13,7 @@ type LaunchRequest struct {
 	URL         string
 	HTTPPort    int
 	PACURL      string
+	Ephemeral   bool
 }
 
 func Launch(req LaunchRequest) error {
@@ -27,6 +28,13 @@ func Launch(req LaunchRequest) error {
 		req.HTTPPort = 4444
 	}
 	profile := ProfileDir(req.ProfileRoot, b.ID)
+	if req.Ephemeral {
+		tmp, err := os.MkdirTemp("", "i2pd-ephemeral-*")
+		if err != nil {
+			return err
+		}
+		profile = tmp
+	}
 	if err := os.MkdirAll(profile, 0o700); err != nil {
 		return err
 	}
@@ -61,9 +69,17 @@ func Launch(req LaunchRequest) error {
 	cmd.Stdout = nil
 	cmd.Stderr = nil
 	if err := cmd.Start(); err != nil {
+		if req.Ephemeral {
+			_ = os.RemoveAll(profile)
+		}
 		return err
 	}
-	go func() { _ = cmd.Wait() }()
+	go func() {
+		_ = cmd.Wait()
+		if req.Ephemeral {
+			_ = os.RemoveAll(profile)
+		}
+	}()
 	return nil
 }
 

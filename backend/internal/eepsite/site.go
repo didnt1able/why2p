@@ -206,6 +206,7 @@ type CreateRequest struct {
 	InboundQuantity  string `json:"inboundQuantity"`
 	OutboundQuantity string `json:"outboundQuantity"`
 	Start            bool   `json:"start"`
+	Template         string `json:"template"`
 }
 
 func (m *Manager) Create(req CreateRequest) (Site, error) {
@@ -267,11 +268,12 @@ func (m *Manager) Create(req CreateRequest) (Site, error) {
 		if err := os.MkdirAll(root, 0o700); err != nil {
 			return Site{}, err
 		}
-		index := filepath.Join(root, "index.html")
-		if _, err := os.Stat(index); os.IsNotExist(err) {
-			if err := os.WriteFile(index, []byte(starterHTML), 0o600); err != nil {
-				return Site{}, err
-			}
+		tmpl := req.Template
+		if tmpl == "" {
+			tmpl = "minimal"
+		}
+		if err := ApplyTemplate(root, tmpl); err != nil {
+			return Site{}, err
 		}
 	} else {
 		if req.ProxyPort <= 0 || req.ProxyPort > 65535 {
@@ -554,11 +556,31 @@ func (m *Manager) handlerFor(site *Site) (http.Handler, error) {
 	} else {
 		inner = staticHandler(site.Root, site.DirectoryListing)
 	}
+	id := site.ID
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Del("Server")
-		inner.ServeHTTP(&stripServer{ResponseWriter: w}, r)
+		rec := &hitRecorder{ResponseWriter: &stripServer{ResponseWriter: w}, status: 200}
+		inner.ServeHTTP(rec, r)
 		w.Header().Del("Server")
+		recordHit(id, r.Method, r.URL.Path, rec.status, rec.bytes)
 	}), nil
+}
+
+type hitRecorder struct {
+	http.ResponseWriter
+	status int
+	bytes  int
+}
+
+func (h *hitRecorder) WriteHeader(code int) {
+	h.status = code
+	h.ResponseWriter.WriteHeader(code)
+}
+
+func (h *hitRecorder) Write(b []byte) (int, error) {
+	n, err := h.ResponseWriter.Write(b)
+	h.bytes += n
+	return n, err
 }
 
 type stripServer struct{ http.ResponseWriter }

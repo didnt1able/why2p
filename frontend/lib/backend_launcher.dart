@@ -3,7 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 
 class BackendHandle {
-  BackendHandle({required this.baseUrl, required this.token, required this.process});
+  BackendHandle({
+    required this.baseUrl,
+    required this.token,
+    required this.process,
+  });
   final String baseUrl;
   final String token;
   final Process process;
@@ -20,8 +24,7 @@ class BackendLauncher {
       environment: {
         ...Platform.environment,
         if (Platform.environment['APPDIR'] != null)
-          'I2PD_DESKTOP_I2PD':
-              '${Platform.environment['APPDIR']}/usr/bin/i2pd',
+          'I2PD_DESKTOP_I2PD': '${Platform.environment['APPDIR']}/usr/bin/i2pd',
       },
     );
     _process = proc;
@@ -30,24 +33,31 @@ class BackendLauncher {
     });
 
     final ready = Completer<BackendHandle>();
-    proc.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+    proc.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((
+      line,
+    ) {
       const prefix = 'I2PD_DESKTOP_READY ';
       if (line.startsWith(prefix) && !ready.isCompleted) {
-        final json = jsonDecode(line.substring(prefix.length)) as Map<String, dynamic>;
+        final json =
+            jsonDecode(line.substring(prefix.length)) as Map<String, dynamic>;
         final addr = '${json['addr']}';
-        ready.complete(BackendHandle(
-          baseUrl: 'http://$addr',
-          token: '${json['token']}',
-          process: proc,
-        ));
+        ready.complete(
+          BackendHandle(
+            baseUrl: 'http://$addr',
+            token: '${json['token']}',
+            process: proc,
+          ),
+        );
       }
     });
 
-    unawaited(proc.exitCode.then((code) {
-      if (!ready.isCompleted) {
-        ready.completeError(Exception('backend exited before ready ($code)'));
-      }
-    }));
+    unawaited(
+      proc.exitCode.then((code) {
+        if (!ready.isCompleted) {
+          ready.completeError(Exception('backend exited before ready ($code)'));
+        }
+      }),
+    );
 
     return ready.future.timeout(const Duration(seconds: 12));
   }

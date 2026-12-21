@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"i2pd-desktop/backend/internal/desktop"
 	"i2pd-desktop/backend/internal/destkeys"
 	"i2pd-desktop/backend/internal/eepsite"
 	"i2pd-desktop/backend/internal/tunnels"
@@ -175,6 +176,13 @@ func (s *Server) eepsiteAction(w http.ResponseWriter, r *http.Request, start boo
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if desktop.LoadSettings(s.Dirs.AppSettings()).Notifications {
+		if start {
+			desktop.Notify("Eepsite started", site.Name)
+		} else {
+			desktop.Notify("Eepsite stopped", site.Name)
+		}
 	}
 	writeJSON(w, http.StatusOK, site)
 }
