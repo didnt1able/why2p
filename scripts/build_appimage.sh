@@ -20,17 +20,22 @@ need flutter
 mkdir -p "$DIST" "$ROOT/third_party/i2pd" "$TOOLS"
 
 echo "==> Building i2pd $I2PD_VERSION"
-if [[ ! -x "$ROOT/third_party/i2pd/i2pd" ]]; then
+I2PD_PATCHLEVEL="i2pcontrol-skip-token-1"
+if [[ ! -x "$ROOT/third_party/i2pd/i2pd" || "$(cat "$ROOT/third_party/i2pd/PATCHLEVEL" 2>/dev/null || true)" != "$I2PD_PATCHLEVEL" ]]; then
   SRC="$DIST/i2pd-src"
   if [[ ! -d "$SRC/.git" ]]; then
     rm -rf "$SRC"
     git clone --depth 1 --branch "$I2PD_VERSION" https://github.com/PurpleI2P/i2pd.git "$SRC" \
       || git clone --depth 1 --branch 3.0.0 https://github.com/PurpleI2P/i2pd.git "$SRC"
   fi
+  if ! grep -q 'auth field, not a RouterInfo key' "$SRC/daemon/I2PControlHandlers.cpp"; then
+    patch -p1 -d "$SRC" < "$ROOT/patches/i2pd-i2pcontrol-skip-token.patch"
+  fi
   cmake -S "$SRC/build" -B "$DIST/i2pd-build" \
     -DCMAKE_BUILD_TYPE=Release -DWITH_UPNP=ON -DWITH_LIBRARY=OFF -DWITH_BINARY=ON -DWITH_TORRENTS=OFF
   cmake --build "$DIST/i2pd-build" -j"$JOBS"
   install -m 755 "$DIST/i2pd-build/i2pd" "$ROOT/third_party/i2pd/i2pd"
+  echo "$I2PD_PATCHLEVEL" > "$ROOT/third_party/i2pd/PATCHLEVEL"
   mkdir -p "$ROOT/third_party/i2pd/certificates"
   cp -a "$SRC/contrib/certificates/." "$ROOT/third_party/i2pd/certificates/"
 fi

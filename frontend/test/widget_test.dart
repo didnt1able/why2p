@@ -136,7 +136,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Eepsites'), findsWidgets);
     expect(find.text('Demo Site'), findsOneWidget);
-    expect(find.text('Running'), findsOneWidget);
+    expect(find.text('Demo Proxy'), findsOneWidget);
+    expect(find.text('Running'), findsWidgets);
 
     expect(find.text('Hits 12'), findsOneWidget);
     await tester.tap(find.byKey(const Key('edit-demo-site')));
@@ -145,6 +146,15 @@ void main() {
     expect(find.byKey(const Key('eepsite-editor')), findsOneWidget);
     expect(find.byKey(const Key('studio-tree')), findsOneWidget);
     expect(find.byKey(const Key('eepsite-preview')), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.byKey(const Key('edit-demo-proxy')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('eepsite-proxy-editor')), findsOneWidget);
+    expect(find.byKey(const Key('rewrite-origin-edit')), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -184,6 +194,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Demo Site'), findsNothing);
     expect(find.text('Notes'), findsOneWidget);
+    expect(find.text('Demo Proxy'), findsOneWidget);
   });
 
   testWidgets('command palette, directory, presets, backup, and settings', (

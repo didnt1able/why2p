@@ -59,6 +59,7 @@ func (d Dirs) I2PDData() string    { return filepath.Join(d.Data, "i2pd") }
 func (d Dirs) I2PDLog() string     { return filepath.Join(d.Log, "i2pd.log") }
 func (d Dirs) BackendLog() string  { return filepath.Join(d.Log, "backend.log") }
 func (d Dirs) PIDFile() string     { return filepath.Join(d.Data, "i2pd.pid") }
+func (d Dirs) AppLock() string     { return filepath.Join(d.Data, "app.lock") }
 func (d Dirs) BrowserProfile() string {
 	return filepath.Join(d.Data, "browser-profile")
 }

@@ -166,6 +166,13 @@ class _EepsitesPageState extends State<EepsitesPage> {
                     icon: const Icon(Icons.edit_outlined),
                     label: const Text('Edit Site'),
                   ),
+                if (site.mode == 'proxy')
+                  OutlinedButton.icon(
+                    key: Key('edit-${site.id}'),
+                    onPressed: () => _editProxy(site),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Edit Site'),
+                  ),
                 OutlinedButton.icon(
                   key: Key('domain-${site.id}'),
                   onPressed: () => _domainHelper(
@@ -309,6 +316,7 @@ class _EepsitesPageState extends State<EepsitesPage> {
     final mode = ValueNotifier('static');
     final template = ValueNotifier('minimal');
     final generate = ValueNotifier(true);
+    final rewriteOrigin = ValueNotifier(true);
     final selectedKey = ValueNotifier(
       widget.controller.keys.isEmpty ? '' : widget.controller.keys.first.name,
     );
@@ -382,13 +390,28 @@ class _EepsitesPageState extends State<EepsitesPage> {
                                 'Folder (optional, starter files if empty)',
                           ),
                         ),
-                      ] else
+                      ] else ...[
                         TextField(
                           controller: proxyPort,
                           decoration: const InputDecoration(
                             labelText: 'Local port on 127.0.0.1',
                           ),
                         ),
+                        const SizedBox(height: 8),
+                        ValueListenableBuilder(
+                          valueListenable: rewriteOrigin,
+                          builder: (_, value, _) => SwitchListTile(
+                            key: const Key('rewrite-origin'),
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Rewrite Origin for local apps'),
+                            subtitle: const Text(
+                              'Send Host, Origin, and Referer as the local upstream so apps like Chibisafe accept I2P logins.',
+                            ),
+                            value: value,
+                            onChanged: (v) => rewriteOrigin.value = v,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -446,9 +469,51 @@ class _EepsitesPageState extends State<EepsitesPage> {
         'generateKey': generate.value,
         'keys': generate.value ? '' : selectedKey.value,
         'template': template.value,
+        'rewriteOrigin': rewriteOrigin.value,
         'start': true,
       });
       await _loadStats();
+    }
+  }
+
+  Future<void> _editProxy(Eepsite site) async {
+    final rewrite = ValueNotifier(site.rewriteOrigin);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('eepsite-proxy-editor'),
+        title: Text('Edit ${site.name}'),
+        content: SizedBox(
+          width: 460,
+          child: ValueListenableBuilder(
+            valueListenable: rewrite,
+            builder: (_, value, _) => SwitchListTile(
+              key: const Key('rewrite-origin-edit'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Rewrite Origin for local apps'),
+              subtitle: const Text(
+                'Rewrite Host, Origin, Referer, redirects, and cookies so reverse-proxied apps work over .b32.i2p.',
+              ),
+              value: value,
+              onChanged: (v) => rewrite.value = v,
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('confirm-edit-proxy'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await widget.controller.setEepsiteRewriteOrigin(site.id, rewrite.value);
     }
   }
 

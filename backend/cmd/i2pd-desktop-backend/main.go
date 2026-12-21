@@ -17,6 +17,7 @@ import (
 	"i2pd-desktop/backend/internal/config"
 	"i2pd-desktop/backend/internal/desktop"
 	"i2pd-desktop/backend/internal/eepsite"
+	"i2pd-desktop/backend/internal/instance"
 	"i2pd-desktop/backend/internal/logs"
 	"i2pd-desktop/backend/internal/process"
 	"i2pd-desktop/backend/internal/xdg"
@@ -37,6 +38,12 @@ func main() {
 	if err := config.EnsureFiles(dirs); err != nil {
 		fatal(err)
 	}
+	lock, err := instance.Acquire(dirs.AppLock())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err.Error())
+		os.Exit(2)
+	}
+	defer lock.Close()
 	_ = certs.Install(certs.FindSource(), api.CertsDir(dirs))
 
 	bin := *i2pdBin

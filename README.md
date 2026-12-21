@@ -13,7 +13,9 @@ Target desktop: Bazzite / Fedora Atomic (x86_64, KDE Wayland with X11 fallback).
 - Network interface picker, performance presets, VPN route diagnostics, and NAT reachability
 - `i2pd.conf` and `tunnels.conf` editors, including raw advanced editing and one-click tunnel presets
 - Address book, subscriptions, local `.i2p` hosts, confirmed delete, and a curated `.i2p` directory
+- Single-instance lock so a second launch raises the existing window instead of starting another router
 - Eepsite Studio with templates, multi-file editing, live preview, hit stats, and `.i2p` registration helper
+- Reverse-proxy eepsites can rewrite Host/Origin/Referer so local apps accept I2P logins
 - `.dat` destination key management
 - HTTP / SOCKS5 / SAM / I2CP / BOB / I2PControl / web console toggles
 - Isolated I2P browser launch, including ephemeral sessions that wipe the temporary profile

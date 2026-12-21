@@ -6,8 +6,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -49,6 +47,7 @@ type Site struct {
 	Root             string `json:"root"`
 	ProxyHost        string `json:"proxyHost,omitempty"`
 	ProxyPort        int    `json:"proxyPort,omitempty"`
+	RewriteOrigin    *bool  `json:"rewriteOrigin,omitempty"`
 	LocalPort        int    `json:"localPort"`
 	Keys             string `json:"keys"`
 	DirectoryListing bool   `json:"directoryListing"`
@@ -152,12 +151,16 @@ func (m *Manager) Restore() error {
 	}
 	changed := false
 	for i := range m.sites {
+		before := m.sites[i].LocalPort
 		m.decorateLocked(&m.sites[i])
 		if m.sites[i].Running {
 			if err := m.startLocked(&m.sites[i]); err != nil {
 				m.sites[i].Running = false
 				changed = true
 			}
+		}
+		if m.sites[i].LocalPort != before {
+			changed = true
 		}
 	}
 	if changed {
@@ -190,6 +193,9 @@ func (m *Manager) decorateLocked(s *Site) {
 		s.B32 = info.B32
 		s.Destination = info.Destination
 	}
+	if s.Mode == "proxy" && s.RewriteOrigin == nil {
+		s.RewriteOrigin = boolPtr(true)
+	}
 }
 
 // CreateRequest is the payload for creating an eepsite.
@@ -207,6 +213,13 @@ type CreateRequest struct {
 	OutboundQuantity string `json:"outboundQuantity"`
 	Start            bool   `json:"start"`
 	Template         string `json:"template"`
+	RewriteOrigin    *bool  `json:"rewriteOrigin"`
+}
+
+// UpdateRequest changes mutable eepsite settings.
+type UpdateRequest struct {
+	ID            string `json:"id"`
+	RewriteOrigin *bool  `json:"rewriteOrigin"`
 }
 
 func (m *Manager) Create(req CreateRequest) (Site, error) {
@@ -302,6 +315,13 @@ func (m *Manager) Create(req CreateRequest) (Site, error) {
 		OutboundQuantity: defaultHop(req.OutboundQuantity, "5"),
 		Running:          req.Start,
 	}
+	if mode == "proxy" {
+		if req.RewriteOrigin == nil {
+			site.RewriteOrigin = boolPtr(true)
+		} else {
+			site.RewriteOrigin = req.RewriteOrigin
+		}
+	}
 	if req.Start {
 		if err := m.startLocked(&site); err != nil {
 			return Site{}, err
@@ -345,6 +365,39 @@ func (m *Manager) Start(id string) (Site, error) {
 	if m.restart != nil {
 		m.restart()
 	}
+	return *site, nil
+}
+
+func (m *Manager) Update(req UpdateRequest) (Site, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	site, idx, err := m.findLocked(req.ID)
+	if err != nil {
+		return Site{}, err
+	}
+	if req.RewriteOrigin != nil {
+		if site.Mode != "proxy" {
+			return Site{}, fmt.Errorf("rewriteOrigin is only available for proxy eepsites")
+		}
+		site.RewriteOrigin = req.RewriteOrigin
+		wasLive := m.live[site.ID] != nil
+		if wasLive {
+			m.stopLocked(site.ID)
+			if err := m.startLocked(site); err != nil {
+				return Site{}, err
+			}
+			site.Running = true
+		}
+	}
+	m.sites[idx] = *site
+	if err := m.saveLocked(); err != nil {
+		return Site{}, err
+	}
+	if err := m.syncTunnelsLocked(); err != nil {
+		return Site{}, err
+	}
+	m.decorateLocked(site)
+	site.Running = m.live[site.ID] != nil
 	return *site, nil
 }
 
@@ -547,11 +600,10 @@ func (m *Manager) stopLocked(id string) {
 func (m *Manager) handlerFor(site *Site) (http.Handler, error) {
 	var inner http.Handler
 	if site.Mode == "proxy" {
-		target, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", site.ProxyPort))
+		proxy, err := newProxyHandler(site)
 		if err != nil {
 			return nil, err
 		}
-		proxy := httputil.NewSingleHostReverseProxy(target)
 		inner = proxy
 	} else {
 		inner = staticHandler(site.Root, site.DirectoryListing)

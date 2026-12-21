@@ -2,6 +2,7 @@ package eepsite
 
 import (
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -45,6 +46,80 @@ func TestStaticServingAndTraversal(t *testing.T) {
 	if rr.Code != 200 {
 		t.Fatalf("directory index: %d", rr.Code)
 	}
+}
+
+func TestEepsitePortSyncOnRestore(t *testing.T) {
+	root := t.TempDir()
+	keys := filepath.Join(root, "keys")
+	sites := filepath.Join(root, "sites")
+	tun := filepath.Join(root, "tunnels.conf")
+	cfg := filepath.Join(root, "eepsites.json")
+	if err := os.WriteFile(tun, []byte(""), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := New(cfg, sites, keys, tun, nil)
+	site, err := m.Create(CreateRequest{Name: "Port Sync", Mode: "static", GenerateKey: true, Start: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig := site.LocalPort
+	m.StopAll()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:"+itoa(orig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	raw, err := os.ReadFile(tun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drift := strings.ReplaceAll(string(raw), "port = "+itoa(orig), "port = 1")
+	if err := os.WriteFile(tun, []byte(drift), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	restored := New(cfg, sites, keys, tun, nil)
+	if err := restored.Restore(); err != nil {
+		t.Fatal(err)
+	}
+	defer restored.StopAll()
+	list := restored.List()
+	if len(list) != 1 {
+		t.Fatalf("sites = %+v", list)
+	}
+	if list[0].LocalPort == orig {
+		t.Fatalf("expected rebind away from busy port %d", orig)
+	}
+	saved, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(saved), `"localPort": `+itoa(list[0].LocalPort)) {
+		t.Fatalf("eepsites.json not updated: %s", saved)
+	}
+	tuns, err := tunnels.Load(tun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tuns) != 1 || tuns[0].Port != itoa(list[0].LocalPort) {
+		t.Fatalf("tunnels.conf port drift: %+v want %d", tuns, list[0].LocalPort)
+	}
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [16]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
 }
 
 func TestEepsiteCRUDAndTunnelWiring(t *testing.T) {

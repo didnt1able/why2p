@@ -107,6 +107,9 @@ func (c *Client) RouterInfo() (RouterStats, error) {
 	for _, k := range keys {
 		params[k] = ""
 	}
+	// i2pd authenticates every method except Authenticate from params["Token"]
+	// with exact casing. Token must stay in params; the bundled router skips it
+	// as a RouterInfo key so polling does not log "unknown request Token".
 	c.mu.Lock()
 	params["Token"] = c.token
 	c.mu.Unlock()

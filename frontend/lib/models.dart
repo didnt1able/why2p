@@ -415,6 +415,7 @@ class Eepsite {
     this.destination = '',
     this.localUrl = '',
     this.directoryListing = false,
+    this.rewriteOrigin = true,
   });
   final String id;
   String name;
@@ -429,6 +430,7 @@ class Eepsite {
   final String destination;
   final String localUrl;
   final bool directoryListing;
+  bool rewriteOrigin;
   factory Eepsite.fromJson(Map<String, dynamic> json) => Eepsite(
     id: '${json['id'] ?? ''}',
     name: '${json['name'] ?? ''}',
@@ -443,6 +445,7 @@ class Eepsite {
     destination: '${json['destination'] ?? ''}',
     localUrl: '${json['localUrl'] ?? ''}',
     directoryListing: json['directoryListing'] == true,
+    rewriteOrigin: json['rewriteOrigin'] != false,
   );
 }
 

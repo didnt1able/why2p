@@ -31,21 +31,22 @@ type Snapshot struct {
 }
 
 type Manager struct {
-	mu        sync.Mutex
-	binary    string
-	dataDir   string
-	confPath  string
-	tunPath   string
-	certsDir  string
-	logPath   string
-	pidFile   string
-	cmd       *exec.Cmd
-	state     State
-	startedAt time.Time
-	exitCode  int
-	lastError string
-	version   string
-	waitDone  chan struct{}
+	mu         sync.Mutex
+	binary     string
+	dataDir    string
+	confPath   string
+	tunPath    string
+	certsDir   string
+	logPath    string
+	pidFile    string
+	cmd        *exec.Cmd
+	adoptedPID int
+	state      State
+	startedAt  time.Time
+	exitCode   int
+	lastError  string
+	version    string
+	waitDone   chan struct{}
 }
 
 func New(binary, dataDir, confPath, tunPath, certsDir, logPath, pidFile string) *Manager {
@@ -107,6 +108,8 @@ func (m *Manager) Snapshot() Snapshot {
 	pid := 0
 	if m.cmd != nil && m.cmd.Process != nil && (m.state == StateRunning || m.state == StateStarting || m.state == StateStopping) {
 		pid = m.cmd.Process.Pid
+	} else if m.adoptedPID > 0 && (m.state == StateRunning || m.state == StateStarting || m.state == StateStopping) {
+		pid = m.adoptedPID
 	}
 	return Snapshot{
 		State:     m.state,
@@ -136,6 +139,17 @@ func (m *Manager) Start() error {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(m.logPath), 0o700); err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	if pid := m.livePIDFile(); pid > 0 {
+		m.adoptLocked(pid)
+		m.mu.Unlock()
+		return nil
+	}
+	if err := m.portConflict(); err != nil {
+		m.lastError = err.Error()
+		m.state = StateStopped
 		m.mu.Unlock()
 		return err
 	}
@@ -169,6 +183,7 @@ func (m *Manager) Start() error {
 		return err
 	}
 	m.cmd = cmd
+	m.adoptedPID = 0
 	m.startedAt = time.Now()
 	m.waitDone = make(chan struct{})
 	m.state = StateRunning
@@ -208,12 +223,13 @@ func (m *Manager) reap(cmd *exec.Cmd, logf *os.File) {
 		}
 	}
 	m.cmd = nil
+	m.adoptedPID = 0
 	close(m.waitDone)
 }
 
 func (m *Manager) Stop(timeout time.Duration) error {
 	m.mu.Lock()
-	if m.cmd == nil || m.cmd.Process == nil {
+	if (m.cmd == nil || m.cmd.Process == nil) && m.adoptedPID == 0 {
 		m.state = StateStopped
 		m.mu.Unlock()
 		return nil
@@ -221,11 +237,18 @@ func (m *Manager) Stop(timeout time.Duration) error {
 	cmd := m.cmd
 	done := m.waitDone
 	m.state = StateStopping
-	pid := cmd.Process.Pid
+	pid := m.adoptedPID
+	if cmd != nil && cmd.Process != nil {
+		pid = cmd.Process.Pid
+	}
 	m.mu.Unlock()
 
 	_ = syscall.Kill(-pid, syscall.SIGTERM)
-	_ = cmd.Process.Signal(syscall.SIGTERM)
+	if cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Signal(syscall.SIGTERM)
+	} else {
+		_ = syscall.Kill(pid, syscall.SIGTERM)
+	}
 
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
@@ -234,7 +257,11 @@ func (m *Manager) Stop(timeout time.Duration) error {
 		return nil
 	case <-timer.C:
 		_ = syscall.Kill(-pid, syscall.SIGKILL)
-		_ = cmd.Process.Kill()
+		if cmd != nil && cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		} else {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
 		select {
 		case <-done:
 		case <-time.After(2 * time.Second):

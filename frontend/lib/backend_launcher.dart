@@ -54,7 +54,17 @@ class BackendLauncher {
     unawaited(
       proc.exitCode.then((code) {
         if (!ready.isCompleted) {
-          ready.completeError(Exception('backend exited before ready ($code)'));
+          if (code == 2) {
+            ready.completeError(
+              Exception(
+                'I2P Desktop is already running. Close the other window or use the existing tray icon.',
+              ),
+            );
+          } else {
+            ready.completeError(
+              Exception('backend exited before ready ($code)'),
+            );
+          }
         }
       }),
     );

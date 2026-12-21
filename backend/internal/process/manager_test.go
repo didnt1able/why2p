@@ -1,6 +1,7 @@
 package process
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -74,4 +75,97 @@ func TestStartStopAndCrash(t *testing.T) {
 	if m2.Snapshot().State != StateCrashed {
 		t.Fatalf("expected crash, got %+v", m2.Snapshot())
 	}
+}
+
+func TestStaleAndLivePIDFile(t *testing.T) {
+	bin := writeFakeI2PD(t)
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "i2pd.pid")
+	if err := os.WriteFile(pidFile, []byte("999999\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := New(bin, dir, filepath.Join(dir, "i2pd.conf"), filepath.Join(dir, "tunnels.conf"), dir, filepath.Join(dir, "i2pd.log"), pidFile)
+	if err := m.Start(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && !m.Running() {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !m.Running() {
+		t.Fatalf("stale pid blocked start: %+v", m.Snapshot())
+	}
+	live := m.Snapshot().PID
+	if err := m.Stop(3 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+
+	cmdBin := bin
+	holder := New(cmdBin, dir, filepath.Join(dir, "i2pd.conf"), filepath.Join(dir, "tunnels.conf"), dir, filepath.Join(dir, "i2pd.log"), pidFile)
+	if err := holder.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Stop(3 * time.Second)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && holder.Snapshot().PID == 0 {
+		time.Sleep(50 * time.Millisecond)
+	}
+	live = holder.Snapshot().PID
+	if live == 0 {
+		t.Fatal("expected live pid")
+	}
+	if err := os.WriteFile(pidFile, []byte(itoa(live)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	adopter := New(bin, dir, filepath.Join(dir, "i2pd.conf"), filepath.Join(dir, "tunnels.conf"), dir, filepath.Join(dir, "i2pd.log"), pidFile)
+	if err := adopter.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if adopter.Snapshot().PID != live {
+		t.Fatalf("expected adopt pid %d, got %+v", live, adopter.Snapshot())
+	}
+	if err := adopter.Stop(3 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPortConflictDoesNotCrashLoop(t *testing.T) {
+	bin := writeFakeI2PD(t)
+	dir := t.TempDir()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+	conf := filepath.Join(dir, "i2pd.conf")
+	body := "daemon = false\n[httpproxy]\nenabled = true\nport = " + itoa(port) + "\n[http]\nenabled = false\n[socksproxy]\nenabled = false\n[sam]\nenabled = false\n[i2pcontrol]\nenabled = false\n"
+	if err := os.WriteFile(conf, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := New(bin, dir, conf, filepath.Join(dir, "tunnels.conf"), dir, filepath.Join(dir, "i2pd.log"), filepath.Join(dir, "i2pd.pid"))
+	if err := m.Start(); err == nil {
+		_ = m.Stop(2 * time.Second)
+		t.Fatal("expected port conflict")
+	}
+	if m.Snapshot().State == StateCrashed {
+		t.Fatalf("port conflict should not mark crashed: %+v", m.Snapshot())
+	}
+	if m.Snapshot().LastError == "" {
+		t.Fatal("expected lastError for port conflict")
+	}
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [16]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
 }

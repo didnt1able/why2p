@@ -11,10 +11,25 @@ import (
 
 	"i2pd-desktop/backend/internal/config"
 	"i2pd-desktop/backend/internal/eepsite"
+	"i2pd-desktop/backend/internal/iniconf"
 	"i2pd-desktop/backend/internal/logs"
 	"i2pd-desktop/backend/internal/process"
 	"i2pd-desktop/backend/internal/xdg"
 )
+
+func disableDefaultRouterPorts(t *testing.T, confPath string) {
+	t.Helper()
+	f, err := iniconf.Load(confPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, section := range []string{"http", "httpproxy", "socksproxy", "sam", "i2pcontrol", "i2cp", "bob"} {
+		f.Set(section, "enabled", "false")
+	}
+	if err := f.Save(confPath); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func testServer(t *testing.T) (*Server, xdg.Dirs) {
 	t.Helper()
@@ -29,6 +44,7 @@ func testServer(t *testing.T) (*Server, xdg.Dirs) {
 	if err := config.EnsureFiles(dirs); err != nil {
 		t.Fatal(err)
 	}
+	disableDefaultRouterPorts(t, dirs.I2PDConf())
 	bin := filepath.Join(root, "i2pd")
 	script := "#!/bin/bash\nif [[ \"$1\" == \"--version\" ]]; then echo fake; exit 0; fi\ntrap 'exit 0' TERM INT\nwhile true; do sleep 0.2; done\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {

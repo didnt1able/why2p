@@ -137,6 +137,21 @@ func (s *Server) handleEepsites(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, site)
+	case http.MethodPut:
+		var req eepsite.UpdateRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if req.ID == "" {
+			req.ID = r.URL.Query().Get("id")
+		}
+		site, err := s.Eepsites.Update(req)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, site)
 	case http.MethodDelete:
 		if err := s.Eepsites.Delete(r.URL.Query().Get("id")); err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())

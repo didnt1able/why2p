@@ -111,6 +111,20 @@ class AppController extends ChangeNotifier {
           destination: 'DEMOBASE64DESTINATION',
           localUrl: 'http://127.0.0.1:18090/',
         ),
+        Eepsite(
+          id: 'demo-proxy',
+          name: 'Demo Proxy',
+          slug: 'demo-proxy',
+          mode: 'proxy',
+          proxyPort: 24424,
+          localPort: 18092,
+          keys: 'proxy.dat',
+          running: true,
+          b32: 'cccccccccccccccccccccccccccccccccccccccccccccccccccc.b32.i2p',
+          destination: 'DEMOPROXYDESTINATION',
+          localUrl: 'http://127.0.0.1:18092/',
+          rewriteOrigin: true,
+        ),
       ];
       keys = [
         DestKey(
@@ -526,6 +540,8 @@ class AppController extends ChangeNotifier {
           b32: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.b32.i2p',
           destination: 'NEWBASE64DESTINATION',
           localUrl: 'http://127.0.0.1:18091/',
+          proxyPort: body['proxyPort'] is int ? body['proxyPort'] as int : 0,
+          rewriteOrigin: body['rewriteOrigin'] != false,
         ),
       ];
       demoFiles['$slug:index.html'] = '<h1>$name</h1>';
@@ -535,6 +551,19 @@ class AppController extends ChangeNotifier {
     }
     await run((api) async {
       await api.createEepsite(body);
+    });
+  }
+
+  Future<void> setEepsiteRewriteOrigin(String id, bool rewriteOrigin) async {
+    if (demo) {
+      for (final site in eepsites) {
+        if (site.id == id) site.rewriteOrigin = rewriteOrigin;
+      }
+      notifyListeners();
+      return;
+    }
+    await run((api) async {
+      await api.updateEepsite({'id': id, 'rewriteOrigin': rewriteOrigin});
     });
   }
 

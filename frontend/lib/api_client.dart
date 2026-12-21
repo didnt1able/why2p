@@ -203,6 +203,11 @@ class ApiClient {
     return Eepsite.fromJson(json);
   }
 
+  Future<Eepsite> updateEepsite(Map<String, dynamic> body) async {
+    final json = await _sendJson('PUT', '/v1/eepsites', body);
+    return Eepsite.fromJson(json);
+  }
+
   Future<void> startEepsite(String id) =>
       _post('/v1/eepsites/start?id=${Uri.encodeQueryComponent(id)}');
   Future<void> stopEepsite(String id) =>

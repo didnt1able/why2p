@@ -52,7 +52,7 @@ export XDG_CONFIG_HOME="$WORKDIR/config"
 export XDG_DATA_HOME="$WORKDIR/data"
 export XDG_CACHE_HOME="$WORKDIR/cache"
 READY_FILE="$WORKDIR/ready.txt"
-"$ROOT/usr/bin/i2pd-desktop-backend" --i2pd "$ROOT/usr/bin/i2pd" --autostart=true --parent-pid $$ >"$READY_FILE" 2>"$WORKDIR/backend.err" &
+"$ROOT/usr/bin/i2pd-desktop-backend" --i2pd "$ROOT/usr/bin/i2pd" --autostart=false --parent-pid $$ >"$READY_FILE" 2>"$WORKDIR/backend.err" &
 BACKEND_PID=$!
 
 for i in $(seq 1 40); do
@@ -71,6 +71,43 @@ fi
 READY_JSON="$(sed -n 's/^I2PD_DESKTOP_READY //p' "$READY_FILE" | head -1)"
 ADDR="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["addr"])' "$READY_JSON")"
 TOKEN="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["token"])' "$READY_JSON")"
+
+echo "==> Binding smoke router ports away from any already-running I2P Desktop"
+python3 - <<PY
+import pathlib, socket
+conf = pathlib.Path("$XDG_CONFIG_HOME/i2pd-desktop/i2pd.conf")
+text = conf.read_text()
+def free():
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
+ports = {
+    "http": free(),
+    "httpproxy": free(),
+    "socksproxy": free(),
+    "sam": free(),
+    "i2pcontrol": free(),
+}
+pathlib.Path("$WORKDIR/ports.txt").write_text(str(ports["httpproxy"]))
+out = []
+section = ""
+for line in text.splitlines():
+    stripped = line.strip()
+    if stripped.startswith("[") and stripped.endswith("]"):
+        section = stripped[1:-1]
+        out.append(line)
+        continue
+    key = stripped.split("=", 1)[0].strip() if "=" in stripped else ""
+    if section in ports and key == "port":
+        out.append(f"port = {ports[section]}")
+        continue
+    if section == "sam" and key == "portudp":
+        out.append(f"portudp = {free()}")
+        continue
+    out.append(line)
+conf.write_text("\n".join(out) + "\n")
+print("smoke ports", ports)
+PY
+HTTPPROXY_PORT="$(cat "$WORKDIR/ports.txt")"
+curl -fsS -H "Authorization: Bearer $TOKEN" -X POST "http://$ADDR/v1/router/start" >/dev/null
 
 echo "==> Waiting for i2pd process"
 I2PD_PID=""
@@ -91,10 +128,46 @@ if [[ -z "$I2PD_PID" ]]; then
 fi
 echo "i2pd pid $I2PD_PID"
 
+echo "==> Single-instance lock"
+set +e
+"$ROOT/usr/bin/i2pd-desktop-backend" --i2pd "$ROOT/usr/bin/i2pd" --autostart=false --parent-pid $$ >"$WORKDIR/second.out" 2>"$WORKDIR/second.err"
+SECOND_RC=$?
+set -e
+if [[ "$SECOND_RC" -ne 2 ]]; then
+  echo "second backend should exit 2, got $SECOND_RC" >&2
+  cat "$WORKDIR/second.err" >&2 || true
+  exit 1
+fi
+grep -q "already running" "$WORKDIR/second.err"
+
 echo "==> Interfaces + status"
 curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/interfaces" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["interfaces"], d; print("interfaces", len(d["interfaces"]))'
 curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/status" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("state", d["process"]["state"], "ifname", d["config"].get("ifname",""))'
-curl -fsS "http://$ADDR/proxy.pac" | grep -q "127.0.0.1:4444"
+echo "==> I2PControl RouterInfo Token log"
+CONTROL_OK=0
+for i in $(seq 1 40); do
+  STATUS="$(curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/status" || true)"
+  if python3 -c 'import json,sys; d=json.loads(sys.argv[1]); raise SystemExit(0 if d.get("controlOk") else 1)' "$STATUS"; then
+    CONTROL_OK=1
+    break
+  fi
+  sleep 0.25
+done
+if [[ "$CONTROL_OK" -ne 1 ]]; then
+  echo "I2PControl did not become ready" >&2
+  echo "$STATUS" >&2
+  tail -n 80 "$XDG_DATA_HOME/i2pd-desktop/logs/i2pd.log" >&2 || true
+  exit 1
+fi
+for i in 1 2 3 4; do
+  curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/status" >/dev/null
+done
+if grep -q "unknown request Token" "$XDG_DATA_HOME/i2pd-desktop/logs/i2pd.log"; then
+  echo "i2pd.log still reports unknown request Token" >&2
+  grep "unknown request Token" "$XDG_DATA_HOME/i2pd-desktop/logs/i2pd.log" >&2 || true
+  exit 1
+fi
+curl -fsS "http://$ADDR/proxy.pac" | grep -q "127.0.0.1:${HTTPPROXY_PORT}"
 
 echo "==> Hub directory, presets, diagnostics, backup"
 curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/directory" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert any(s["host"]=="stats.i2p" for s in d["sites"]), d'
