@@ -1,6 +1,7 @@
 package eepsite
 
 import (
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -120,6 +121,207 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(b[i:])
+}
+
+func TestTwoEepsitesRunAndStopIndependently(t *testing.T) {
+	root := t.TempDir()
+	keys := filepath.Join(root, "keys")
+	sites := filepath.Join(root, "sites")
+	tun := filepath.Join(root, "tunnels.conf")
+	cfg := filepath.Join(root, "eepsites.json")
+	if err := os.WriteFile(tun, []byte("[irc-proxy]\ntype = client\nhost = 127.0.0.1\nport = 6668\ndestination = irc.example.i2p\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := New(cfg, sites, keys, tun, nil)
+
+	proxyLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxyLn.Close()
+	go http.Serve(proxyLn, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("proxy-ok"))
+	}))
+	proxyPort := proxyLn.Addr().(*net.TCPAddr).Port
+
+	docsRoot := filepath.Join(root, "docs-site")
+	if err := os.MkdirAll(docsRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(docsRoot, "index.html"), []byte("docs-ok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	chibi, err := m.Create(CreateRequest{Name: "chibisafe", Mode: "proxy", ProxyPort: proxyPort, GenerateKey: true, Start: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs, err := m.Create(CreateRequest{Name: "docs", Mode: "static", Root: docsRoot, GenerateKey: true, Start: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.StopAll()
+
+	if chibi.LocalPort == 0 || docs.LocalPort == 0 || chibi.LocalPort == docs.LocalPort {
+		t.Fatalf("local ports chibi=%d docs=%d", chibi.LocalPort, docs.LocalPort)
+	}
+	assertSiteBody(t, chibi.LocalURL, "proxy-ok")
+	assertSiteBody(t, docs.LocalURL, "docs-ok")
+	assertTunnelPorts(t, tun, map[string]int{
+		"eepsite-chibisafe": chibi.LocalPort,
+		"eepsite-docs":      docs.LocalPort,
+	})
+	assertHasTunnel(t, tun, "irc-proxy")
+
+	if _, err := m.Stop(docs.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertSiteBody(t, chibi.LocalURL, "proxy-ok")
+	if _, err := http.Get(docs.LocalURL); err == nil {
+		t.Fatal("stopped docs server still accepted connections")
+	}
+	assertTunnelPorts(t, tun, map[string]int{"eepsite-chibisafe": chibi.LocalPort})
+	assertMissingTunnel(t, tun, "eepsite-docs")
+	assertHasTunnel(t, tun, "irc-proxy")
+
+	if _, err := m.Start(docs.ID); err != nil {
+		t.Fatal(err)
+	}
+	list := m.List()
+	var docsPort int
+	for _, s := range list {
+		if s.ID == docs.ID {
+			docsPort = s.LocalPort
+			if !s.Running {
+				t.Fatal("docs did not restart")
+			}
+		}
+		if s.ID == chibi.ID && !s.Running {
+			t.Fatal("starting docs stopped chibisafe")
+		}
+	}
+	assertSiteBody(t, chibi.LocalURL, "proxy-ok")
+	assertSiteBody(t, fmt.Sprintf("http://127.0.0.1:%d/", docsPort), "docs-ok")
+	assertTunnelPorts(t, tun, map[string]int{
+		"eepsite-chibisafe": chibi.LocalPort,
+		"eepsite-docs":      docsPort,
+	})
+
+	m.StopAll()
+	restored := New(cfg, sites, keys, tun, nil)
+	if err := restored.Restore(); err != nil {
+		t.Fatal(err)
+	}
+	defer restored.StopAll()
+	got := restored.List()
+	if len(got) != 2 {
+		t.Fatalf("restored sites = %+v", got)
+	}
+	for _, s := range got {
+		if !s.Running {
+			t.Fatalf("restored site not running: %+v", s)
+		}
+		if s.ID == chibi.ID {
+			assertSiteBody(t, s.LocalURL, "proxy-ok")
+		}
+		if s.ID == docs.ID {
+			assertSiteBody(t, s.LocalURL, "docs-ok")
+		}
+	}
+	assertTunnelPorts(t, tun, map[string]int{
+		"eepsite-chibisafe": portOf(got, chibi.ID),
+		"eepsite-docs":      portOf(got, docs.ID),
+	})
+}
+
+func assertSiteBody(t *testing.T, url, want string) {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(string(body), want) {
+		t.Fatalf("GET %s: %d %s", url, resp.StatusCode, body)
+	}
+}
+
+func assertTunnelPorts(t *testing.T, path string, want map[string]int) {
+	t.Helper()
+	list, err := tunnels.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, tun := range list {
+		got[tun.Name] = tun.Port
+	}
+	for name, port := range want {
+		if got[name] != itoa(port) {
+			t.Fatalf("tunnel %s port = %q, want %d; tunnels=%+v", name, got[name], port, list)
+		}
+	}
+}
+
+func assertHasTunnel(t *testing.T, path, name string) {
+	t.Helper()
+	list, err := tunnels.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tun := range list {
+		if tun.Name == name {
+			return
+		}
+	}
+	t.Fatalf("missing tunnel %s in %+v", name, list)
+}
+
+func assertMissingTunnel(t *testing.T, path, name string) {
+	t.Helper()
+	list, err := tunnels.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tun := range list {
+		if tun.Name == name {
+			t.Fatalf("tunnel %s still present: %+v", name, list)
+		}
+	}
+}
+
+func portOf(sites []Site, id string) int {
+	for _, s := range sites {
+		if s.ID == id {
+			return s.LocalPort
+		}
+	}
+	return 0
+}
+
+func TestSecondEepsiteCannotReuseRunningKey(t *testing.T) {
+	root := t.TempDir()
+	keys := filepath.Join(root, "keys")
+	sites := filepath.Join(root, "sites")
+	tun := filepath.Join(root, "tunnels.conf")
+	cfg := filepath.Join(root, "eepsites.json")
+	if err := os.WriteFile(tun, []byte(""), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := New(cfg, sites, keys, tun, nil)
+	first, err := m.Create(CreateRequest{Name: "alpha", Mode: "static", GenerateKey: true, Start: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.StopAll()
+	if _, err := m.Create(CreateRequest{Name: "beta", Mode: "static", Keys: first.Keys, GenerateKey: false, Start: true}); err == nil {
+		t.Fatal("expected shared destination key to be rejected")
+	}
+	if len(m.List()) != 1 || !m.List()[0].Running {
+		t.Fatalf("first site should stay running: %+v", m.List())
+	}
+	assertSiteBody(t, first.LocalURL, "Welcome to your eepsite")
 }
 
 func TestEepsiteCRUDAndTunnelWiring(t *testing.T) {

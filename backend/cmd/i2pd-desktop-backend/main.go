@@ -60,6 +60,7 @@ func main() {
 	if err := config.EnsureFiles(dirs); err != nil {
 		fatal(err)
 	}
+	process.RaiseOpenFileLimit()
 	lock, err := instance.Acquire(dirs.AppLock())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
@@ -169,12 +170,20 @@ func main() {
 	if *autostart {
 		if err := proc.Start(); err != nil {
 			fmt.Fprintf(os.Stderr, "i2pd start: %v\n", err)
+		} else if proc.Adopted() {
+			// Restore may have rebound a local port or dropped a site whose
+			// server failed to start. The adopted router still has the old
+			// tunnels until it rereads tunnels.conf.
+			if err := proc.ApplyTunnelConfig(); err != nil {
+				fmt.Fprintf(os.Stderr, "i2pd tunnel reload: %v\n", err)
+			}
 		}
 	}
-	sites.SetRestart(func() {
-		if proc.Running() {
-			_ = proc.Restart()
+	sites.SetRestart(func() error {
+		if !proc.Running() {
+			return nil
 		}
+		return proc.ApplyTunnelConfig()
 	})
 
 	api.WriteReady(os.Stdout, ln.Addr().String(), token)

@@ -77,14 +77,14 @@ type Manager struct {
 	sitesRoot   string
 	keysDir     string
 	tunnelsPath string
-	restart     func()
+	restart     func() error
 
 	mu    sync.Mutex
 	sites []Site
 	live  map[string]*live
 }
 
-func New(configPath, sitesRoot, keysDir, tunnelsPath string, restart func()) *Manager {
+func New(configPath, sitesRoot, keysDir, tunnelsPath string, restart func() error) *Manager {
 	return &Manager{
 		configPath:  configPath,
 		sitesRoot:   sitesRoot,
@@ -95,10 +95,17 @@ func New(configPath, sitesRoot, keysDir, tunnelsPath string, restart func()) *Ma
 	}
 }
 
-func (m *Manager) SetRestart(fn func()) {
+func (m *Manager) SetRestart(fn func() error) {
 	m.mu.Lock()
 	m.restart = fn
 	m.mu.Unlock()
+}
+
+func (m *Manager) applyRouterLocked() error {
+	if m.restart == nil {
+		return nil
+	}
+	return m.restart()
 }
 
 func (m *Manager) Load() error {
@@ -323,6 +330,9 @@ func (m *Manager) Create(req CreateRequest) (Site, error) {
 		}
 	}
 	if req.Start {
+		if m.keyInUseByOtherLocked(keys, "") {
+			return Site{}, fmt.Errorf("key file %s is already used by another running eepsite", keys)
+		}
 		if err := m.startLocked(&site); err != nil {
 			return Site{}, err
 		}
@@ -337,8 +347,8 @@ func (m *Manager) Create(req CreateRequest) (Site, error) {
 	}
 	m.decorateLocked(&site)
 	site.Running = m.live[site.ID] != nil
-	if m.restart != nil {
-		m.restart()
+	if err := m.applyRouterLocked(); err != nil {
+		return site, err
 	}
 	return site, nil
 }
@@ -349,6 +359,9 @@ func (m *Manager) Start(id string) (Site, error) {
 	site, idx, err := m.findLocked(id)
 	if err != nil {
 		return Site{}, err
+	}
+	if m.live[site.ID] == nil && m.keyInUseByOtherLocked(site.Keys, site.ID) {
+		return Site{}, fmt.Errorf("key file %s is already used by another running eepsite", site.Keys)
 	}
 	if err := m.startLocked(site); err != nil {
 		return Site{}, err
@@ -362,8 +375,9 @@ func (m *Manager) Start(id string) (Site, error) {
 		return Site{}, err
 	}
 	m.decorateLocked(site)
-	if m.restart != nil {
-		m.restart()
+	site.Running = m.live[site.ID] != nil
+	if err := m.applyRouterLocked(); err != nil {
+		return *site, err
 	}
 	return *site, nil
 }
@@ -408,7 +422,10 @@ func (m *Manager) Stop(id string) (Site, error) {
 	if err != nil {
 		return Site{}, err
 	}
-	m.stopLocked(id)
+	// Drop the tunnel and ask i2pd to reread it before closing the local
+	// server. Closing first leaves i2pd connecting to a port that already
+	// refused connections, and a full router restart would also take every
+	// other running eepsite offline.
 	site.Running = false
 	m.sites[idx] = *site
 	if err := m.saveLocked(); err != nil {
@@ -417,9 +434,12 @@ func (m *Manager) Stop(id string) (Site, error) {
 	if err := m.syncTunnelsLocked(); err != nil {
 		return Site{}, err
 	}
+	applyErr := m.applyRouterLocked()
+	m.stopLocked(id)
 	m.decorateLocked(site)
-	if m.restart != nil {
-		m.restart()
+	site.Running = false
+	if applyErr != nil {
+		return *site, applyErr
 	}
 	return *site, nil
 }
@@ -431,16 +451,21 @@ func (m *Manager) Delete(id string) error {
 	if err != nil {
 		return err
 	}
-	m.stopLocked(id)
-	m.sites = append(m.sites[:idx], m.sites[idx+1:]...)
+	m.sites[idx].Running = false
 	if err := m.saveLocked(); err != nil {
 		return err
 	}
 	if err := m.syncTunnelsLocked(); err != nil {
 		return err
 	}
-	if m.restart != nil {
-		m.restart()
+	applyErr := m.applyRouterLocked()
+	m.stopLocked(id)
+	m.sites = append(m.sites[:idx], m.sites[idx+1:]...)
+	if err := m.saveLocked(); err != nil {
+		return err
+	}
+	if applyErr != nil {
+		return applyErr
 	}
 	return nil
 }
@@ -573,7 +598,7 @@ func (m *Manager) startLocked(site *Site) error {
 			return err
 		}
 	}
-	handler, err := m.handlerFor(site)
+	handler, err := m.handlerFor(*site)
 	if err != nil {
 		_ = ln.Close()
 		return err
@@ -597,10 +622,14 @@ func (m *Manager) stopLocked(id string) {
 	delete(m.live, id)
 }
 
-func (m *Manager) handlerFor(site *Site) (http.Handler, error) {
+func (m *Manager) handlerFor(site Site) (http.Handler, error) {
+	if site.RewriteOrigin != nil {
+		v := *site.RewriteOrigin
+		site.RewriteOrigin = &v
+	}
 	var inner http.Handler
 	if site.Mode == "proxy" {
-		proxy, err := newProxyHandler(site)
+		proxy, err := newProxyHandler(&site)
 		if err != nil {
 			return nil, err
 		}
@@ -721,15 +750,16 @@ func (m *Manager) syncTunnelsLocked() error {
 	if err != nil {
 		return err
 	}
-	keep := list[:0]
+	keep := make([]tunnels.Tunnel, 0, len(list)+len(m.sites))
 	for _, t := range list {
 		if !strings.HasPrefix(t.Name, "eepsite-") {
 			keep = append(keep, t)
 		}
 	}
 	for _, s := range m.sites {
-		running := m.live[s.ID] != nil || s.Running
-		if !running {
+		// A tunnel is published only while that site's own local server is up.
+		// Other running sites stay in the file when one site stops.
+		if !s.Running || m.live[s.ID] == nil || s.LocalPort <= 0 {
 			continue
 		}
 		keep = append(keep, tunnels.Tunnel{
@@ -746,6 +776,21 @@ func (m *Manager) syncTunnelsLocked() error {
 		})
 	}
 	return tunnels.Save(m.tunnelsPath, keep)
+}
+
+func (m *Manager) keyInUseByOtherLocked(keys, exceptID string) bool {
+	if keys == "" {
+		return false
+	}
+	for _, s := range m.sites {
+		if s.ID == exceptID || s.Keys != keys {
+			continue
+		}
+		if s.Running || m.live[s.ID] != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func tunnelName(slug string) string { return "eepsite-" + slug }

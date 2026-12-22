@@ -403,7 +403,7 @@ func (s *Server) handleTunnels(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		name := r.URL.Query().Get("name")
 		list, _ := tunnels.Load(s.Dirs.TunnelsConf())
-		out := list[:0]
+		out := make([]tunnels.Tunnel, 0, len(list))
 		for _, t := range list {
 			if t.Name != name {
 				out = append(out, t)

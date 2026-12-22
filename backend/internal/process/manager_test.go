@@ -4,7 +4,9 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -162,6 +164,106 @@ func TestStaleAndLivePIDFile(t *testing.T) {
 	}
 	if err := adopter.Stop(3 * time.Second); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestApplyTunnelConfigReloadsWithoutRestart(t *testing.T) {
+	dir := t.TempDir()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	bin := filepath.Join(dir, "i2pd")
+	script := `#!/bin/bash
+trap '' HUP
+trap 'exit 0' TERM INT
+if [[ "$1" == "--version" ]]; then
+  echo "i2pd version 0.0.0-fake"
+  exit 0
+fi
+conf=""
+logfile=""
+for arg in "$@"; do
+  case "$arg" in
+    --conf=*) conf="${arg#--conf=}" ;;
+    --logfile=*) logfile="${arg#--logfile=}" ;;
+  esac
+done
+port=$(awk -F= '/^port/ {gsub(/ /,"",$2); print $2; exit}' "$conf")
+python3 - "$port" <<'PY' &
+import socket, sys
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[1])))
+s.listen(16)
+while True:
+    c, _ = s.accept()
+    c.close()
+PY
+echo $! > "$conf.listener"
+if [[ -n "$logfile" ]]; then
+  echo "fake i2pd started" >> "$logfile"
+fi
+while true; do sleep 0.2; done
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	conf := filepath.Join(dir, "i2pd.conf")
+	body := "[http]\nenabled = true\nport = " + itoa(port) + "\n[httpproxy]\nenabled = false\n[socksproxy]\nenabled = false\n[sam]\nenabled = false\n[i2pcontrol]\nenabled = false\n"
+	if err := os.WriteFile(conf, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	logPath := filepath.Join(dir, "i2pd.log")
+	m := New(bin, dir, conf, filepath.Join(dir, "tunnels.conf"), dir, logPath, filepath.Join(dir, "i2pd.pid"))
+	if err := m.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = m.Stop(3 * time.Second)
+		if raw, err := os.ReadFile(conf + ".listener"); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && pid > 1 {
+				if proc, err := os.FindProcess(pid); err == nil {
+					_ = proc.Kill()
+				}
+			}
+		}
+	}()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && !m.consoleListening() {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !m.consoleListening() {
+		t.Fatal("fake console did not start")
+	}
+	before := m.Snapshot().PID
+	if before == 0 {
+		t.Fatal("expected pid")
+	}
+	if err := m.ApplyTunnelConfig(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if !m.Running() || m.Snapshot().PID != before {
+		t.Fatalf("tunnel reload restarted i2pd: before %d after %+v", before, m.Snapshot())
+	}
+	raw, _ := os.ReadFile(logPath)
+	if strings.Count(string(raw), "fake i2pd started") != 1 {
+		t.Fatalf("i2pd started more than once: %s", raw)
+	}
+}
+
+func TestRaiseOpenFileLimit(t *testing.T) {
+	RaiseOpenFileLimit()
+	var lim syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &lim); err != nil {
+		t.Fatal(err)
+	}
+	if lim.Max > 0 && lim.Cur < lim.Max {
+		t.Fatalf("soft open-file limit %d is below hard limit %d", lim.Cur, lim.Max)
 	}
 }
 

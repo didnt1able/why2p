@@ -7,6 +7,14 @@ export LD_LIBRARY_PATH="$APPDIR/usr/lib:${LD_LIBRARY_PATH:-}"
 export I2PD_DESKTOP_BACKEND="$APPDIR/usr/bin/i2pd-desktop-backend"
 export I2PD_DESKTOP_I2PD="$APPDIR/usr/bin/i2pd"
 export I2PD_DESKTOP_CERTS="$APPDIR/usr/share/i2pd/certificates"
+# Desktop sessions often start with a 1024 open-file soft limit. i2pd needs
+# more than that once several destinations and peer connections are active.
+hard_nofile="$(ulimit -Hn 2>/dev/null || true)"
+if [[ "$hard_nofile" == "unlimited" ]]; then
+  ulimit -n 1048576 2>/dev/null || true
+elif [[ -n "$hard_nofile" ]]; then
+  ulimit -n "$hard_nofile" 2>/dev/null || true
+fi
 # Stop a previous desktop, backend, and managed i2pd before GTK registers
 # this process. Registration is non-unique, so a leftover bus name must not
 # make this launch hand the window to the old instance and exit.

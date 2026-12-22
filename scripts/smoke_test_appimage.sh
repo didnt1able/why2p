@@ -129,6 +129,21 @@ if [[ -z "$I2PD_PID" ]]; then
   exit 1
 fi
 echo "i2pd pid $I2PD_PID"
+python3 - <<PY
+import pathlib
+text = pathlib.Path("/proc/$I2PD_PID/limits").read_text()
+for line in text.splitlines():
+    if line.startswith("Max open files"):
+        soft, hard = line.split()[3], line.split()[4]
+        print("i2pd nofile", soft, hard)
+        if soft != "unlimited" and hard not in ("1024", "unlimited") and int(soft) <= 1024:
+            raise SystemExit("i2pd soft open-file limit is still 1024")
+        if soft != "unlimited" and hard == "unlimited" and int(soft) <= 1024:
+            raise SystemExit("i2pd soft open-file limit is still 1024")
+        break
+else:
+    raise SystemExit("could not read i2pd open-file limit")
+PY
 
 echo "==> Replace-on-launch inside an isolated data dir"
 REPLACE="$WORKDIR/replace"
@@ -270,7 +285,7 @@ finally:
     s.close()
 PY
 grep -q "eepsite-smoke-site" "$XDG_CONFIG_HOME/i2pd-desktop/tunnels.conf"
-# i2pd restarts when the eepsite tunnel is wired; wait for it to load the generated key.
+# i2pd reloads tunnels when the eepsite is wired; wait for it to load the generated key.
 LOADED=0
 for i in $(seq 1 40); do
   if grep -q "$B32" "$XDG_DATA_HOME/i2pd-desktop/logs/i2pd.log" 2>/dev/null; then
@@ -290,7 +305,40 @@ if grep -q "Failed to load keyfile" "$XDG_DATA_HOME/i2pd-desktop/logs/i2pd.log";
 fi
 echo "eepsite $B32 on $LOCAL_URL"
 
-echo "==> Waiting for i2pd after eepsite tunnel restart"
+echo "==> Second eepsite stays independent"
+SITE2_JSON="$(curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"name":"Smoke Two","mode":"static","generateKey":true,"start":true}' "http://$ADDR/v1/eepsites")"
+LOCAL_URL2="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["localUrl"])' "$SITE2_JSON")"
+SITE2_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$SITE2_JSON")"
+curl -fsS "$LOCAL_URL" | grep -q "Welcome to your eepsite"
+curl -fsS "$LOCAL_URL2" | grep -q "Welcome to your eepsite"
+grep -q "eepsite-smoke-site" "$XDG_CONFIG_HOME/i2pd-desktop/tunnels.conf"
+grep -q "eepsite-smoke-two" "$XDG_CONFIG_HOME/i2pd-desktop/tunnels.conf"
+STATUS="$(curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/status")"
+PID_BOTH="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["process"]["pid"])' "$STATUS")"
+if [[ "$PID_BOTH" != "$I2PD_PID" ]]; then
+  echo "starting a second eepsite restarted i2pd ($I2PD_PID -> $PID_BOTH)" >&2
+  exit 1
+fi
+curl -fsS -H "Authorization: Bearer $TOKEN" -X POST "http://$ADDR/v1/eepsites/stop?id=$SITE2_ID" >/dev/null
+curl -fsS "$LOCAL_URL" | grep -q "Welcome to your eepsite"
+STATUS="$(curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/status")"
+PID_AFTER="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["process"]["pid"])' "$STATUS")"
+if [[ "$PID_AFTER" != "$I2PD_PID" ]]; then
+  echo "stopping one eepsite restarted i2pd ($I2PD_PID -> $PID_AFTER)" >&2
+  exit 1
+fi
+if curl -fsS --max-time 1 "$LOCAL_URL2" >/dev/null 2>&1; then
+  echo "stopped eepsite local server still running" >&2
+  exit 1
+fi
+grep -q "eepsite-smoke-site" "$XDG_CONFIG_HOME/i2pd-desktop/tunnels.conf"
+if grep -q "eepsite-smoke-two" "$XDG_CONFIG_HOME/i2pd-desktop/tunnels.conf"; then
+  echo "stopped eepsite tunnel still published" >&2
+  exit 1
+fi
+curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/eepsites" | python3 -c 'import json,sys; d=json.load(sys.stdin); sites={s["id"]: s for s in d["sites"]}; assert sites["smoke-site"]["running"] is True, d; assert sites["smoke-two"]["running"] is False, d'
+
+echo "==> Waiting for i2pd after eepsite tunnel reload"
 for i in $(seq 1 40); do
   STATUS="$(curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/status" || true)"
   I2PD_PID="$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d.get("process",{}).get("pid") or "")' "$STATUS" 2>/dev/null || true)"

@@ -2,12 +2,15 @@ package process
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
+
+	"i2pd-desktop/backend/internal/iniconf"
 )
 
 type State string
@@ -146,6 +149,7 @@ func (m *Manager) Start() error {
 		return err
 	}
 	if pid := m.livePIDFile(); pid > 0 {
+		RaiseProcessOpenFileLimit(pid)
 		m.adoptLocked(pid)
 		m.mu.Unlock()
 		return nil
@@ -178,6 +182,7 @@ func (m *Manager) Start() error {
 	m.state = StateStarting
 	m.lastError = ""
 	m.exitCode = -1
+	RaiseOpenFileLimit()
 	if err := cmd.Start(); err != nil {
 		_ = logf.Close()
 		m.state = StateCrashed
@@ -298,6 +303,78 @@ func (m *Manager) Restart() error {
 		return err
 	}
 	return m.Start()
+}
+
+// ApplyTunnelConfig asks a running i2pd to reread tunnels.conf. A full restart
+// is the fallback when the signal fails or the process exits. Reloading keeps
+// the other eepsite destinations up; a restart drops every server tunnel until
+// the router comes back.
+func (m *Manager) ApplyTunnelConfig() error {
+	if !m.Running() {
+		return nil
+	}
+	// SIGHUP during startup interrupts i2pd before server tunnels exist.
+	// Wait until the local console is accepting connections, then reload.
+	if !m.waitUntilReady(15 * time.Second) {
+		return m.Restart()
+	}
+	if err := m.Reload(); err != nil {
+		return m.Restart()
+	}
+	if !m.Running() {
+		return m.Start()
+	}
+	return nil
+}
+
+func (m *Manager) waitUntilReady(timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if !m.Running() {
+			return false
+		}
+		if m.consoleListening() {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func (m *Manager) consoleListening() bool {
+	f, err := iniconf.Load(m.confPath)
+	if err != nil {
+		return false
+	}
+	for _, item := range []struct{ section, fallback string }{
+		{"http", "7070"},
+		{"i2pcontrol", "7650"},
+	} {
+		if f.GetDefault(item.section, "enabled", "true") == "false" {
+			continue
+		}
+		port := f.GetDefault(item.section, "port", item.fallback)
+		if port == "" || port == "0" {
+			continue
+		}
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", port), 200*time.Millisecond)
+		if err != nil {
+			continue
+		}
+		_ = conn.Close()
+		return true
+	}
+	return false
+}
+
+// Adopted reports whether the current i2pd was already running and taken over
+// from a pid file rather than started by this manager.
+func (m *Manager) Adopted() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.adoptedPID > 0 && m.state == StateRunning
 }
 
 func (m *Manager) Running() bool {
