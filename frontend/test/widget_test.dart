@@ -114,7 +114,10 @@ void main() {
     expect(find.text('reg.i2p'), findsOneWidget);
     expect(find.text('stats.i2p'), findsOneWidget);
 
-    await tester.enterText(find.byKey(const Key('addressbook-search')), 'forum');
+    await tester.enterText(
+      find.byKey(const Key('addressbook-search')),
+      'forum',
+    );
     await tester.pump();
     expect(find.text('forum.i2p'), findsOneWidget);
     expect(find.text('reg.i2p'), findsNothing);
@@ -132,7 +135,10 @@ void main() {
     expect(find.text('forum.i2p'), findsOneWidget);
     expect(find.text('reg.i2p'), findsOneWidget);
     expect(find.text('stats.i2p'), findsOneWidget);
-    expect(controller.hosts.map((e) => e.host), containsAll(['reg.i2p', 'forum.i2p', 'stats.i2p']));
+    expect(
+      controller.hosts.map((e) => e.host),
+      containsAll(['reg.i2p', 'forum.i2p', 'stats.i2p']),
+    );
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));
@@ -483,7 +489,7 @@ void main() {
   testWidgets('torrents tab shows built-in and external clients', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1400, 1100);
+    tester.view.physicalSize = const Size(1400, 2000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -499,9 +505,24 @@ void main() {
 
     expect(find.text('Torrents'), findsWidgets);
     expect(find.byKey(const Key('torrents-tab-builtin')), findsOneWidget);
+    expect(find.text('Downloads'), findsOneWidget);
     expect(find.byKey(const Key('torrent-card-demo')), findsOneWidget);
     expect(find.byKey(const Key('sam-badge')), findsOneWidget);
     expect(find.textContaining('I2P Guide'), findsOneWidget);
+    expect(find.byKey(const Key('torrent-card-demo-update')), findsOneWidget);
+    expect(find.byKey(const Key('torrent-card-demo-seed')), findsOneWidget);
+    expect(find.byKey(const Key('torrent-card-demo-paused')), findsOneWidget);
+    final first = tester.getRect(find.byKey(const Key('torrent-card-demo')));
+    final second = tester.getRect(
+      find.byKey(const Key('torrent-card-demo-update')),
+    );
+    final third = tester.getRect(
+      find.byKey(const Key('torrent-card-demo-seed')),
+    );
+    expect(second.top - first.bottom, greaterThanOrEqualTo(20));
+    expect(third.top - second.bottom, greaterThanOrEqualTo(20));
+    expect(find.text('Progress'), findsWidgets);
+    expect(find.text('Ratio'), findsWidgets);
 
     await tester.tap(find.byKey(const Key('torrents-tab-external')));
     await tester.pump();
