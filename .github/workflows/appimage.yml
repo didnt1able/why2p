@@ -1,0 +1,117 @@
+name: AppImage
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: appimage-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Linux x86_64 AppImage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            clang \
+            cmake \
+            ninja-build \
+            pkg-config \
+            git \
+            curl \
+            ca-certificates \
+            patch \
+            python3 \
+            python3-pil \
+            libgtk-3-dev \
+            liblzma-dev \
+            libboost-dev \
+            libboost-filesystem-dev \
+            libboost-program-options-dev \
+            libboost-atomic-dev \
+            libssl-dev \
+            zlib1g-dev \
+            libminiupnpc-dev \
+            squashfs-tools \
+            desktop-file-utils \
+            file \
+            unzip \
+            xz-utils
+          sudo apt-get install -y --no-install-recommends libfuse2t64 \
+            || sudo apt-get install -y --no-install-recommends libfuse2
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.3
+          cache: true
+
+      - name: Enable Linux desktop
+        run: flutter config --enable-linux-desktop
+
+      - name: Build AppImage
+        env:
+          APPIMAGE_TOOLS: ${{ runner.temp }}/appimage-tools
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          export JOBS="$(nproc)"
+          export FLUTTER_ROOT="$(dirname "$(dirname "$(command -v flutter)")")"
+          ./scripts/build_appimage.sh
+
+      - name: Smoke-test AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: ./scripts/smoke_test_appimage.sh dist/I2PD-Desktop-x86_64.AppImage
+
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: I2PD-Desktop-x86_64.AppImage
+          path: dist/I2PD-Desktop-x86_64.AppImage
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Attach AppImage to GitHub Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download AppImage artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: I2PD-Desktop-x86_64.AppImage
+
+      - name: Attach AppImage to the tag release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: I2PD-Desktop-x86_64.AppImage
+          fail_on_unmatched_files: true
+          generate_release_notes: true
