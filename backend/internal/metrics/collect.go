@@ -342,7 +342,7 @@ func (c *Collector) snapshotLocked() Snapshot {
 			"downloaded": "I2PControl i2p.router.net.total.received.bytes, accumulated across router restarts",
 			"uploaded":   "I2PControl i2p.router.net.total.sent.bytes, accumulated across router restarts",
 			"bandwidth":  "Sum of persisted downloaded and uploaded router bytes",
-			"peers":      "Unique i2pd peerProfiles marked connected=true",
+			"peers":      "Unique i2pd peerProfiles marked connected=true; until those profiles are written, unique directly connected router addresses observed on the local transports page",
 			"countries":  "Direct router addresses from the local i2pd transports page, looked up in a local DB-IP Country Lite database",
 		},
 	}
@@ -354,9 +354,17 @@ func (c *Collector) snapshotLocked() Snapshot {
 		snap.UploadedBytes = int64(c.state.SentTotal)
 		snap.BandwidthBytes = int64(c.state.ReceivedTotal + c.state.SentTotal)
 	}
-	if c.profilesOK || len(c.state.PeerHashes) > 0 {
+	if len(c.state.PeerHashes) > 0 {
 		snap.LifetimePeersAvailable = true
 		snap.LifetimePeers = len(c.state.PeerHashes)
+	} else if len(c.state.PeerCountries) > 0 {
+		// i2pd writes peer profiles about every 22 minutes and on shutdown.
+		// Until then, unique transport addresses are the live local record of connected routers.
+		snap.LifetimePeersAvailable = true
+		snap.LifetimePeers = len(c.state.PeerCountries)
+	} else if c.profilesOK {
+		snap.LifetimePeersAvailable = true
+		snap.LifetimePeers = 0
 	}
 
 	counts := map[string]int{}

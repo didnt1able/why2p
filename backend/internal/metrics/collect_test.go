@@ -99,6 +99,23 @@ func TestCollectorPersistsLifetimePeersAndBytes(t *testing.T) {
 	}
 }
 
+func TestLifetimePeersFallsBackToObservedAddresses(t *testing.T) {
+	root := t.TempDir()
+	dirs := xdg.Dirs{Data: filepath.Join(root, "data")}
+	if err := os.MkdirAll(dirs.Data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte(`{"peerCountries":{"1.34.195.13":"TW","5.8.34.105":"DE"},"peerNames":{"TW":"Taiwan","DE":"Germany"}}`)
+	if err := os.WriteFile(filepath.Join(dirs.Data, "metrics.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := New(dirs)
+	snap := c.Refresh(Input{})
+	if !snap.LifetimePeersAvailable || snap.LifetimePeers != 2 {
+		t.Fatalf("fallback peers %+v", snap)
+	}
+}
+
 func TestUnavailableWithoutSources(t *testing.T) {
 	root := t.TempDir()
 	dirs := xdg.Dirs{Data: filepath.Join(root, "data")}
