@@ -39,6 +39,8 @@ class _MetricsPageState extends State<MetricsPage> {
 
     return PageFrame(
       title: 'Metrics',
+      subtitle:
+          'Lifetime traffic, tunnel health, and where peers connect from.',
       child: ListView(
         key: const Key('metrics-scroll'),
         children: [
@@ -318,9 +320,7 @@ class _MapPanel extends StatelessWidget {
             if (!available || countries.isEmpty) ...[
               const SizedBox(height: 8),
               Text(
-                reason.isEmpty
-                    ? 'Country data is unavailable.'
-                    : reason,
+                reason.isEmpty ? 'Country data is unavailable.' : reason,
                 key: const Key('metrics-map-empty'),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
@@ -392,12 +392,14 @@ class _CountriesPanelState extends State<_CountriesPanel> {
                   onTap: () => widget.onHighlight(country.code),
                   child: Container(
                     key: Key('metrics-country-row-${country.code}'),
-                    padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 7,
+                      horizontal: 6,
+                    ),
                     decoration: BoxDecoration(
                       color: selected
-                          ? Theme.of(context).colorScheme.primary.withValues(
-                              alpha: 0.10,
-                            )
+                          ? Theme.of(context).colorScheme.primary
+                                .withValues(alpha: 0.10)
                           : null,
                       borderRadius: BorderRadius.circular(8),
                     ),
@@ -520,9 +522,8 @@ class _BandwidthCard extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         'Download and upload speed, and how much traffic you relay',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ],
                   ),
@@ -612,9 +613,8 @@ class _TrafficSplit extends StatelessWidget {
               metrics.trafficWindowLabel.isEmpty
                   ? 'Recorded local window'
                   : metrics.trafficWindowLabel,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ],
         ),
@@ -665,9 +665,8 @@ class _TrafficSplit extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           'Received and sent are i2pd transport bytes. Transit relayed is i2pd transit transmitted bytes.',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: scheme.onSurfaceVariant,
-          ),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: scheme.onSurfaceVariant),
         ),
       ],
     );
@@ -705,9 +704,8 @@ class _TunnelHealthCard extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               'Share of tunnel builds that succeeded',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: 12),
             if (!metrics.tunnelHealthAvailable)
@@ -740,7 +738,8 @@ class _TunnelHealthCard extends StatelessWidget {
                           : CustomPaint(
                               painter: _SparklinePainter(
                                 values: [
-                                  for (final point in metrics.tunnelSuccessTrend)
+                                  for (final point
+                                      in metrics.tunnelSuccessTrend)
                                     point.value.toDouble(),
                                 ],
                                 color: scheme.primary,
@@ -753,7 +752,10 @@ class _TunnelHealthCard extends StatelessWidget {
               const SizedBox(height: 12),
               Row(
                 children: [
-                  _MiniStat(label: 'Inbound', value: '${metrics.inboundTunnels}'),
+                  _MiniStat(
+                    label: 'Inbound',
+                    value: '${metrics.inboundTunnels}',
+                  ),
                   _MiniStat(
                     label: 'Outbound',
                     value: '${metrics.outboundTunnels}',
@@ -767,9 +769,8 @@ class _TunnelHealthCard extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 'Active tunnels right now',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
             ],
           ],
@@ -803,9 +804,8 @@ class _TransportMixCard extends StatelessWidget {
               metrics.transportMixAvailable
                   ? 'How your ${metrics.connectedPeers} connected peers reach you'
                   : 'How currently connected peers reach you',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: 12),
             if (!metrics.transportMixAvailable)
@@ -883,9 +883,8 @@ class _UptimeCard extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               'How long your router stays up and what it knows',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: 12),
             Row(
@@ -1005,7 +1004,10 @@ class _MixBar extends StatelessWidget {
             child: Row(
               children: [
                 if (leftCount > 0)
-                  Expanded(flex: leftCount, child: ColoredBox(color: leftColor)),
+                  Expanded(
+                    flex: leftCount,
+                    child: ColoredBox(color: leftColor),
+                  ),
                 if (rightCount > 0)
                   Expanded(
                     flex: rightCount,
@@ -1014,7 +1016,9 @@ class _MixBar extends StatelessWidget {
                 if (total == 0)
                   Expanded(
                     child: ColoredBox(
-                      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                      color: Theme.of(context)
+                          .colorScheme
+                          .surfaceContainerHighest,
                     ),
                   ),
               ],
@@ -1073,9 +1077,8 @@ class _StatusPill extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-          color: scheme.primary,
-        ),
+        style: Theme.of(context).textTheme.labelMedium
+            ?.copyWith(color: scheme.primary),
       ),
     );
   }
@@ -1232,7 +1235,12 @@ class _BandwidthHistoryPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     const left = 36.0;
     const bottom = 22.0;
-    final chart = Rect.fromLTWH(left, 8, size.width - left - 8, size.height - bottom - 8);
+    final chart = Rect.fromLTWH(
+      left,
+      8,
+      size.width - left - 8,
+      size.height - bottom - 8,
+    );
     var maxV = 1.0;
     for (final sample in samples) {
       maxV = math.max(maxV, math.max(sample.inboundBps, sample.outboundBps));
@@ -1246,7 +1254,10 @@ class _BandwidthHistoryPainter extends CustomPainter {
       canvas.drawLine(Offset(chart.left, y), Offset(chart.right, y), gridPaint);
       final kb = (maxV * i / 4) / 1024;
       final tp = TextPainter(
-        text: TextSpan(text: kb >= 10 ? kb.toStringAsFixed(0) : kb.toStringAsFixed(1), style: textStyle),
+        text: TextSpan(
+          text: kb >= 10 ? kb.toStringAsFixed(0) : kb.toStringAsFixed(1),
+          style: textStyle,
+        ),
         textDirection: TextDirection.ltr,
       )..layout();
       tp.paint(canvas, Offset(0, y - tp.height / 2));
@@ -1283,8 +1294,10 @@ class _BandwidthHistoryPainter extends CustomPainter {
     fill(pathFor((s) => s.inboundBps), inbound);
     fill(pathFor((s) => s.outboundBps), outbound);
 
-    final first = DateTime.fromMillisecondsSinceEpoch(samples.first.t * 1000).toLocal();
-    final last = DateTime.fromMillisecondsSinceEpoch(samples.last.t * 1000).toLocal();
+    final first = DateTime.fromMillisecondsSinceEpoch(samples.first.t * 1000)
+        .toLocal();
+    final last = DateTime.fromMillisecondsSinceEpoch(samples.last.t * 1000)
+        .toLocal();
     String stamp(DateTime time) =>
         '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
     final start = TextPainter(
@@ -1322,7 +1335,8 @@ class _SparklinePainter extends CustomPainter {
     final path = Path();
     for (var i = 0; i < values.length; i++) {
       final x = size.width * i / (values.length - 1);
-      final y = size.height - ((values[i] - minV) / span) * (size.height - 4) - 2;
+      final y =
+          size.height - ((values[i] - minV) / span) * (size.height - 4) - 2;
       if (i == 0) {
         path.moveTo(x, y);
       } else {

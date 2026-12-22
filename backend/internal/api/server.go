@@ -662,8 +662,11 @@ func (s *Server) handleOpenDir(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	path := s.Dirs.Config
-	if body.Which == "data" {
+	switch body.Which {
+	case "data":
 		path = s.Dirs.Data
+	case "logs":
+		path = s.Dirs.Log
 	}
 	_ = exec.Command("xdg-open", path).Start()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": path})

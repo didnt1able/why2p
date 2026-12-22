@@ -6,6 +6,7 @@ import 'package:i2pd_desktop/app_controller.dart';
 import 'package:i2pd_desktop/country_flag.dart';
 import 'package:i2pd_desktop/main.dart';
 import 'package:i2pd_desktop/hop_radar.dart';
+import 'package:i2pd_desktop/log_parse.dart';
 import 'package:i2pd_desktop/models.dart';
 import 'package:i2pd_desktop/theme.dart';
 import 'package:i2pd_desktop/torrent_drop.dart';
@@ -158,12 +159,20 @@ void main() {
     expect(find.text('Dashboard'), findsWidgets);
     expect(find.text('Launch I2P Browser'), findsOneWidget);
     expect(find.text('Start'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Tunnel activity'),
+      300,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('dashboard-list')),
+        matching: find.byType(Scrollable),
+      ),
+    );
     expect(find.text('Tunnel activity'), findsOneWidget);
     expect(find.byKey(const Key('tf-5m')), findsOneWidget);
     await tester.tap(find.byIcon(Icons.lan_outlined));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Network & Interface'), findsOneWidget);
+    expect(find.text('Network'), findsWidgets);
     expect(find.byKey(const Key('perf-stealth')), findsOneWidget);
     expect(find.byKey(const Key('nat-card')), findsOneWidget);
     expect(find.byKey(const Key('route-warning')), findsOneWidget);
@@ -416,7 +425,7 @@ void main() {
   });
 
   testWidgets('directory, presets, backup, and settings', (tester) async {
-    tester.view.physicalSize = const Size(1500, 1100);
+    tester.view.physicalSize = const Size(1500, 1800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -456,10 +465,12 @@ void main() {
     await tester.tap(find.byKey(const Key('accent-indigo')));
     await tester.pump();
     expect(controller.accent, 'indigo');
+    await tester.ensureVisible(find.byKey(const Key('backup-passphrase')));
     await tester.enterText(
       find.byKey(const Key('backup-passphrase')),
       'demo-pass',
     );
+    await tester.ensureVisible(find.byKey(const Key('backup-export')));
     await tester.tap(find.byKey(const Key('backup-export')));
     await tester.pump();
     expect(find.byKey(const Key('backup-status')), findsOneWidget);
@@ -469,7 +480,7 @@ void main() {
   testWidgets('reachability copy, route diagram, and preset highlight', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1500, 1400);
+    tester.view.physicalSize = const Size(1500, 2400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -485,6 +496,14 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('In this state for 2m'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('tunnel-hud')),
+      300,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('dashboard-list')),
+        matching: find.byType(Scrollable),
+      ),
+    );
     expect(find.byKey(const Key('tunnel-hud')), findsOneWidget);
     expect(find.byKey(const Key('hud-gauges')), findsOneWidget);
     expect(find.byKey(const Key('hud-sparkline')), findsOneWidget);
@@ -1233,7 +1252,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.byKey(const Key('log-selection')), findsOneWidget);
-    expect(find.textContaining('Router ready'), findsOneWidget);
+    expect(find.textContaining('Router ready'), findsWidgets);
 
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -1365,7 +1384,10 @@ void main() {
     expect(find.text('Lifetime peers'), findsOneWidget);
     expect(find.text('Unavailable'), findsNWidgets(4));
     expect(find.text('Where router peers are'), findsOneWidget);
-    expect(find.text('Countries of routers connected right now'), findsOneWidget);
+    expect(
+      find.text('Countries of routers connected right now'),
+      findsOneWidget,
+    );
     expect(find.byKey(const Key('metrics-peers-active')), findsOneWidget);
     expect(find.byKey(const Key('metrics-peers-lifetime')), findsOneWidget);
     expect(find.text('Top countries'), findsOneWidget);
@@ -1437,7 +1459,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Top countries'), findsOneWidget);
-    expect(find.text('Countries of routers you have connected to'), findsOneWidget);
+    expect(
+      find.text('Countries of routers you have connected to'),
+      findsOneWidget,
+    );
     expect(find.byKey(const Key('metrics-countries-list')), findsOneWidget);
     expect(find.text('United States of America'), findsOneWidget);
     expect(find.byKey(const Key('metrics-country-flag-US')), findsOneWidget);
@@ -1460,128 +1485,283 @@ void main() {
     expect(find.text('12 countries in total'), findsOneWidget);
   });
 
-  testWidgets('metrics country rows highlight share and bandwidth ranges switch', (
+  testWidgets(
+    'metrics country rows highlight share and bandwidth ranges switch',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final controller = AppController(demo: true);
+      await controller.boot();
+      controller.metrics = MetricsSnapshot(
+        activeCountriesAvailable: true,
+        activeCountryTotal: 2,
+        activePeersAvailable: true,
+        activePeers: 10,
+        activeCountries: [
+          CountryMetric(
+            code: 'DE',
+            name: 'Germany',
+            count: 6,
+            lat: 51.1,
+            lon: 10.4,
+            mapped: true,
+          ),
+          CountryMetric(
+            code: 'US',
+            name: 'United States',
+            count: 4,
+            lat: 39.8,
+            lon: -98.5,
+            mapped: true,
+          ),
+        ],
+        countriesAvailable: true,
+        countryTotal: 2,
+        countries: [
+          CountryMetric(code: 'DE', name: 'Germany', count: 9),
+          CountryMetric(code: 'US', name: 'United States', count: 7),
+        ],
+        downloadBps: 2048,
+        uploadBps: 1024,
+        bandwidthHistoryAvailable: true,
+        bandwidthHistory1h: [
+          BandwidthSample(t: now - 60, inboundBps: 1000, outboundBps: 400),
+          BandwidthSample(t: now, inboundBps: 1800, outboundBps: 700),
+        ],
+        bandwidthHistory24h: [
+          BandwidthSample(t: now - 3600, inboundBps: 900, outboundBps: 300),
+          BandwidthSample(t: now, inboundBps: 1800, outboundBps: 700),
+        ],
+        bandwidthHistory7d: const [],
+        trafficSplitAvailable: true,
+        trafficWindowLabel: 'Last 24 hours',
+        ownBytes: 900,
+        transitBytes: 100,
+        ownPercent: 90,
+        transitPercent: 10,
+        tunnelHealthAvailable: true,
+        tunnelSuccessRate: 81,
+        tunnelHealthLabel: 'Healthy',
+        inboundTunnels: 3,
+        outboundTunnels: 4,
+        transitTunnels: 7,
+        tunnelSuccessTrend: [
+          TrendPoint(t: now - 60, value: 70),
+          TrendPoint(t: now, value: 81),
+        ],
+        transportMixAvailable: true,
+        connectedPeers: 10,
+        ntcp2Peers: 6,
+        ssu2Peers: 4,
+        ipv4Peers: 8,
+        ipv6Peers: 2,
+        uptimeAvailable: true,
+        uptimeMs: 125000,
+        longestUptimeAvailable: true,
+        longestUptimeMs: 200000,
+        knownRoutersAvailable: true,
+        knownRouters: 80,
+        floodfillsAvailable: true,
+        floodfills: 12,
+        reachableOk: true,
+        reachableLabel: 'OK',
+        reachableHistoryAvailable: true,
+        reachableOkPercent: 94,
+        reachableHistoryLabel: 'Last 7 days',
+      );
+      await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byIcon(Icons.bar_chart_outlined));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Germany'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('metrics-country-row-DE')));
+      await tester.pump();
+      expect(find.text('6 · 60%'), findsOneWidget);
+      expect(find.byKey(const Key('metrics-country-tooltip')), findsOneWidget);
+
+      expect(find.text('Bandwidth over time'), findsOneWidget);
+      expect(find.byKey(const Key('metrics-bandwidth-empty')), findsNothing);
+      await tester.tap(find.byKey(const Key('metrics-range-7d')));
+      await tester.pump();
+      expect(find.byKey(const Key('metrics-bandwidth-empty')), findsOneWidget);
+      expect(find.textContaining('7d chart'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('metrics-uptime-card')),
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const Key('metrics-scroll')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(find.text('Tunnel health'), findsOneWidget);
+      expect(find.text('81%'), findsOneWidget);
+      expect(find.text('Transport mix'), findsOneWidget);
+      expect(find.text('Uptime & NetDB'), findsOneWidget);
+      expect(find.text('Known routers'), findsOneWidget);
+    },
+  );
+
+  test('parses i2pd log lines and falls back for raw text', () {
+    final parsed = parseLogLine(
+      '18:41:02@router/info - Router started, version 2.58.0',
+    );
+    expect(parsed.time, '18:41:02');
+    expect(parsed.level, 'info');
+    expect(parsed.component, 'router');
+    expect(parsed.message, contains('Router started'));
+
+    final warn = parseLogLine(
+      '18:41:19@tunnel/warn - Build request expired (inbound), rebuilding',
+      fallbackLevel: 'warn',
+    );
+    expect(warn.level, 'warn');
+    expect(warn.component, 'tunnel');
+
+    final fallback = parseLogLine('INFO Router ready', fallbackLevel: 'info');
+    expect(fallback.message, contains('Router ready'));
+    expect(fallback.level, 'info');
+
+    final live = parseLogLine(
+      '[22/Dec/2026:19:21:25 +0000]@777/warn - Profiling: No profile yet for peer',
+      fallbackLevel: 'warn',
+    );
+    expect(live.time, '19:21:25');
+    expect(live.level, 'warn');
+    expect(live.component, 'Profiling');
+    expect(live.message, contains('No profile yet'));
+  });
+
+  testWidgets('grouped sidebar, dashboard summaries, and live footer', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1400, 1200);
+    tester.view.physicalSize = const Size(1500, 1100);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final controller = AppController(demo: true);
     await controller.boot();
-    controller.metrics = MetricsSnapshot(
-      activeCountriesAvailable: true,
-      activeCountryTotal: 2,
-      activePeersAvailable: true,
-      activePeers: 10,
-      activeCountries: [
-        CountryMetric(
-          code: 'DE',
-          name: 'Germany',
-          count: 6,
-          lat: 51.1,
-          lon: 10.4,
-          mapped: true,
-        ),
-        CountryMetric(
-          code: 'US',
-          name: 'United States',
-          count: 4,
-          lat: 39.8,
-          lon: -98.5,
-          mapped: true,
-        ),
-      ],
-      countriesAvailable: true,
-      countryTotal: 2,
-      countries: [
-        CountryMetric(code: 'DE', name: 'Germany', count: 9),
-        CountryMetric(code: 'US', name: 'United States', count: 7),
-      ],
-      downloadBps: 2048,
-      uploadBps: 1024,
-      bandwidthHistoryAvailable: true,
-      bandwidthHistory1h: [
-        BandwidthSample(t: now - 60, inboundBps: 1000, outboundBps: 400),
-        BandwidthSample(t: now, inboundBps: 1800, outboundBps: 700),
-      ],
-      bandwidthHistory24h: [
-        BandwidthSample(t: now - 3600, inboundBps: 900, outboundBps: 300),
-        BandwidthSample(t: now, inboundBps: 1800, outboundBps: 700),
-      ],
-      bandwidthHistory7d: const [],
-      trafficSplitAvailable: true,
-      trafficWindowLabel: 'Last 24 hours',
-      ownBytes: 900,
-      transitBytes: 100,
-      ownPercent: 90,
-      transitPercent: 10,
-      tunnelHealthAvailable: true,
-      tunnelSuccessRate: 81,
-      tunnelHealthLabel: 'Healthy',
-      inboundTunnels: 3,
-      outboundTunnels: 4,
-      transitTunnels: 7,
-      tunnelSuccessTrend: [
-        TrendPoint(t: now - 60, value: 70),
-        TrendPoint(t: now, value: 81),
-      ],
-      transportMixAvailable: true,
-      connectedPeers: 10,
-      ntcp2Peers: 6,
-      ssu2Peers: 4,
-      ipv4Peers: 8,
-      ipv6Peers: 2,
-      uptimeAvailable: true,
-      uptimeMs: 125000,
-      longestUptimeAvailable: true,
-      longestUptimeMs: 200000,
-      knownRoutersAvailable: true,
-      knownRouters: 80,
-      floodfillsAvailable: true,
-      floodfills: 12,
-      reachableOk: true,
-      reachableLabel: 'OK',
-      reachableHistoryAvailable: true,
-      reachableOkPercent: 94,
-      reachableHistoryLabel: 'Last 7 days',
-    );
     await tester.pumpWidget(I2pdDesktopApp(controller: controller));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.byIcon(Icons.bar_chart_outlined));
+
+    expect(find.text('OVERVIEW'), findsOneWidget);
+    expect(find.text('ROUTING'), findsOneWidget);
+    expect(find.text('BROWSE'), findsOneWidget);
+    expect(find.text('HOST & SHARE'), findsOneWidget);
+    expect(find.byKey(const Key('sidebar-status-footer')), findsOneWidget);
+    expect(find.text('Router ready'), findsWidgets);
+    expect(find.textContaining('KB/s'), findsWidgets);
+    expect(find.text('Local proxies'), findsOneWidget);
+    expect(find.text('Hosted eepsites'), findsOneWidget);
+    expect(find.text('Active torrents'), findsOneWidget);
+    expect(find.text('Tunnel pools'), findsOneWidget);
+    expect(find.text('Open Metrics →'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('nav-metrics')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Metrics'), findsWidgets);
+
+    await tester.tap(find.byKey(const Key('nav-services')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('services-section')), findsOneWidget);
+    expect(find.text('HTTP proxy'), findsOneWidget);
+  });
+
+  testWidgets('addressbook table, source filters, and subscriptions rail', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1500, 1100);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = AppController(demo: true);
+    await controller.boot();
+    await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('nav-addressbook')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('Germany'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('metrics-country-row-DE')));
+    expect(find.text('My addressbook  3'), findsOneWidget);
+    expect(find.byKey(const Key('addressbook-source-local')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('addressbook-source-local')));
     await tester.pump();
-    expect(find.text('6 · 60%'), findsOneWidget);
-    expect(find.byKey(const Key('metrics-country-tooltip')), findsOneWidget);
+    expect(find.text('forum.i2p'), findsOneWidget);
+    expect(find.text('reg.i2p'), findsNothing);
 
-    expect(find.text('Bandwidth over time'), findsOneWidget);
-    expect(find.byKey(const Key('metrics-bandwidth-empty')), findsNothing);
-    await tester.tap(find.byKey(const Key('metrics-range-7d')));
+    await tester.tap(find.byKey(const Key('addressbook-source-all')));
     await tester.pump();
-    expect(find.byKey(const Key('metrics-bandwidth-empty')), findsOneWidget);
-    expect(find.textContaining('7d chart'), findsOneWidget);
+    await tester.tap(find.text('forum.i2p'));
+    await tester.pump();
+    expect(find.text('Copy destination'), findsWidgets);
+    expect(find.text('Subscriptions'), findsWidgets);
+    expect(find.text('http://reg.i2p/hosts.txt'), findsOneWidget);
 
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('metrics-uptime-card')),
-      300,
-      scrollable: find
-          .descendant(
-            of: find.byKey(const Key('metrics-scroll')),
-            matching: find.byType(Scrollable),
-          )
-          .first,
+    await tester.tap(find.byKey(const Key('nav-directory')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('directory-search')), findsOneWidget);
+  });
+
+  testWidgets('logs console filters, pause, and settings unsaved banner', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1500, 1100);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = AppController(demo: true);
+    await controller.boot();
+    await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('nav-logs')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Logs'), findsWidgets);
+    expect(find.byKey(const Key('logs-following-pill')), findsOneWidget);
+    expect(find.textContaining('Router started'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('logs-level-error')));
+    await tester.pump();
+    expect(find.textContaining('Failed to connect'), findsWidgets);
+    expect(find.textContaining('Router started'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('logs-pause')));
+    await tester.pump();
+    expect(find.text('Resume'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('nav-settings')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Services & bridges'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('service-listen-httpproxy')),
+      '5555',
     );
-    expect(find.text('Tunnel health'), findsOneWidget);
-    expect(find.text('81%'), findsOneWidget);
-    expect(find.text('Transport mix'), findsOneWidget);
-    expect(find.text('Uptime & NetDB'), findsOneWidget);
-    expect(find.text('Known routers'), findsOneWidget);
+    await tester.pump();
+    expect(find.byKey(const Key('unsaved-changes-banner')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('unsaved-discard')));
+    await tester.pump();
+    expect(find.byKey(const Key('unsaved-changes-banner')), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
   });
 }

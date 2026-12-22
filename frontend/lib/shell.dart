@@ -1,9 +1,11 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'addressbook_page.dart';
 import 'app_controller.dart';
-import 'directory_page.dart';
+import 'app_nav.dart';
+import 'dashboard_page.dart';
 import 'eepsites_page.dart';
+import 'logs_page.dart';
 import 'main.dart';
 import 'metrics_page.dart';
 import 'models.dart';
@@ -11,6 +13,14 @@ import 'settings_page.dart';
 import 'torrents_page.dart';
 import 'tunnels_page.dart';
 import 'widgets.dart';
+
+class _NavItem {
+  const _NavItem(this.id, this.icon, this.selectedIcon, this.label);
+  final String id;
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+}
 
 class AppShell extends StatefulWidget {
   const AppShell({super.key, required this.controller});
@@ -21,25 +31,93 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  int index = 0;
+  String page = 'dashboard';
   bool _trayBusy = false;
   bool _focusRawTunnels = false;
 
-  static const destinations = [
-    (Icons.dashboard_outlined, Icons.dashboard, 'Dashboard'),
-    (Icons.lan_outlined, Icons.lan, 'Network'),
-    (Icons.alt_route_outlined, Icons.alt_route, 'Tunnels'),
-    (Icons.download_outlined, Icons.download, 'Torrents'),
-    (Icons.bar_chart_outlined, Icons.bar_chart, 'Metrics'),
-    (Icons.menu_book_outlined, Icons.menu_book, 'Addressbook'),
-    (Icons.explore_outlined, Icons.explore, 'Directory'),
-    (Icons.language_outlined, Icons.language, 'Eepsites'),
-    (Icons.hub_outlined, Icons.hub, 'Services'),
-    (Icons.travel_explore_outlined, Icons.travel_explore, 'Browser'),
-    (Icons.dns_outlined, Icons.dns, 'Router'),
-    (Icons.article_outlined, Icons.article, 'Logs'),
-    (Icons.settings_outlined, Icons.settings, 'Settings'),
+  static const _groups = <(String, List<_NavItem>)>[
+    (
+      'OVERVIEW',
+      [
+        _NavItem(
+          'dashboard',
+          Icons.dashboard_outlined,
+          Icons.dashboard,
+          'Dashboard',
+        ),
+        _NavItem(
+          'metrics',
+          Icons.bar_chart_outlined,
+          Icons.bar_chart,
+          'Metrics',
+        ),
+        _NavItem('logs', Icons.article_outlined, Icons.article, 'Logs'),
+      ],
+    ),
+    (
+      'ROUTING',
+      [
+        _NavItem('network', Icons.lan_outlined, Icons.lan, 'Network'),
+        _NavItem(
+          'tunnels',
+          Icons.alt_route_outlined,
+          Icons.alt_route,
+          'Tunnels',
+        ),
+        _NavItem('services', Icons.hub_outlined, Icons.hub, 'Services'),
+        _NavItem('router', Icons.dns_outlined, Icons.dns, 'Router'),
+      ],
+    ),
+    (
+      'BROWSE',
+      [
+        _NavItem(
+          'browser',
+          Icons.travel_explore_outlined,
+          Icons.travel_explore,
+          'Browser',
+        ),
+        _NavItem(
+          'addressbook',
+          Icons.menu_book_outlined,
+          Icons.menu_book,
+          'Addressbook',
+        ),
+        _NavItem(
+          'directory',
+          Icons.explore_outlined,
+          Icons.explore,
+          'Directory',
+        ),
+      ],
+    ),
+    (
+      'HOST & SHARE',
+      [
+        _NavItem(
+          'torrents',
+          Icons.download_outlined,
+          Icons.download,
+          'Torrents',
+        ),
+        _NavItem(
+          'eepsites',
+          Icons.language_outlined,
+          Icons.language,
+          'Eepsites',
+        ),
+      ],
+    ),
   ];
+
+  void _open(String id) {
+    setState(() => page = id);
+    if (id == 'network') {
+      widget.controller.refreshDiagnostics(
+        widget.controller.status.config.ifname,
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -49,87 +127,33 @@ class _AppShellState extends State<AppShell> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncTray());
     final extended = MediaQuery.sizeOf(context).width > 1180;
-    return Scaffold(
-      body: Row(
-        children: [
-          SizedBox(
-            width: extended ? 228 : 88,
-            child: SingleChildScrollView(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: MediaQuery.sizeOf(context).height,
-                ),
-                child: IntrinsicHeight(
-                  child: NavigationRail(
-                    selectedIndex: index,
-                    extended: extended,
-                    onDestinationSelected: (i) {
-                      setState(() => index = i);
-                      if (i == 1) {
-                        widget.controller.refreshDiagnostics(
-                          widget.controller.status.config.ifname,
-                        );
-                      }
-                    },
-                    leading: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      child: Column(
-                        children: [
-                          const Icon(Icons.security, size: 28),
-                          const SizedBox(height: 6),
-                          Text(
-                            'I2P',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ],
-                      ),
-                    ),
-                    trailing: Padding(
-                      padding: const EdgeInsets.only(top: 18, bottom: 16),
-                      child: Column(
-                        children: [
-                          IconButton(
-                            tooltip: 'Theme',
-                            onPressed: () {
-                              final next = switch (c.themeMode) {
-                                ThemeMode.system => ThemeMode.light,
-                                ThemeMode.light => ThemeMode.dark,
-                                ThemeMode.dark => ThemeMode.system,
-                              };
-                              c.setTheme(next);
-                            },
-                            icon: Icon(switch (c.themeMode) {
-                              ThemeMode.light => Icons.light_mode,
-                              ThemeMode.dark => Icons.dark_mode,
-                              ThemeMode.system => Icons.brightness_auto,
-                            }),
-                          ),
-                        ],
-                      ),
-                    ),
-                    destinations: [
-                      for (final d in destinations)
-                        NavigationRailDestination(
-                          icon: Icon(d.$1),
-                          selectedIcon: Icon(d.$2),
-                          label: Text(d.$3),
-                        ),
-                    ],
-                  ),
-                ),
+    return AppNav(
+      open: _open,
+      current: page,
+      child: Scaffold(
+        body: Row(
+          children: [
+            SizedBox(
+              width: extended ? 236 : 84,
+              child: _Sidebar(
+                controller: c,
+                page: page,
+                extended: extended,
+                groups: _groups,
+                onOpen: _open,
               ),
             ),
-          ),
-          const VerticalDivider(width: 1),
-          Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 280),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              child: KeyedSubtree(key: ValueKey(index), child: _page(c)),
+            const VerticalDivider(width: 1),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 280),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                child: KeyedSubtree(key: ValueKey(page), child: _page(c)),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -164,7 +188,7 @@ class _AppShellState extends State<AppShell> {
             (api) => api.launchBrowser(ephemeral: c.ephemeralBrowser),
           );
         case 'status':
-          if (mounted) setState(() => index = 0);
+          if (mounted) setState(() => page = 'dashboard');
         case 'quit':
           try {
             await windowChannel.invokeMethod('quit');
@@ -180,34 +204,34 @@ class _AppShellState extends State<AppShell> {
   }
 
   Widget _page(AppController c) {
-    switch (index) {
-      case 0:
+    switch (page) {
+      case 'dashboard':
         return DashboardPage(controller: c);
-      case 1:
+      case 'network':
         return NetworkPage(controller: c);
-      case 2:
+      case 'tunnels':
         return TunnelsPage(
           controller: c,
           onOpenRawTunnels: () => setState(() {
-            index = 10;
+            page = 'router';
             _focusRawTunnels = true;
           }),
         );
-      case 3:
+      case 'torrents':
         return TorrentsPage(controller: c);
-      case 4:
+      case 'metrics':
         return MetricsPage(controller: c);
-      case 5:
+      case 'addressbook':
         return AddressbookPage(controller: c);
-      case 6:
-        return DirectoryPage(controller: c);
-      case 7:
+      case 'directory':
+        return AddressbookPage(controller: c, initialDirectory: true);
+      case 'eepsites':
         return EepsitesPage(controller: c);
-      case 8:
-        return ServicesPage(controller: c);
-      case 9:
+      case 'services':
+        return SettingsPage(controller: c, focusServices: true);
+      case 'browser':
         return BrowserPage(controller: c);
-      case 10:
+      case 'router':
         return RouterPage(
           controller: c,
           focusRawTunnels: _focusRawTunnels,
@@ -217,11 +241,270 @@ class _AppShellState extends State<AppShell> {
             }
           },
         );
-      case 11:
+      case 'logs':
         return LogsPage(controller: c);
       default:
         return SettingsPage(controller: c);
     }
+  }
+}
+
+class _Sidebar extends StatelessWidget {
+  const _Sidebar({
+    required this.controller,
+    required this.page,
+    required this.extended,
+    required this.groups,
+    required this.onOpen,
+  });
+  final AppController controller;
+  final String page;
+  final bool extended;
+  final List<(String, List<_NavItem>)> groups;
+  final void Function(String id) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final s = controller.status;
+    final running = s.process.state == 'running';
+    final ready = running && s.router.ready;
+    return ColoredBox(
+      color: scheme.surfaceContainerLowest,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 16,
+                  backgroundColor: scheme.primary,
+                  child: const Icon(
+                    Icons.shield,
+                    size: 18,
+                    color: Colors.white,
+                  ),
+                ),
+                if (extended) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'I2P Desktop',
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              children: [
+                for (final group in groups) ...[
+                  if (extended)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 12, 10, 6),
+                      child: Text(
+                        group.$1,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          letterSpacing: 0.8,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  for (final item in group.$2)
+                    _NavTile(
+                      item: item,
+                      selected:
+                          page == item.id ||
+                          (item.id == 'settings' && page == 'settings'),
+                      extended: extended,
+                      badge: _badge(item.id),
+                      onTap: () => onOpen(item.id),
+                    ),
+                ],
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+            child: _NavTile(
+              item: const _NavItem(
+                'settings',
+                Icons.settings_outlined,
+                Icons.settings,
+                'Settings',
+              ),
+              selected: page == 'settings' || page == 'services',
+              extended: extended,
+              onTap: () => onOpen('settings'),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
+            child: Container(
+              key: const Key('sidebar-status-footer'),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: ready
+                              ? const Color(0xFF2E7D57)
+                              : scheme.outline,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          ready
+                              ? 'Router ready'
+                              : (running
+                                    ? 'Router starting'
+                                    : 'Router ${s.process.state}'),
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelLarge,
+                        ),
+                      ),
+                      if (extended)
+                        Text(
+                          'up ${formatUptime(s.router.uptimeMs)}',
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                    ],
+                  ),
+                  if (extended) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      '${formatRate(s.router.inboundBps)}  ·  ${formatRate(s.router.outboundBps)}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    Text(
+                      'via ${s.config.ifname.isEmpty ? 'default route' : s.config.ifname}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: IconButton(
+                      key: const Key('sidebar-theme-toggle'),
+                      tooltip: 'Theme',
+                      onPressed: () {
+                        final next = switch (controller.themeMode) {
+                          ThemeMode.system => ThemeMode.light,
+                          ThemeMode.light => ThemeMode.dark,
+                          ThemeMode.dark => ThemeMode.system,
+                        };
+                        controller.setTheme(next);
+                      },
+                      icon: Icon(switch (controller.themeMode) {
+                        ThemeMode.light => Icons.light_mode,
+                        ThemeMode.dark => Icons.dark_mode,
+                        ThemeMode.system => Icons.brightness_auto,
+                      }),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String? _badge(String id) {
+    if (id == 'logs') {
+      final n = controller.logAlertCount;
+      return n == 0 ? null : '$n';
+    }
+    if (id == 'torrents') {
+      final n = controller.activeTorrentCount;
+      return n == 0 ? null : '$n';
+    }
+    if (id == 'eepsites') {
+      final n = controller.eepsites.length;
+      return n == 0 ? null : '$n';
+    }
+    return null;
+  }
+}
+
+class _NavTile extends StatelessWidget {
+  const _NavTile({
+    required this.item,
+    required this.selected,
+    required this.extended,
+    required this.onTap,
+    this.badge,
+  });
+  final _NavItem item;
+  final bool selected;
+  final bool extended;
+  final VoidCallback onTap;
+  final String? badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Material(
+        color: selected ? scheme.primaryContainer : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          key: Key('nav-${item.id}'),
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: extended ? 10 : 0,
+              vertical: 8,
+            ),
+            child: Row(
+              mainAxisAlignment: extended
+                  ? MainAxisAlignment.start
+                  : MainAxisAlignment.center,
+              children: [
+                Icon(selected ? item.selectedIcon : item.icon, size: 20),
+                if (extended) ...[
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(item.label)),
+                  if (badge != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: scheme.secondaryContainer,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Text(
+                        badge!,
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -235,225 +518,6 @@ String _natStamp(dynamic raw) {
   final text = _natValue(raw);
   if (text == '—' || text.startsWith('0001-')) return '—';
   return text;
-}
-
-String _shortVersion(String raw) {
-  final line = raw.split('\n').first.trim();
-  return line.isEmpty ? 'i2pd' : line;
-}
-
-class DashboardPage extends StatelessWidget {
-  const DashboardPage({super.key, required this.controller});
-  final AppController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = controller.status;
-    final running = s.process.state == 'running';
-    return PageFrame(
-      title: 'Dashboard',
-      actions: [
-        FilterChip(
-          key: const Key('ephemeral-toggle'),
-          label: const Text('Ephemeral Session'),
-          selected: controller.ephemeralBrowser,
-          onSelected: controller.setEphemeralBrowser,
-        ),
-        const SizedBox(width: 8),
-        FilledButton.icon(
-          onPressed: () => controller.run(
-            (api) => api.launchBrowser(ephemeral: controller.ephemeralBrowser),
-          ),
-          icon: const Icon(Icons.open_in_browser),
-          label: const Text('Launch I2P Browser'),
-        ),
-      ],
-      child: ListView(
-        children: [
-          if (controller.error != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                controller.error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ),
-          HoverCard(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      StatusOrb(state: s.process.state, ready: s.router.ready),
-                      const SizedBox(width: 20),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              running
-                                  ? (s.router.ready
-                                        ? 'Router ready'
-                                        : 'Router starting')
-                                  : 'Router ${s.process.state}',
-                              style: Theme.of(context).textTheme.headlineSmall,
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              '${controller.reachabilityLabel.isEmpty ? s.router.netStatusText : controller.reachabilityLabel}  ·  ${_shortVersion(s.process.version.isEmpty ? s.router.version : s.process.version)}',
-                            ),
-                            if (controller
-                                .reachabilityExplanation
-                                .isNotEmpty) ...[
-                              const SizedBox(height: 6),
-                              Text(
-                                controller.reachabilityExplanation,
-                                key: const Key('reachability-explanation'),
-                              ),
-                            ],
-                            if (controller.reachabilityDetail.isNotEmpty)
-                              Text(
-                                controller.reachabilityDetail,
-                                key: const Key('reachability-detail'),
-                              ),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              children: [
-                                Chip(
-                                  label: Text(
-                                    'Interface ${s.config.ifname.isEmpty ? 'default route' : s.config.ifname}',
-                                  ),
-                                ),
-                                Chip(
-                                  label: Text(
-                                    'PID ${s.process.pid == 0 ? '—' : s.process.pid}',
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      FilledButton(
-                        onPressed: running
-                            ? null
-                            : () => controller.run((api) => api.start()),
-                        child: const Text('Start'),
-                      ),
-                      OutlinedButton(
-                        onPressed: running
-                            ? () => controller.run((api) => api.stop())
-                            : null,
-                        child: const Text('Stop'),
-                      ),
-                      OutlinedButton(
-                        onPressed: () => controller.run((api) => api.restart()),
-                        child: const Text('Restart'),
-                      ),
-                      TextButton(
-                        onPressed: () =>
-                            controller.run((api) => api.graceful()),
-                        child: const Text('Graceful shutdown'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Live bandwidth',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  BandwidthChart(samples: s.history),
-                  const SizedBox(height: 8),
-                  Text(
-                    'In ${formatRate(s.router.inboundBps)}    Out ${formatRate(s.router.outboundBps)}',
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          TunnelVisualizer(
-            tunnels: controller.liveTunnels,
-            history: controller.status.history,
-            inboundBps: controller.status.router.inboundBps,
-            outboundBps: controller.status.router.outboundBps,
-            successRate: controller.status.router.tunnelSuccessRate,
-          ),
-          const SizedBox(height: 16),
-          GridView.count(
-            crossAxisCount: MediaQuery.sizeOf(context).width > 1100 ? 4 : 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            childAspectRatio: 1.7,
-            children: [
-              MetricTile(
-                label: 'Uptime',
-                value: formatUptime(s.router.uptimeMs),
-                icon: Icons.timer_outlined,
-              ),
-              MetricTile(
-                label: 'Known peers',
-                value: '${s.router.knownPeers}',
-                icon: Icons.public,
-              ),
-              MetricTile(
-                label: 'Tunnels',
-                value: '${s.router.inboundTunnels + s.router.outboundTunnels}',
-                icon: Icons.alt_route,
-              ),
-              MetricTile(
-                label: 'Success rate',
-                value: '${s.router.tunnelSuccessRate}%',
-                icon: Icons.verified_outlined,
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              CopyChip(
-                label: 'HTTP',
-                value: s.proxies['http'] ?? '127.0.0.1:4444',
-              ),
-              CopyChip(
-                label: 'SOCKS5',
-                value: s.proxies['socks'] ?? '127.0.0.1:4447',
-              ),
-              CopyChip(
-                label: 'SAM',
-                value: s.proxies['sam'] ?? '127.0.0.1:7656',
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class NetworkPage extends StatefulWidget {
@@ -487,7 +551,7 @@ class _NetworkPageState extends State<NetworkPage> {
   }
 
   void _sync() {
-    cfg = widget.controller.status.config;
+    cfg = AppRouterConfig.fromJson(widget.controller.status.config.toJson());
     port.text = cfg.port;
     host.text = cfg.host;
     natGateway.text = widget.controller.settings.natpmpGateway;
@@ -524,6 +588,65 @@ class _NetworkPageState extends State<NetworkPage> {
     return null;
   }
 
+  bool get _dirty {
+    final saved = widget.controller.status.config;
+    return port.text.trim() != saved.port ||
+        host.text.trim() != saved.host ||
+        address4.text.trim() != saved.address4 ||
+        address6.text.trim() != saved.address6 ||
+        bandwidth.text.trim() != saved.bandwidth ||
+        (int.tryParse(share.text) ?? 100) != saved.share ||
+        reseed.text.trim() != saved.reseedUrls ||
+        ifname != saved.ifname ||
+        ifname4 != saved.ifname4 ||
+        ifname6 != saved.ifname6 ||
+        cfg.ipv4 != saved.ipv4 ||
+        cfg.ipv6 != saved.ipv6 ||
+        cfg.nat != saved.nat ||
+        cfg.upnp != saved.upnp ||
+        cfg.notransit != saved.notransit ||
+        cfg.floodfill != saved.floodfill;
+  }
+
+  Future<void> _save() async {
+    cfg.port = port.text.trim();
+    cfg.host = host.text.trim();
+    cfg.address4 = address4.text.trim();
+    cfg.address6 = address6.text.trim();
+    cfg.bandwidth = bandwidth.text.trim();
+    cfg.share = int.tryParse(share.text) ?? 100;
+    cfg.reseedUrls = reseed.text.trim();
+    cfg.ifname = ifname;
+    cfg.ifname4 = ifname4;
+    cfg.ifname6 = ifname6;
+    if (widget.controller.demo) {
+      final saved = widget.controller.status.config;
+      final next = AppRouterConfig.fromJson(cfg.toJson());
+      saved.ifname = next.ifname;
+      saved.ifname4 = next.ifname4;
+      saved.ifname6 = next.ifname6;
+      saved.address4 = next.address4;
+      saved.address6 = next.address6;
+      saved.port = next.port;
+      saved.host = next.host;
+      saved.ipv4 = next.ipv4;
+      saved.ipv6 = next.ipv6;
+      saved.nat = next.nat;
+      saved.notransit = next.notransit;
+      saved.floodfill = next.floodfill;
+      saved.bandwidth = next.bandwidth;
+      saved.share = next.share;
+      saved.upnp = next.upnp;
+      saved.reseedUrls = next.reseedUrls;
+      widget.controller.markChanged();
+      if (mounted) setState(_sync);
+      return;
+    }
+    await widget.controller.run((api) => api.putConfig(cfg));
+    await widget.controller.refreshDiagnostics(ifname);
+    if (mounted) setState(_sync);
+  }
+
   @override
   Widget build(BuildContext context) {
     final ifaces = widget.controller.interfaces;
@@ -536,7 +659,15 @@ class _NetworkPageState extends State<NetworkPage> {
         ? widget.controller.diagnosticsStatus
         : widget.controller.reachabilityLabel;
     return PageFrame(
-      title: 'Network & Interface',
+      title: 'Network',
+      subtitle: 'Interface binding, NAT reachability, and performance presets.',
+      banner: _dirty
+          ? UnsavedChangesBanner(
+              message: 'Unsaved network changes. Saving restarts the router.',
+              onDiscard: () => setState(_sync),
+              onSave: _save,
+            )
+          : null,
       actions: [
         OutlinedButton(
           key: const Key('recheck-route'),
@@ -567,23 +698,7 @@ class _NetworkPageState extends State<NetworkPage> {
               : const Text('Recheck route'),
         ),
         const SizedBox(width: 8),
-        FilledButton(
-          onPressed: () async {
-            cfg.port = port.text.trim();
-            cfg.host = host.text.trim();
-            cfg.address4 = address4.text.trim();
-            cfg.address6 = address6.text.trim();
-            cfg.bandwidth = bandwidth.text.trim();
-            cfg.share = int.tryParse(share.text) ?? 100;
-            cfg.reseedUrls = reseed.text.trim();
-            cfg.ifname = ifname;
-            cfg.ifname4 = ifname4;
-            cfg.ifname6 = ifname6;
-            await widget.controller.run((api) => api.putConfig(cfg));
-            await widget.controller.refreshDiagnostics(ifname);
-          },
-          child: const Text('Save & restart'),
-        ),
+        FilledButton(onPressed: _save, child: const Text('Save & restart')),
       ],
       child: ListView(
         key: const Key('network-list'),
@@ -919,22 +1034,28 @@ class _NetworkPageState extends State<NetworkPage> {
             children: [
               Expanded(
                 child: TextField(
+                  key: const Key('address4-field'),
                   controller: address4,
-                  decoration: const InputDecoration(labelText: 'address4'),
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(labelText: 'IPv4 address'),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: TextField(
                   controller: address6,
-                  decoration: const InputDecoration(labelText: 'address6'),
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(labelText: 'IPv6 address'),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: TextField(
                   controller: port,
-                  decoration: const InputDecoration(labelText: 'port'),
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Listening port',
+                  ),
                 ),
               ),
             ],
@@ -946,6 +1067,7 @@ class _NetworkPageState extends State<NetworkPage> {
                 child: TextField(
                   key: const Key('bandwidth-field'),
                   controller: bandwidth,
+                  onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     labelText: 'Bandwidth (L/O/P/X or KB/s)',
                   ),
@@ -955,6 +1077,7 @@ class _NetworkPageState extends State<NetworkPage> {
               Expanded(
                 child: TextField(
                   controller: share,
+                  onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(labelText: 'Share ratio %'),
                 ),
               ),
@@ -992,6 +1115,7 @@ class _NetworkPageState extends State<NetworkPage> {
           ),
           TextField(
             controller: reseed,
+            onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(labelText: 'Reseed URLs'),
           ),
           const SizedBox(height: 8),
@@ -1018,7 +1142,14 @@ class _NetworkPageState extends State<NetworkPage> {
       width: 220,
       child: DropdownButtonFormField<String>(
         initialValue: value.isEmpty ? '' : value,
-        decoration: InputDecoration(labelText: label),
+        decoration: InputDecoration(
+          labelText: switch (label) {
+            'ifname' => 'Interface',
+            'ifname4' => 'IPv4 interface',
+            'ifname6' => 'IPv6 interface',
+            _ => label,
+          },
+        ),
         items: [
           const DropdownMenuItem(value: '', child: Text('Default')),
           ...ifaces.map(
@@ -1031,245 +1162,6 @@ class _NetworkPageState extends State<NetworkPage> {
             widget.controller.refreshDiagnostics(v ?? '');
           }
         },
-      ),
-    );
-  }
-}
-
-class AddressbookPage extends StatefulWidget {
-  const AddressbookPage({super.key, required this.controller});
-  final AppController controller;
-  @override
-  State<AddressbookPage> createState() => _AddressbookPageState();
-}
-
-class _AddressbookPageState extends State<AddressbookPage> {
-  final query = TextEditingController();
-  final host = TextEditingController();
-  final dest = TextEditingController();
-  final subs = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    subs.text = widget.controller.status.config.addressbookSubscriptions;
-  }
-
-  Future<void> _confirmDelete(AddressEntry entry) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete addressbook entry'),
-        content: Text(
-          'Remove ${entry.host} from the addressbook? This cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const Key('confirm-delete-host'),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true) {
-      await widget.controller.deleteHost(entry.host);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return PageFrame(
-      title: 'Addressbook',
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  key: const Key('addressbook-search'),
-                  controller: query,
-                  decoration: const InputDecoration(
-                    labelText: 'Search .i2p hosts',
-                  ),
-                  onChanged: widget.controller.filterHosts,
-                  onSubmitted: widget.controller.filterHosts,
-                ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(
-                key: const Key('addressbook-search-button'),
-                onPressed: () => widget.controller.filterHosts(query.text),
-                child: const Text('Search'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: host,
-                  decoration: const InputDecoration(labelText: 'Host'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: dest,
-                  decoration: const InputDecoration(labelText: 'Destination'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: () => widget.controller.run(
-                  (api) => api.addHost(host.text, dest.text),
-                ),
-                child: const Text('Add'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: subs,
-            decoration: const InputDecoration(
-              labelText: 'Subscription URLs, comma separated',
-            ),
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () => widget.controller.run(
-                (api) => api.saveSubscriptions(
-                  widget.controller.status.config.addressbookDefaultUrl,
-                  subs.text
-                      .split(',')
-                      .map((e) => e.trim())
-                      .where((e) => e.isNotEmpty)
-                      .toList(),
-                ),
-              ),
-              child: const Text('Save subscriptions'),
-            ),
-          ),
-          Expanded(
-            child: ListView(
-              children: widget.controller.visibleHosts
-                  .map(
-                    (e) => ListTile(
-                      title: Text(e.host),
-                      subtitle: Text(
-                        e.destination,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: Wrap(
-                        children: [
-                          IconButton(
-                            tooltip: 'Open in I2P browser',
-                            onPressed: () => widget.controller.run(
-                              (api) =>
-                                  api.launchBrowser(url: 'http://${e.host}/'),
-                            ),
-                            icon: const Icon(Icons.open_in_browser),
-                          ),
-                          IconButton(
-                            key: Key('delete-${e.host}'),
-                            tooltip: 'Delete ${e.host}',
-                            onPressed: () => _confirmDelete(e),
-                            icon: const Icon(Icons.delete_outline),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                  .toList(),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class ServicesPage extends StatefulWidget {
-  const ServicesPage({super.key, required this.controller});
-  final AppController controller;
-  @override
-  State<ServicesPage> createState() => _ServicesPageState();
-}
-
-class _ServicesPageState extends State<ServicesPage> {
-  late AppRouterConfig cfg;
-  final httpOut = TextEditingController();
-  final socksOut = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    cfg = widget.controller.status.config;
-    httpOut.text = cfg.httpOutproxy;
-    socksOut.text = cfg.socksOutproxy;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return PageFrame(
-      title: 'Services & Bridges',
-      actions: [
-        FilledButton(
-          onPressed: () {
-            cfg.httpOutproxy = httpOut.text.trim();
-            cfg.socksOutproxy = socksOut.text.trim();
-            widget.controller.run((api) => api.putConfig(cfg));
-          },
-          child: const Text('Save & restart'),
-        ),
-      ],
-      child: ListView(
-        children: [
-          _svc('HTTP proxy', cfg.httpproxy),
-          _svc('SOCKS5 proxy', cfg.socksproxy),
-          _svc('SAM v3', cfg.sam),
-          _svc('I2CP', cfg.i2cp),
-          _svc('BOB', cfg.bob),
-          _svc('I2PControl', cfg.i2pcontrol),
-          _svc('Web console', cfg.webconsole),
-          TextField(
-            controller: httpOut,
-            decoration: const InputDecoration(
-              labelText: 'HTTP outproxy (optional clearnet fallback)',
-            ),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: socksOut,
-            decoration: const InputDecoration(labelText: 'SOCKS outproxy'),
-          ),
-          SwitchListTile(
-            title: const Text('Enable SOCKS outproxy'),
-            value: cfg.socksOutproxyEnabled,
-            onChanged: (v) => setState(() => cfg.socksOutproxyEnabled = v),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _svc(String label, ServiceConfig svc) {
-    return SwitchListTile(
-      title: Text(label),
-      subtitle: Text('127.0.0.1:${svc.port}'),
-      value: svc.enabled,
-      onChanged: (v) => setState(() => svc.enabled = v),
-      secondary: IconButton(
-        icon: const Icon(Icons.copy),
-        onPressed: () =>
-            Clipboard.setData(ClipboardData(text: '127.0.0.1:${svc.port}')),
       ),
     );
   }
@@ -1291,14 +1183,20 @@ class _BrowserPageState extends State<BrowserPage> {
     final browsers = widget.controller.browsers;
     final pac = widget.controller.status.proxies['pac'] ?? '';
     return PageFrame(
-      title: 'Browser & Proxies',
+      title: 'Browser',
+      subtitle:
+          'Launch an isolated I2P browser profile and copy the local proxies.',
       actions: [
-        FilterChip(
-          label: const Text('Ephemeral Session'),
-          selected: widget.controller.ephemeralBrowser,
-          onSelected: widget.controller.setEphemeralBrowser,
+        StatusPill(
+          label: widget.controller.ephemeralBrowser
+              ? 'Ephemeral sessions on'
+              : 'Ephemeral sessions off',
+          ok: widget.controller.ephemeralBrowser,
         ),
-        const SizedBox(width: 8),
+        TextButton(
+          onPressed: () => AppNav.go(context, 'settings'),
+          child: const Text('Change in Settings'),
+        ),
         OutlinedButton(
           onPressed: () => widget.controller.run(
             (api) => api.launchBrowser(browserId: selected, ephemeral: true),
@@ -1451,7 +1349,8 @@ class _RouterPageState extends State<RouterPage> {
   Widget build(BuildContext context) {
     final s = widget.controller.status;
     return PageFrame(
-      title: 'Router & NetDB',
+      title: 'Router',
+      subtitle: 'NetDB stats, data directories, and raw i2pd configuration.',
       child: ListView(
         children: [
           Wrap(
@@ -1522,142 +1421,6 @@ class _RouterPageState extends State<RouterPage> {
                 (api) => api.saveRawTunnels(rawTun.text),
               ),
               child: const Text('Save raw tunnels'),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class LogsPage extends StatefulWidget {
-  const LogsPage({super.key, required this.controller});
-  final AppController controller;
-  @override
-  State<LogsPage> createState() => _LogsPageState();
-}
-
-class _LogsPageState extends State<LogsPage> {
-  final query = TextEditingController();
-  String level = 'all';
-  String _lastLogs = '';
-
-  @override
-  void initState() {
-    super.initState();
-    _lastLogs = _logText();
-    widget.controller.addListener(_onLogs);
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_onLogs);
-    query.dispose();
-    super.dispose();
-  }
-
-  String _logText() =>
-      widget.controller.logs.map((line) => line.raw).join('\n');
-
-  void _onLogs() {
-    final next = _logText();
-    if (next == _lastLogs || !mounted) return;
-    _lastLogs = next;
-    setState(() {});
-  }
-
-  Future<void> _copyLogs() async {
-    var text = _logText();
-    final api = widget.controller.api;
-    if (api != null) {
-      try {
-        final exported = await api.exportLogs();
-        if (exported.trim().isNotEmpty) text = exported;
-      } catch (_) {}
-    }
-    await Clipboard.setData(ClipboardData(text: text));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Logs copied')));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return PageFrame(
-      title: 'Logs & Raw Config',
-      actions: [
-        OutlinedButton(
-          key: const Key('log-export'),
-          onPressed: _copyLogs,
-          child: const Text('Export / copy'),
-        ),
-        const SizedBox(width: 8),
-        OutlinedButton(
-          onPressed: () => widget.controller.run((api) => api.clearLogs()),
-          child: const Text('Clear'),
-        ),
-      ],
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: query,
-                  decoration: const InputDecoration(labelText: 'Search logs'),
-                  onSubmitted: (_) => widget.controller.refreshLogs(
-                    level: level == 'all' ? '' : level,
-                    q: query.text,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              DropdownButton<String>(
-                value: level,
-                items: const [
-                  DropdownMenuItem(value: 'all', child: Text('all')),
-                  DropdownMenuItem(value: 'debug', child: Text('debug')),
-                  DropdownMenuItem(value: 'info', child: Text('info')),
-                  DropdownMenuItem(value: 'warn', child: Text('warn')),
-                  DropdownMenuItem(value: 'error', child: Text('error')),
-                ],
-                onChanged: (v) {
-                  setState(() => level = v ?? 'all');
-                  widget.controller.refreshLogs(
-                    level: level == 'all' ? '' : level,
-                    q: query.text,
-                  );
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: Card(
-              child: SelectionArea(
-                key: const Key('log-selection'),
-                child: ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: widget.controller.logs.length,
-                  itemBuilder: (context, i) {
-                    final line = widget.controller.logs[i];
-                    final color = switch (line.level) {
-                      'error' => Colors.redAccent,
-                      'warn' => Colors.orange,
-                      'debug' => Colors.blueGrey,
-                      _ => Theme.of(context).colorScheme.onSurface,
-                    };
-                    return Text(
-                      line.raw,
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        color: color,
-                        fontSize: 12,
-                      ),
-                    );
-                  },
-                ),
-              ),
             ),
           ),
         ],
