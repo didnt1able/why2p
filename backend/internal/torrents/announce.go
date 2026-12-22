@@ -28,7 +28,7 @@ func Announce(ctx context.Context, proxyURL, tracker string, q url.Values) ([]st
 			return GuardedDial(ctx, network, addr)
 		},
 	}
-	client := &http.Client{Transport: transport, Timeout: 20 * time.Second}
+	client := &http.Client{Transport: transport, Timeout: 90 * time.Second}
 	u, err := url.Parse(tracker)
 	if err != nil {
 		return nil, err

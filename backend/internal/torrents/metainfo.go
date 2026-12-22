@@ -94,6 +94,67 @@ func Build(root string, trackers []string, pieceLen int64) ([]byte, [20]byte, er
 	return raw, sum, nil
 }
 
+// ParseInfo builds metadata from a raw info dictionary, as fetched for a magnet.
+func ParseInfo(infoBytes []byte, trackers []string) (*Meta, error) {
+	v, err := Unmarshal(infoBytes)
+	if err != nil {
+		return nil, err
+	}
+	info, ok := v.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("torrent metadata is not a dictionary")
+	}
+	root := map[string]any{"info": info}
+	if len(trackers) > 0 {
+		root["announce"] = trackers[0]
+		var list []any
+		for _, tr := range trackers {
+			list = append(list, []any{tr})
+		}
+		root["announce-list"] = list
+	}
+	raw, err := Marshal(root)
+	if err != nil {
+		return nil, err
+	}
+	meta, err := Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	// Keep the original info bytes so the infohash stays stable.
+	meta.InfoHash = sha1.Sum(infoBytes)
+	meta.Raw = raw
+	return meta, nil
+}
+
+// InfoBytes returns the raw bencoded info dictionary from a torrent file.
+func InfoBytes(blob []byte) ([]byte, error) {
+	// Walk the top-level dictionary and return the value of "info".
+	if len(blob) == 0 || blob[0] != 'd' {
+		return nil, fmt.Errorf("torrent is not a dictionary")
+	}
+	i := 1
+	for i < len(blob) && blob[i] != 'e' {
+		key, next, err := readValue(blob, i)
+		if err != nil {
+			return nil, err
+		}
+		ks, ok := key.(string)
+		if !ok {
+			return nil, fmt.Errorf("dict key is not a string")
+		}
+		_, end, err := readValue(blob, next)
+		if err != nil {
+			return nil, err
+		}
+		if ks == "info" {
+			return append([]byte(nil), blob[next:end]...), nil
+		}
+		i = end
+	}
+	return nil, fmt.Errorf("torrent is missing info")
+}
+
 func Parse(blob []byte) (*Meta, error) {
 	v, err := Unmarshal(blob)
 	if err != nil {

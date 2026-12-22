@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -45,6 +46,8 @@ type item struct {
 
 type store struct {
 	DownloadDir string `json:"downloadDir"`
+	PeerID      string `json:"peerId,omitempty"`
+	SAMDest     string `json:"samDest,omitempty"`
 	Torrents    []item `json:"torrents"`
 }
 
@@ -70,28 +73,19 @@ type Manager struct {
 	opt         Options
 	cancel      context.CancelFunc
 	updates     chan struct{}
+	ctx         context.Context
+	peer        [20]byte
+	samDest     string
+	session     *Session
+	accepting   bool
+	swarms      map[string]*swarm
+	announced   map[string]time.Time
+	completed   map[string]bool
 }
 
 func New(dir string, opt Options) *Manager {
 	if opt.DownloadDir == "" {
 		opt.DownloadDir = DefaultDownloadDir()
-	}
-	if opt.Dial == nil {
-		opt.Dial = func(ctx context.Context, destination string) error {
-			if opt.Endpoints == nil {
-				return errors.New("SAMv3 is not configured")
-			}
-			ep := opt.Endpoints()
-			if !ep.SAMEnabled || ep.SAM == "" {
-				return errors.New("SAMv3 is disabled")
-			}
-			conn, err := DialSAM(ctx, ep.SAM, destination)
-			if err != nil {
-				return err
-			}
-			conn.Close()
-			return nil
-		}
 	}
 	if opt.Announce == nil {
 		opt.Announce = func(ctx context.Context, tracker string, q url.Values) ([]string, error) {
@@ -105,11 +99,18 @@ func New(dir string, opt Options) *Manager {
 			return Announce(ctx, proxy, tracker, q)
 		}
 	}
+	var peer [20]byte
+	copy(peer[:8], []byte("-ID1000-"))
+	_, _ = rand.Read(peer[8:])
 	return &Manager{
 		dir:         dir,
 		downloadDir: opt.DownloadDir,
 		opt:         opt,
 		updates:     make(chan struct{}, 1),
+		peer:        peer,
+		swarms:      map[string]*swarm{},
+		announced:   map[string]time.Time{},
+		completed:   map[string]bool{},
 	}
 }
 
@@ -149,6 +150,12 @@ func (m *Manager) Load() error {
 	if st.DownloadDir != "" {
 		m.downloadDir = st.DownloadDir
 	}
+	if st.PeerID != "" {
+		if raw, err := hex.DecodeString(st.PeerID); err == nil && len(raw) == 20 {
+			copy(m.peer[:], raw)
+		}
+	}
+	m.samDest = st.SAMDest
 	m.items = nil
 	for i := range st.Torrents {
 		item := st.Torrents[i]
@@ -165,7 +172,9 @@ func (m *Manager) Start() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
+	m.ctx = ctx
 	m.mu.Unlock()
+	_ = os.MkdirAll(m.DownloadDir(), 0o755)
 	go m.loop(ctx)
 }
 
@@ -175,6 +184,14 @@ func (m *Manager) Stop() {
 	if m.cancel != nil {
 		m.cancel()
 		m.cancel = nil
+	}
+	if m.session != nil {
+		_ = m.session.Close()
+		m.session = nil
+	}
+	m.accepting = false
+	for _, sw := range m.swarms {
+		sw.close()
 	}
 }
 
@@ -224,6 +241,9 @@ func (m *Manager) AddBytes(data []byte) (Record, error) {
 	if err := os.WriteFile(torrentPath, data, 0o600); err != nil {
 		return Record{}, err
 	}
+	if err := os.MkdirAll(m.downloadDir, 0o755); err != nil {
+		return Record{}, err
+	}
 	it := &item{
 		Record: Record{
 			ID:       id,
@@ -260,6 +280,9 @@ func (m *Manager) AddMagnet(uri string) (Record, error) {
 	defer m.mu.Unlock()
 	if existing := m.byHash(hash); existing != nil {
 		return existing.public(), nil
+	}
+	if err := os.MkdirAll(m.downloadDir, 0o755); err != nil {
+		return Record{}, err
 	}
 	id := hex.EncodeToString(hash[:6])
 	display := name
@@ -382,8 +405,9 @@ func (m *Manager) setState(id, state string) error {
 }
 
 func (m *Manager) loop(ctx context.Context) {
-	tick := time.NewTicker(2 * time.Second)
+	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	m.tick(ctx)
 	for {
 		select {
 		case <-ctx.Done():
@@ -395,16 +419,44 @@ func (m *Manager) loop(ctx context.Context) {
 }
 
 func (m *Manager) tick(ctx context.Context) {
+	m.ensureSession(ctx)
+	m.ensureSwarms()
 	m.mu.Lock()
+	sess := m.session
 	var jobs []announceJob
+	active := map[string]bool{}
 	for _, it := range m.items {
-		if it.State == "paused" || it.State == "error" {
+		if it.State == "paused" {
 			continue
 		}
-		jobs = append(jobs, announceJob{id: it.ID, trackers: append([]string(nil), it.Trackers...), hash: it.InfoHash, size: it.Size, got: it.Downloaded})
+		active[it.ID] = true
+		left := it.Size - it.Downloaded
+		if it.Size == 0 {
+			left = 1
+		}
+		jobs = append(jobs, announceJob{
+			id:         it.ID,
+			trackers:   append([]string(nil), it.Trackers...),
+			hash:       it.InfoHash,
+			size:       it.Size,
+			got:        it.Downloaded,
+			uploaded:   it.Uploaded,
+			left:       left,
+			complete:   it.Progress >= 100 || it.State == "seeding",
+			last:       m.announced[it.ID],
+			doneBefore: m.completed[it.ID],
+		})
 	}
 	m.mu.Unlock()
+	for id, sw := range m.snapshotSwarms() {
+		if active[id] {
+			sw.step(sess)
+		}
+	}
 	for _, job := range jobs {
+		if !m.announceDue(job) {
+			continue
+		}
 		peers, tracker, err := m.announce(ctx, job)
 		m.mu.Lock()
 		it := m.byID(job.id)
@@ -415,14 +467,12 @@ func (m *Manager) tick(ctx context.Context) {
 		if err != nil {
 			it.Error = err.Error()
 			it.Tracker = tracker
-			if it.State == "checking" {
-				it.State = "downloading"
-			}
 		} else {
+			m.announced[job.id] = time.Now()
 			it.Error = ""
 			it.Tracker = tracker
-			if it.State == "checking" {
-				it.State = "downloading"
+			if job.complete {
+				m.completed[job.id] = true
 			}
 			var allowed []string
 			_ = ContactPeers(ctx, peers, func(dest string) error {
@@ -430,28 +480,229 @@ func (m *Manager) tick(ctx context.Context) {
 				return nil
 			})
 			it.Peers = len(allowed)
-			if len(allowed) > 0 && m.opt.Dial != nil {
-				m.mu.Unlock()
-				_ = m.opt.Dial(ctx, allowed[0])
-				m.mu.Lock()
-				it = m.byID(job.id)
+			sw := m.swarms[job.id]
+			m.mu.Unlock()
+			if sw != nil {
+				sw.addKnown(allowed)
 			}
+			m.ping()
+			continue
 		}
-		if it != nil {
-			it.recompute()
-			_ = m.saveLocked()
-		}
+		it.Updated = time.Now().Unix()
+		_ = m.saveLocked()
 		m.mu.Unlock()
 		m.ping()
 	}
 }
 
+func (m *Manager) snapshotSwarms() map[string]*swarm {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[string]*swarm, len(m.swarms))
+	for id, sw := range m.swarms {
+		out[id] = sw
+	}
+	return out
+}
+
+func (m *Manager) announceDue(job announceJob) bool {
+	if job.last.IsZero() {
+		return true
+	}
+	wait := announceEvery
+	if job.complete && !job.doneBefore {
+		return true
+	}
+	return time.Since(job.last) >= wait
+}
+
+func (m *Manager) ensureSession(ctx context.Context) {
+	if m.opt.Endpoints == nil {
+		return
+	}
+	ep := m.opt.Endpoints()
+	if !ep.SAMEnabled || ep.SAM == "" {
+		return
+	}
+	m.mu.Lock()
+	if m.session != nil && m.session.Alive() {
+		m.mu.Unlock()
+		return
+	}
+	priv := m.samDest
+	m.mu.Unlock()
+	sess, err := OpenSession(ctx, ep.SAM, priv)
+	if err != nil {
+		return
+	}
+	m.mu.Lock()
+	if m.session != nil && m.session.Alive() {
+		m.mu.Unlock()
+		_ = sess.Close()
+		return
+	}
+	if m.session != nil {
+		_ = m.session.Close()
+	}
+	m.session = sess
+	m.samDest = sess.PrivateDestination()
+	_ = m.saveLocked()
+	startAccept := !m.accepting
+	m.accepting = true
+	m.mu.Unlock()
+	if startAccept {
+		go m.acceptLoop()
+	}
+}
+
+func (m *Manager) acceptLoop() {
+	for {
+		m.mu.Lock()
+		sess := m.session
+		ctx := m.ctx
+		m.mu.Unlock()
+		if sess == nil || ctx == nil || ctx.Err() != nil {
+			m.mu.Lock()
+			m.accepting = false
+			m.mu.Unlock()
+			return
+		}
+		conn, dest, err := sess.Accept(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				m.mu.Lock()
+				m.accepting = false
+				m.mu.Unlock()
+				return
+			}
+			time.Sleep(300 * time.Millisecond)
+			continue
+		}
+		go m.handleIncoming(conn, dest)
+	}
+}
+
+func (m *Manager) handleIncoming(conn net.Conn, dest string) {
+	hs, err := readHandshake(conn)
+	if err != nil {
+		_ = conn.Close()
+		return
+	}
+	m.mu.Lock()
+	var sw *swarm
+	for _, it := range m.items {
+		if it.InfoHash == hex.EncodeToString(hs.InfoHash[:]) && it.State != "paused" {
+			sw = m.swarms[it.ID]
+			break
+		}
+	}
+	peer := m.peer
+	m.mu.Unlock()
+	if sw == nil {
+		_ = conn.Close()
+		return
+	}
+	if err := writeHandshake(conn, hs.InfoHash, peer); err != nil {
+		_ = conn.Close()
+		return
+	}
+	sw.runPeer(conn, dest, true, &hs)
+}
+
+func (m *Manager) context() context.Context {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.ctx != nil {
+		return m.ctx
+	}
+	return context.Background()
+}
+
+func (m *Manager) peerID() [20]byte {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.peer
+}
+
+func (m *Manager) setError(id, msg string) {
+	m.mu.Lock()
+	if it := m.byID(id); it != nil {
+		it.Error = msg
+		it.Updated = time.Now().Unix()
+		_ = m.saveLocked()
+	}
+	m.mu.Unlock()
+	m.ping()
+}
+
+func (m *Manager) applyMeta(id string, meta *Meta, have []bool) {
+	m.mu.Lock()
+	if it := m.byID(id); it != nil {
+		it.Name = meta.Name
+		it.Size = meta.Total
+		it.Private = meta.Private
+		it.Have = append([]bool(nil), have...)
+		if it.State == "checking" {
+			it.State = "downloading"
+		}
+		it.recompute()
+		if it.Progress >= 100 {
+			it.State = "seeding"
+		}
+		_ = m.saveLocked()
+	}
+	m.mu.Unlock()
+	m.ping()
+}
+
+func (m *Manager) noteProgress(id string, have []bool, down, up int64, peers int) {
+	m.noteStats(id, have, down, up, -1, -1, peers)
+}
+
+func (m *Manager) noteStats(id string, have []bool, down, up, downSpeed, upSpeed int64, peers int) {
+	m.mu.Lock()
+	it := m.byID(id)
+	if it == nil {
+		m.mu.Unlock()
+		return
+	}
+	if len(have) > 0 {
+		it.Have = append([]bool(nil), have...)
+	}
+	if down > it.Downloaded {
+		it.Downloaded = down
+	}
+	if up > it.Uploaded {
+		it.Uploaded = up
+	}
+	if downSpeed >= 0 {
+		it.DownSpeed = downSpeed
+	}
+	if upSpeed >= 0 {
+		it.UpSpeed = upSpeed
+	}
+	it.Peers = peers
+	it.recompute()
+	if len(it.Have) > 0 && it.Progress >= 100 && it.State != "paused" {
+		it.State = "seeding"
+	}
+	it.Updated = time.Now().Unix()
+	_ = m.saveLocked()
+	m.mu.Unlock()
+	m.ping()
+}
+
 type announceJob struct {
-	id       string
-	trackers []string
-	hash     string
-	size     int64
-	got      int64
+	id         string
+	trackers   []string
+	hash       string
+	size       int64
+	got        int64
+	uploaded   int64
+	left       int64
+	complete   bool
+	last       time.Time
+	doneBefore bool
 }
 
 func (m *Manager) announce(ctx context.Context, job announceJob) ([]string, string, error) {
@@ -462,22 +713,39 @@ func (m *Manager) announce(ctx context.Context, job announceJob) ([]string, stri
 	if err != nil || len(raw) != 20 {
 		return nil, job.trackers[0], errors.New("bad infohash")
 	}
-	var peerID [20]byte
-	_, _ = rand.Read(peerID[:])
-	peerID[0], peerID[1], peerID[2], peerID[3] = '-', 'I', '2', 'P'
+	peerID := m.peerID()
+	m.mu.Lock()
+	dest := ""
+	if m.session != nil {
+		dest = m.session.Destination()
+	}
+	m.mu.Unlock()
+	if dest == "" {
+		return nil, job.trackers[0], errors.New("I2P destination is not ready")
+	}
+	if !strings.HasSuffix(strings.ToLower(dest), ".i2p") {
+		dest += ".i2p"
+	}
 	q := url.Values{}
 	q.Set("info_hash", string(raw))
 	q.Set("peer_id", string(peerID[:]))
 	q.Set("port", "6881")
-	q.Set("uploaded", "0")
+	q.Set("uploaded", fmt.Sprintf("%d", job.uploaded))
 	q.Set("downloaded", fmt.Sprintf("%d", job.got))
-	left := job.size - job.got
+	left := job.left
 	if left < 0 {
 		left = 0
 	}
 	q.Set("left", fmt.Sprintf("%d", left))
 	q.Set("compact", "0")
-	q.Set("event", "started")
+	q.Set("numwant", "40")
+	q.Set("ip", dest)
+	switch {
+	case job.complete && !job.doneBefore && !job.last.IsZero():
+		q.Set("event", "completed")
+	case job.last.IsZero():
+		q.Set("event", "started")
+	}
 	var last error
 	for _, tr := range job.trackers {
 		if err := ValidateTracker(tr); err != nil {
@@ -532,7 +800,7 @@ func (m *Manager) saveLocked() error {
 	if err := os.MkdirAll(m.dir, 0o700); err != nil {
 		return err
 	}
-	st := store{DownloadDir: m.downloadDir}
+	st := store{DownloadDir: m.downloadDir, PeerID: hex.EncodeToString(m.peer[:]), SAMDest: m.samDest}
 	for _, it := range m.items {
 		st.Torrents = append(st.Torrents, *it)
 	}
