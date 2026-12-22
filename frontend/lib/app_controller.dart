@@ -18,8 +18,18 @@ class AppController extends ChangeNotifier {
   List<HostInterface> interfaces = [];
   List<TunnelEntry> tunnels = [];
   List<AddressEntry> hosts = [];
-  List<AddressEntry> _allHosts = [];
   String hostQuery = '';
+
+  List<AddressEntry> get visibleHosts {
+    final q = hostQuery.trim().toLowerCase();
+    if (q.isEmpty) return hosts;
+    return [
+      for (final entry in hosts)
+        if (entry.host.toLowerCase().contains(q) ||
+            entry.destination.toLowerCase().contains(q))
+          entry,
+    ];
+  }
   List<BrowserInfo> browsers = [];
   List<LogLine> logs = [];
   List<Eepsite> eepsites = [];
@@ -100,7 +110,6 @@ class AppController extends ChangeNotifier {
         AddressEntry(host: 'forum.i2p', destination: 'BBBB', source: 'local'),
         AddressEntry(host: 'stats.i2p', destination: 'CCCC', source: 'hosts'),
       ];
-      _allHosts = List<AddressEntry>.of(hosts);
       hostQuery = '';
       interfaces = [
         HostInterface(
@@ -708,18 +717,13 @@ class AppController extends ChangeNotifier {
   Future<void> refreshHosts({String? q}) async {
     if (q != null) hostQuery = q;
     if (demo) {
-      if (_allHosts.isEmpty && hosts.isNotEmpty) {
-        _allHosts = List<AddressEntry>.of(hosts);
-      }
-      _applyHostFilter();
       notifyListeners();
       return;
     }
     final client = api;
     if (client == null) return;
     try {
-      _allHosts = await client.addressbook();
-      _applyHostFilter();
+      hosts = await client.addressbook();
       error = null;
     } catch (e) {
       error = '$e';
@@ -729,20 +733,7 @@ class AppController extends ChangeNotifier {
 
   void filterHosts(String q) {
     hostQuery = q;
-    _applyHostFilter();
     notifyListeners();
-  }
-
-  void _applyHostFilter() {
-    final q = hostQuery.trim().toLowerCase();
-    if (q.isEmpty) {
-      hosts = List<AddressEntry>.of(_allHosts);
-      return;
-    }
-    hosts = _allHosts.where((entry) {
-      return entry.host.toLowerCase().contains(q) ||
-          entry.destination.toLowerCase().contains(q);
-    }).toList();
   }
 
   Future<void> refreshBrowsers() async {
@@ -882,8 +873,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> deleteHost(String host) async {
     if (demo) {
-      _allHosts = _allHosts.where((e) => e.host != host).toList();
-      _applyHostFilter();
+      hosts = hosts.where((e) => e.host != host).toList();
       notifyListeners();
       return;
     }
@@ -1105,15 +1095,14 @@ class AppController extends ChangeNotifier {
       }
     }
     if (demo) {
-      _allHosts = [
-        ..._allHosts,
+      hosts = [
+        ...hosts,
         AddressEntry(
           host: site.host,
           destination: dest.isEmpty ? 'DIR${site.host}' : dest,
           source: 'local',
         ),
       ];
-      _applyHostFilter();
       notifyListeners();
       return;
     }

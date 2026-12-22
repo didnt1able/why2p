@@ -1504,7 +1504,7 @@ class _AddressbookPageState extends State<AddressbookPage> {
           ),
           Expanded(
             child: ListView(
-              children: widget.controller.hosts
+              children: widget.controller.visibleHosts
                   .map(
                     (e) => ListTile(
                       title: Text(e.host),

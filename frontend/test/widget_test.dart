@@ -132,6 +132,7 @@ void main() {
     expect(find.text('forum.i2p'), findsOneWidget);
     expect(find.text('reg.i2p'), findsOneWidget);
     expect(find.text('stats.i2p'), findsOneWidget);
+    expect(controller.hosts.map((e) => e.host), containsAll(['reg.i2p', 'forum.i2p', 'stats.i2p']));
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));
