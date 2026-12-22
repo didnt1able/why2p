@@ -90,9 +90,12 @@ class MetricsPage extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(flex: 3, child: mapPanel),
+                    Expanded(flex: 3, child: SizedBox.expand(child: mapPanel)),
                     const SizedBox(width: 16),
-                    Expanded(flex: 2, child: countriesPanel),
+                    Expanded(
+                      flex: 2,
+                      child: SizedBox.expand(child: countriesPanel),
+                    ),
                   ],
                 ),
               );
@@ -148,6 +151,7 @@ class _MapPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
+      clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
@@ -186,47 +190,55 @@ class _CountriesPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final top = metrics.countries.take(7).toList();
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Top countries',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 12),
-            if (!metrics.countriesAvailable || top.isEmpty)
-              Text(
-                metrics.countriesReason.isEmpty
-                    ? 'Country data is unavailable.'
-                    : metrics.countriesReason,
-                key: const Key('metrics-countries-empty'),
-              )
-            else ...[
-              for (final country in top)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 7),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(country.name)),
-                      Text(formatCount(country.count)),
-                    ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final fill = constraints.maxHeight.isFinite;
+        return Card(
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Top countries',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 12),
+                if (!metrics.countriesAvailable || top.isEmpty)
+                  Text(
+                    metrics.countriesReason.isEmpty
+                        ? 'Country data is unavailable.'
+                        : metrics.countriesReason,
+                    key: const Key('metrics-countries-empty'),
+                  )
+                else ...[
+                  for (final country in top)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(country.name)),
+                          Text(formatCount(country.count)),
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '${metrics.countryTotal} ${metrics.countryTotal == 1 ? 'country' : 'countries'} in total',
+                    key: const Key('metrics-country-total'),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
-                ),
-              const SizedBox(height: 8),
-              Text(
-                '${metrics.countryTotal} ${metrics.countryTotal == 1 ? 'country' : 'countries'} in total',
-                key: const Key('metrics-country-total'),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+                ],
+                if (fill) const Spacer(),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
