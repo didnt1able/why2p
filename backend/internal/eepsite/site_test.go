@@ -234,6 +234,98 @@ func TestTwoEepsitesRunAndStopIndependently(t *testing.T) {
 	})
 }
 
+func TestEepsiteCreateWritesDestinationAndBackfillsExistingTunnels(t *testing.T) {
+	root := t.TempDir()
+	keys := filepath.Join(root, "keys")
+	sites := filepath.Join(root, "sites")
+	tun := filepath.Join(root, "tunnels.conf")
+	cfg := filepath.Join(root, "eepsites.json")
+	unrelated := "[irc-proxy]\ntype = client\nhost = 127.0.0.1\nport = 6668\ndestination = irc.example.i2p\nkeys = irc.dat\n"
+	if err := os.WriteFile(tun, []byte(unrelated), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := New(cfg, sites, keys, tun, nil)
+	site, err := m.Create(CreateRequest{Name: "Docs", Mode: "static", GenerateKey: true, Start: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.StopAll()
+	if site.B32 == "" || !strings.HasSuffix(site.B32, ".b32.i2p") {
+		t.Fatalf("site b32 = %q", site.B32)
+	}
+	list, err := tunnels.Load(tun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := tunnelByName(t, list, "eepsite-docs")
+	assertEepsiteTunnelAddress(t, got, site)
+	raw, err := os.ReadFile(tun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "destination = "+site.B32) {
+		t.Fatalf("tunnels.conf missing destination:\n%s", raw)
+	}
+	assertUnrelatedTunnel(t, list)
+
+	// Simulate an already-created eepsite whose tunnel was written without
+	// address or destination. Restore must fill those fields and leave the
+	// unrelated client tunnel alone.
+	stripped := strings.ReplaceAll(string(raw), "address = 127.0.0.1\n", "")
+	stripped = strings.ReplaceAll(stripped, "destination = "+site.B32+"\n", "")
+	if strings.Contains(stripped, "destination = "+site.B32) {
+		t.Fatalf("failed to strip destination:\n%s", stripped)
+	}
+	if err := os.WriteFile(tun, []byte(stripped), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.StopAll()
+	restored := New(cfg, sites, keys, tun, nil)
+	if err := restored.Restore(); err != nil {
+		t.Fatal(err)
+	}
+	defer restored.StopAll()
+	list, err = tunnels.Load(tun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = tunnelByName(t, list, "eepsite-docs")
+	assertEepsiteTunnelAddress(t, got, site)
+	assertUnrelatedTunnel(t, list)
+}
+
+func assertEepsiteTunnelAddress(t *testing.T, tun tunnels.Tunnel, site Site) {
+	t.Helper()
+	if tun.Address != "127.0.0.1" {
+		t.Fatalf("tunnel %s address = %q, want 127.0.0.1", tun.Name, tun.Address)
+	}
+	if tun.Destination != site.B32 {
+		t.Fatalf("tunnel %s destination = %q, want %s", tun.Name, tun.Destination, site.B32)
+	}
+	if tun.Host != "127.0.0.1" || tun.Type != "http" || tun.Keys != site.Keys {
+		t.Fatalf("tunnel = %+v site = %+v", tun, site)
+	}
+}
+
+func tunnelByName(t *testing.T, list []tunnels.Tunnel, name string) tunnels.Tunnel {
+	t.Helper()
+	for _, tun := range list {
+		if tun.Name == name {
+			return tun
+		}
+	}
+	t.Fatalf("missing tunnel %s in %+v", name, list)
+	return tunnels.Tunnel{}
+}
+
+func assertUnrelatedTunnel(t *testing.T, list []tunnels.Tunnel) {
+	t.Helper()
+	got := tunnelByName(t, list, "irc-proxy")
+	if got.Type != "client" || got.Destination != "irc.example.i2p" || got.Port != "6668" || got.Keys != "irc.dat" {
+		t.Fatalf("unrelated tunnel changed: %+v", got)
+	}
+}
+
 func assertSiteBody(t *testing.T, url, want string) {
 	t.Helper()
 	resp, err := http.Get(url)
@@ -358,6 +450,7 @@ func TestEepsiteCRUDAndTunnelWiring(t *testing.T) {
 	if len(list) != 1 || list[0].Type != "http" || list[0].Keys != site.Keys || list[0].Host != "127.0.0.1" {
 		t.Fatalf("tunnels = %+v", list)
 	}
+	assertEepsiteTunnelAddress(t, list[0], site)
 	if err := m.WriteFile(site.ID, "index.html", "<h1>edited</h1>"); err != nil {
 		t.Fatal(err)
 	}

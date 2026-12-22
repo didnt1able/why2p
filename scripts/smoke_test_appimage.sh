@@ -293,6 +293,28 @@ finally:
     s.close()
 PY
 grep -q "eepsite-smoke-site" "$XDG_CONFIG_HOME/i2pd-desktop/tunnels.conf"
+python3 - <<PY
+import pathlib
+text = pathlib.Path("$XDG_CONFIG_HOME/i2pd-desktop/tunnels.conf").read_text()
+section = ""
+fields = {}
+for line in text.splitlines():
+    stripped = line.strip()
+    if stripped.startswith("[") and stripped.endswith("]"):
+        if section == "eepsite-smoke-site":
+            break
+        section = stripped[1:-1]
+        fields = {}
+        continue
+    if section == "eepsite-smoke-site" and "=" in stripped:
+        key, value = stripped.split("=", 1)
+        fields[key.strip()] = value.strip()
+assert fields.get("type") == "http", fields
+assert fields.get("host") == "127.0.0.1", fields
+assert fields.get("address") == "127.0.0.1", fields
+assert fields.get("destination") == "$B32", fields
+print("eepsite tunnel", fields)
+PY
 # i2pd reloads tunnels when the eepsite is wired; wait for it to load the generated key.
 LOADED=0
 for i in $(seq 1 40); do
@@ -321,6 +343,34 @@ curl -fsS "$LOCAL_URL" | grep -q "Welcome to your eepsite"
 curl -fsS "$LOCAL_URL2" | grep -q "Welcome to your eepsite"
 grep -q "eepsite-smoke-site" "$XDG_CONFIG_HOME/i2pd-desktop/tunnels.conf"
 grep -q "eepsite-smoke-two" "$XDG_CONFIG_HOME/i2pd-desktop/tunnels.conf"
+B32_TWO="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["b32"])' "$SITE2_JSON")"
+python3 - <<PY
+import pathlib
+text = pathlib.Path("$XDG_CONFIG_HOME/i2pd-desktop/tunnels.conf").read_text()
+want = {
+    "eepsite-smoke-site": "$B32",
+    "eepsite-smoke-two": "$B32_TWO",
+}
+section = ""
+fields = {}
+found = {}
+for line in text.splitlines() + ["[end]"]:
+    stripped = line.strip()
+    if stripped.startswith("[") and stripped.endswith("]"):
+        if section in want:
+            found[section] = fields
+        section = stripped[1:-1]
+        fields = {}
+        continue
+    if section in want and "=" in stripped:
+        key, value = stripped.split("=", 1)
+        fields[key.strip()] = value.strip()
+for name, dest in want.items():
+    got = found.get(name) or {}
+    assert got.get("destination") == dest, (name, got, dest)
+    assert got.get("address") == "127.0.0.1", (name, got)
+print("eepsite destinations", found)
+PY
 STATUS="$(curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/status")"
 PID_BOTH="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["process"]["pid"])' "$STATUS")"
 if [[ "$PID_BOTH" != "$I2PD_PID" ]]; then

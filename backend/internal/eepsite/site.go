@@ -762,20 +762,34 @@ func (m *Manager) syncTunnelsLocked() error {
 		if !s.Running || m.live[s.ID] == nil || s.LocalPort <= 0 {
 			continue
 		}
-		keep = append(keep, tunnels.Tunnel{
-			Name:             tunnelName(s.Slug),
-			Type:             "http",
-			Host:             "127.0.0.1",
-			Port:             fmt.Sprintf("%d", s.LocalPort),
-			Keys:             s.Keys,
-			InboundLength:    s.InboundLength,
-			OutboundLength:   s.OutboundLength,
-			InboundQuantity:  s.InboundQuantity,
-			OutboundQuantity: s.OutboundQuantity,
-			SignatureType:    "7",
-		})
+		keep = append(keep, m.eepsiteTunnelLocked(s))
 	}
 	return tunnels.Save(m.tunnelsPath, keep)
+}
+
+// eepsiteTunnelLocked builds the HTTP server tunnel for a running eepsite.
+// host/port/keys are what i2pd uses to forward inbound streams. address and
+// destination are written so the section records the loopback bind and the
+// site's own .b32.i2p address; i2pd ignores destination on server tunnels and
+// loads the destination from the keys file instead.
+func (m *Manager) eepsiteTunnelLocked(s Site) tunnels.Tunnel {
+	tun := tunnels.Tunnel{
+		Name:             tunnelName(s.Slug),
+		Type:             "http",
+		Address:          "127.0.0.1",
+		Host:             "127.0.0.1",
+		Port:             fmt.Sprintf("%d", s.LocalPort),
+		Keys:             s.Keys,
+		InboundLength:    s.InboundLength,
+		OutboundLength:   s.OutboundLength,
+		InboundQuantity:  s.InboundQuantity,
+		OutboundQuantity: s.OutboundQuantity,
+		SignatureType:    "7",
+	}
+	if info, err := destkeys.ParseFile(filepath.Join(m.keysDir, s.Keys)); err == nil {
+		tun.Destination = info.B32
+	}
+	return tun
 }
 
 func (m *Manager) keyInUseByOtherLocked(keys, exceptID string) bool {
