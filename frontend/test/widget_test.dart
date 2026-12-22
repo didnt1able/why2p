@@ -1680,6 +1680,49 @@ void main() {
     expect(find.text('HTTP proxy'), findsOneWidget);
   });
 
+  testWidgets('logs sidebar item has no count badge', (tester) async {
+    tester.view.physicalSize = const Size(1500, 1100);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = AppController(demo: true);
+    await controller.boot();
+    await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(
+      controller.logs.where(
+        (line) => line.level == 'warn' || line.level == 'error',
+      ),
+      isNotEmpty,
+    );
+    expect(find.byKey(const Key('nav-logs')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-logs')),
+        matching: find.text('Logs'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('nav-count-logs')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-logs')),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Text && widget.data != 'Logs',
+        ),
+      ),
+      findsNothing,
+    );
+    expect(find.byKey(const Key('nav-count-torrents')), findsOneWidget);
+    expect(find.byKey(const Key('nav-count-eepsites')), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('addressbook table, source filters, and subscriptions rail', (
     tester,
   ) async {

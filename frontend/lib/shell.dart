@@ -430,10 +430,6 @@ class _Sidebar extends StatelessWidget {
   }
 
   String? _badge(String id) {
-    if (id == 'logs') {
-      final n = controller.logAlertCount;
-      return n == 0 ? null : '$n';
-    }
     if (id == 'torrents') {
       final n = controller.activeTorrentCount;
       return n == 0 ? null : '$n';
@@ -488,6 +484,7 @@ class _NavTile extends StatelessWidget {
                   Expanded(child: Text(item.label)),
                   if (badge != null)
                     Container(
+                      key: Key('nav-count-${item.id}'),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 7,
                         vertical: 2,

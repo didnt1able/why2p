@@ -71,10 +71,6 @@ class AppController extends ChangeNotifier {
   Timer? _poll;
   bool _quitting = false;
 
-  int get logAlertCount => logs
-      .where((line) => line.level == 'warn' || line.level == 'error')
-      .length;
-
   int get activeTorrentCount => torrents.where((item) {
     final state = '${item['state'] ?? ''}'.toLowerCase();
     return state != 'paused' && state != 'stopped' && state != 'idle';
