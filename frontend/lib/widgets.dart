@@ -296,6 +296,18 @@ class MetricTile extends StatelessWidget {
   }
 }
 
+Future<void> copyWithFeedback(
+  BuildContext context,
+  String value, {
+  String? message,
+}) async {
+  await Clipboard.setData(ClipboardData(text: value));
+  if (!context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  messenger.clearSnackBars();
+  messenger.showSnackBar(SnackBar(content: Text(message ?? 'Copied $value')));
+}
+
 class CopyChip extends StatelessWidget {
   const CopyChip({super.key, required this.label, required this.value});
   final String label;
@@ -306,13 +318,94 @@ class CopyChip extends StatelessWidget {
     return ActionChip(
       avatar: const Icon(Icons.copy, size: 16),
       label: Text('$label  $value'),
-      onPressed: () async {
-        await Clipboard.setData(ClipboardData(text: value));
-        if (context.mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text('Copied $value')));
-        }
-      },
+      onPressed: () => copyWithFeedback(context, value),
+    );
+  }
+}
+
+class StatusPill extends StatelessWidget {
+  const StatusPill({super.key, required this.label, this.ok = true, this.icon});
+  final String label;
+  final bool ok;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = ok ? const Color(0xFF2E7D57) : scheme.outline;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 6),
+          ] else ...[
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 8),
+          ],
+          Text(label, style: Theme.of(context).textTheme.labelLarge),
+        ],
+      ),
+    );
+  }
+}
+
+class UnsavedChangesBanner extends StatelessWidget {
+  const UnsavedChangesBanner({
+    super.key,
+    required this.message,
+    required this.onDiscard,
+    required this.onSave,
+    this.saveLabel = 'Save & restart',
+  });
+  final String message;
+  final VoidCallback onDiscard;
+  final VoidCallback onSave;
+  final String saveLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      key: const Key('unsaved-changes-banner'),
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF4D6),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE0B15A)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.warning_amber_rounded, color: Color(0xFF9A6B12)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(message, style: TextStyle(color: scheme.onSurface)),
+          ),
+          TextButton(
+            key: const Key('unsaved-discard'),
+            onPressed: onDiscard,
+            child: const Text('Discard'),
+          ),
+          const SizedBox(width: 4),
+          FilledButton(
+            key: const Key('unsaved-save'),
+            onPressed: onSave,
+            child: Text(saveLabel),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -354,27 +447,60 @@ class PageFrame extends StatelessWidget {
     super.key,
     required this.title,
     required this.child,
+    this.subtitle,
     this.actions,
+    this.banner,
   });
   final String title;
+  final String? subtitle;
   final Widget child;
   final List<Widget>? actions;
+  final Widget? banner;
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: Theme.of(context).textTheme.headlineMedium),
-              const Spacer(),
-              ...?actions,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
+                    if (subtitle != null && subtitle!.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        subtitle!,
+                        style: Theme.of(context).textTheme.bodyMedium
+                            ?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (actions != null && actions!.isNotEmpty)
+                Flexible(
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: actions!,
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 16),
+          ?banner,
           Expanded(child: child),
         ],
       ),

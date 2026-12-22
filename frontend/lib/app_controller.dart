@@ -67,8 +67,18 @@ class AppController extends ChangeNotifier {
   ThemeMode themeMode = ThemeMode.system;
   String accent = 'teal';
   bool ephemeralBrowser = false;
+  bool logsLive = false;
   Timer? _poll;
   bool _quitting = false;
+
+  int get logAlertCount => logs
+      .where((line) => line.level == 'warn' || line.level == 'error')
+      .length;
+
+  int get activeTorrentCount => torrents.where((item) {
+    final state = '${item['state'] ?? ''}'.toLowerCase();
+    return state != 'paused' && state != 'stopped' && state != 'idle';
+  }).length;
 
   Future<void> boot() async {
     if (demo) {
@@ -417,6 +427,43 @@ class AppController extends ChangeNotifier {
         ),
       ];
       status.config.ifname = 'wg0';
+      status.config.addressbookDefaultUrl = 'http://shx5vqsw7usdaunyzr2qmes2fq37oumybpudrd4jjj4e4vk4uusa.b32.i2p/hosts.txt';
+      status.config.addressbookSubscriptions = 'http://reg.i2p/hosts.txt,http://identiguy.i2p/hosts.txt,http://stats.i2p/cgi-bin/newhosts.txt';
+      status.config.httpproxy = ServiceConfig(
+        enabled: true,
+        address: '127.0.0.1',
+        port: 4444,
+      );
+      status.config.socksproxy = ServiceConfig(
+        enabled: true,
+        address: '127.0.0.1',
+        port: 4447,
+      );
+      status.config.sam = ServiceConfig(
+        enabled: true,
+        address: '127.0.0.1',
+        port: 7656,
+      );
+      status.config.i2cp = ServiceConfig(
+        enabled: false,
+        address: '127.0.0.1',
+        port: 7654,
+      );
+      status.config.bob = ServiceConfig(
+        enabled: false,
+        address: '127.0.0.1',
+        port: 2827,
+      );
+      status.config.i2pcontrol = ServiceConfig(
+        enabled: true,
+        address: '127.0.0.1',
+        port: 7650,
+      );
+      status.config.webconsole = ServiceConfig(
+        enabled: true,
+        address: '127.0.0.1',
+        port: 7070,
+      );
       torrents = [
         {
           'id': 'demo',
@@ -517,8 +564,35 @@ class AppController extends ChangeNotifier {
           : status.config.port;
       diagnosticsUpnp = status.config.upnp;
       logs = [
-        LogLine(raw: 'WARN SAM bridge ready on 127.0.0.1:7656', level: 'warn'),
+        LogLine(
+          raw: '18:41:02@router/info - Router started, version 2.58.0',
+          level: 'info',
+        ),
+        LogLine(
+          raw: '18:41:03@netdb/info - Loaded 2,391 router infos from netDb',
+          level: 'info',
+        ),
+        LogLine(
+          raw: '18:41:05@httpproxy/info - HTTP proxy listening on 127.0.0.1:4444',
+          level: 'info',
+        ),
+        LogLine(
+          raw: '18:41:07@socks/info - SOCKS proxy listening on 127.0.0.1:4447',
+          level: 'info',
+        ),
+        LogLine(
+          raw: '18:41:08@sam/info - SAM bridge ready on 127.0.0.1:7656',
+          level: 'info',
+        ),
+        LogLine(
+          raw: '18:41:19@tunnel/warn - Build request expired (inbound), rebuilding',
+          level: 'warn',
+        ),
         LogLine(raw: 'INFO Router ready', level: 'info'),
+        LogLine(
+          raw: '19:34:17@ntcp2/error - Failed to connect to peer: connection refused',
+          level: 'error',
+        ),
       ];
       notifyListeners();
       return;
@@ -712,11 +786,22 @@ class AppController extends ChangeNotifier {
       error = null;
       await refreshTorrents();
       await refreshNatPMP();
+      if (logsLive) {
+        try {
+          logs = await client.logs();
+        } catch (_) {}
+      }
     } catch (e) {
       error = '$e';
     }
     notifyListeners();
   }
+
+  void setLogsLive(bool value) {
+    logsLive = value;
+  }
+
+  void markChanged() => notifyListeners();
 
   Future<void> _trayLoop() async {
     while (!_quitting) {
@@ -941,6 +1026,54 @@ class AppController extends ChangeNotifier {
       return;
     }
     await run((api) => api.removeHost(host));
+  }
+
+  Future<void> addHost(String host, String destination) async {
+    final name = host.trim();
+    final dest = destination.trim();
+    if (name.isEmpty || dest.isEmpty) return;
+    if (demo) {
+      hosts = [
+        ...hosts.where((e) => e.host != name),
+        AddressEntry(host: name, destination: dest, source: 'local'),
+      ];
+      notifyListeners();
+      return;
+    }
+    await run((api) => api.addHost(name, dest));
+  }
+
+  List<String> get subscriptionUrls {
+    return status.config.addressbookSubscriptions
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+  }
+
+  Future<void> saveSubscriptionList(List<String> urls) async {
+    final cleaned = [
+      for (final url in urls)
+        if (url.trim().isNotEmpty) url.trim(),
+    ];
+    status.config.addressbookSubscriptions = cleaned.join(',');
+    if (demo) {
+      notifyListeners();
+      return;
+    }
+    await run(
+      (api) =>
+          api.saveSubscriptions(status.config.addressbookDefaultUrl, cleaned),
+    );
+  }
+
+  Future<void> clearLogBuffer() async {
+    if (demo) {
+      logs = [];
+      notifyListeners();
+      return;
+    }
+    await run((api) => api.clearLogs());
   }
 
   Future<void> run(Future<void> Function(ApiClient api) action) async {

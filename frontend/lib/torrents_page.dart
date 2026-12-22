@@ -178,6 +178,7 @@ class _TorrentsPageState extends State<TorrentsPage> {
     final scheme = Theme.of(context).colorScheme;
     return PageFrame(
       title: 'Torrents',
+      subtitle: 'I2P-only torrents over SAMv3, with local download controls.',
       actions: [
         Chip(
           key: const Key('sam-badge'),

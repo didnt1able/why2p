@@ -36,6 +36,7 @@ class _EepsitesPageState extends State<EepsitesPage> {
   Widget build(BuildContext context) {
     return PageFrame(
       title: 'Eepsites',
+      subtitle: 'Host local sites on I2P and manage destination keys.',
       actions: [
         if (tab == 0)
           FilledButton.icon(
@@ -568,8 +569,10 @@ class _EepsitesPageState extends State<EepsitesPage> {
                 spacing: 8,
                 children: [
                   FilledButton(
-                    onPressed: () => Clipboard.setData(
-                      ClipboardData(text: '${helper['payload'] ?? ''}'),
+                    onPressed: () => copyWithFeedback(
+                      context,
+                      '${helper['payload'] ?? ''}',
+                      message: 'Copied payload',
                     ),
                     child: const Text('Copy payload'),
                   ),
