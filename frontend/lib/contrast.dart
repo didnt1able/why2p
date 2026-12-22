@@ -96,13 +96,6 @@ class ContrastPalette {
     return (fg: fg, bg: fg.withValues(alpha: dark ? 0.24 : 0.12));
   }
 
-  static double logBarAlpha(BuildContext context, double ratio) {
-    final dark = isDark(context);
-    final min = dark ? 0.62 : 0.35;
-    final span = dark ? 0.38 : 0.50;
-    return min + span * ratio.clamp(0.0, 1.0);
-  }
-
   static Color hopTrack(ColorScheme scheme) {
     if (scheme.brightness != Brightness.dark) {
       return scheme.surfaceContainerHighest;

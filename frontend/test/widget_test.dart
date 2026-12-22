@@ -1745,7 +1745,8 @@ void main() {
 
     await tester.tap(find.byKey(const Key('logs-pause')));
     await tester.pump();
-    expect(find.text('Resume'), findsOneWidget);
+    expect(find.text('Resume live logs'), findsWidgets);
+    expect(find.byKey(const Key('logs-resume-live')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('nav-settings')));
     await tester.pump();

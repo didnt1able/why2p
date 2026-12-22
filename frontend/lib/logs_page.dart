@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -17,6 +18,8 @@ class LogsPage extends StatefulWidget {
 }
 
 class _LogsPageState extends State<LogsPage> {
+  static const _pauseThreshold = 32.0;
+
   final query = TextEditingController();
   final scroll = ScrollController();
   String level = 'all';
@@ -24,6 +27,8 @@ class _LogsPageState extends State<LogsPage> {
   bool following = true;
   bool autoScroll = true;
   bool wrapLines = false;
+  bool _programmaticScroll = false;
+  bool _userScroll = false;
   Timer? _timer;
   DateTime? _updatedAt;
   String _lastLogs = '';
@@ -43,6 +48,7 @@ class _LogsPageState extends State<LogsPage> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       widget.controller.refreshLogs();
+      _jumpToBottom();
     });
   }
 
@@ -66,11 +72,84 @@ class _LogsPageState extends State<LogsPage> {
     _updatedAt = DateTime.now();
     setState(() {});
     if (autoScroll && following) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!scroll.hasClients) return;
-        scroll.jumpTo(scroll.position.maxScrollExtent);
-      });
+      _jumpToBottom();
     }
+  }
+
+  void _jumpToBottom({int remaining = 4}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !scroll.hasClients || !following || !autoScroll) return;
+      _programmaticScroll = true;
+      final target = scroll.position.maxScrollExtent;
+      if ((scroll.position.pixels - target).abs() > 0.5) {
+        scroll.jumpTo(target);
+      }
+      _programmaticScroll = false;
+      if (remaining > 0) {
+        _jumpToBottom(remaining: remaining - 1);
+      }
+    });
+  }
+
+  bool _onScrollNotification(ScrollNotification notification) {
+    if (_programmaticScroll) return false;
+    if (notification.metrics.axis != Axis.vertical) return false;
+    if (notification is UserScrollNotification) {
+      _userScroll = notification.direction != ScrollDirection.idle;
+    }
+    final dragged =
+        notification is ScrollUpdateNotification &&
+        notification.dragDetails != null;
+    final userUpdate = notification is ScrollUpdateNotification && _userScroll;
+    final userEnded =
+        notification is ScrollEndNotification &&
+        (notification.dragDetails != null || _userScroll);
+    if (dragged || userUpdate || userEnded) {
+      _pauseIfScrolledAway();
+    }
+    if (notification is UserScrollNotification &&
+        notification.direction == ScrollDirection.idle) {
+      _userScroll = false;
+    }
+    return false;
+  }
+
+  bool _onScrollMetrics(ScrollMetricsNotification notification) {
+    if (_programmaticScroll) return false;
+    if (notification.metrics.axis != Axis.vertical) return false;
+    if (following &&
+        autoScroll &&
+        notification.metrics.maxScrollExtent - notification.metrics.pixels >
+            0.5) {
+      _jumpToBottom();
+    }
+    return false;
+  }
+
+  void _pauseIfScrolledAway() {
+    if (!following || !scroll.hasClients) return;
+    final position = scroll.position;
+    if (position.maxScrollExtent - position.pixels > _pauseThreshold) {
+      _pauseLive();
+    }
+  }
+
+  void _pauseLive() {
+    if (!following && !autoScroll) return;
+    setState(() {
+      following = false;
+      autoScroll = false;
+    });
+    widget.controller.setLogsLive(false);
+  }
+
+  void _resumeLive() {
+    setState(() {
+      following = true;
+      autoScroll = true;
+    });
+    widget.controller.setLogsLive(true);
+    _jumpToBottom();
   }
 
   List<ParsedLogLine> get _parsed => [
@@ -156,12 +235,9 @@ class _LogsPageState extends State<LogsPage> {
         ),
         OutlinedButton.icon(
           key: const Key('logs-pause'),
-          onPressed: () {
-            setState(() => following = !following);
-            widget.controller.setLogsLive(following);
-          },
+          onPressed: following ? _pauseLive : _resumeLive,
           icon: Icon(following ? Icons.pause : Icons.play_arrow, size: 18),
-          label: Text(following ? 'Pause' : 'Resume'),
+          label: Text(following ? 'Pause' : 'Resume live logs'),
         ),
         OutlinedButton.icon(
           key: const Key('log-export'),
@@ -286,17 +362,39 @@ class _LogsPageState extends State<LogsPage> {
             _tableHeader(),
             const Divider(height: 1),
             Expanded(
-              child: SelectionArea(
-                key: const Key('log-selection'),
-                child: visible.isEmpty
-                    ? const Center(
-                        child: Text('No log lines match these filters.'),
-                      )
-                    : ListView.builder(
-                        controller: scroll,
-                        itemCount: visible.length,
-                        itemBuilder: (context, i) => _logRow(visible[i]),
+              child: Stack(
+                children: [
+                  SelectionArea(
+                    key: const Key('log-selection'),
+                    child: visible.isEmpty
+                        ? const Center(
+                            child: Text('No log lines match these filters.'),
+                          )
+                        : NotificationListener<ScrollMetricsNotification>(
+                            onNotification: _onScrollMetrics,
+                            child: NotificationListener<ScrollNotification>(
+                              onNotification: _onScrollNotification,
+                              child: ListView.builder(
+                                key: const Key('logs-list'),
+                                controller: scroll,
+                                itemCount: visible.length,
+                                itemBuilder: (context, i) =>
+                                    _logRow(visible[i]),
+                              ),
+                            ),
+                          ),
+                  ),
+                  if (!following)
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: 12,
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: _resumeLiveButton(),
                       ),
+                    ),
+                ],
               ),
             ),
             const Divider(height: 1),
@@ -318,7 +416,13 @@ class _LogsPageState extends State<LogsPage> {
                     key: const Key('logs-autoscroll'),
                     label: const Text('Auto-scroll'),
                     selected: autoScroll,
-                    onSelected: (v) => setState(() => autoScroll = v),
+                    onSelected: (v) {
+                      if (v) {
+                        _resumeLive();
+                      } else {
+                        _pauseLive();
+                      }
+                    },
                   ),
                   const SizedBox(width: 8),
                   FilterChip(
@@ -333,6 +437,26 @@ class _LogsPageState extends State<LogsPage> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _resumeLiveButton() {
+    final scheme = Theme.of(context).colorScheme;
+    return FilledButton.icon(
+      key: const Key('logs-resume-live'),
+      onPressed: _resumeLive,
+      style: FilledButton.styleFrom(
+        backgroundColor: scheme.primary,
+        foregroundColor: scheme.onPrimary,
+        disabledBackgroundColor: scheme.primary,
+        disabledForegroundColor: scheme.onPrimary,
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        elevation: 3,
+        shadowColor: scheme.shadow.withValues(alpha: 0.45),
+        shape: const StadiumBorder(),
+      ),
+      icon: const Icon(Icons.play_arrow, size: 18),
+      label: const Text('Resume live logs'),
     );
   }
 
@@ -472,56 +596,8 @@ class _LogsPageState extends State<LogsPage> {
     List<ParsedLogLine> alerts,
     Map<String, List<ParsedLogLine>> grouped,
   ) {
-    final buckets = List<int>.filled(12, 0);
-    for (var i = 0; i < widget.controller.logs.length; i++) {
-      buckets[i % 12]++;
-    }
-    final maxBucket = buckets.fold<int>(1, (a, b) => a > b ? a : b);
     return ListView(
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Log volume',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 72,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      for (final value in buckets)
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 2),
-                            child: Container(
-                              height: 8 + 64 * (value / maxBucket),
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.primary
-                                    .withValues(
-                                      alpha: ContrastPalette.logBarAlpha(
-                                        context,
-                                        value / maxBucket,
-                                      ),
-                                    ),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
