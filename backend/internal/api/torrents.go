@@ -75,12 +75,35 @@ func (s *Server) handleTorrents(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"path": path})
 	case path == "pick" && r.Method == http.MethodPost:
 		kind := r.URL.Query().Get("kind")
-		picked, err := pickPath(kind)
+		picked, err := pickPath(kind, r.URL.Query().Get("name"))
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"path": picked})
+	case path == "magnet" && r.Method == http.MethodGet:
+		id := r.URL.Query().Get("id")
+		uri, err := s.Torrents.MagnetURI(id)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"magnet": uri})
+	case path == "export" && r.Method == http.MethodPost:
+		var body struct {
+			ID   string `json:"id"`
+			Path string `json:"path"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		saved, err := s.Torrents.ExportTorrent(body.ID, body.Path)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"path": saved})
 	case path == "sam" && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, s.samStatus())
 	case path == "sam/enable" && r.Method == http.MethodPost:
@@ -299,10 +322,16 @@ func tcpReady(addr string) bool {
 	return listenport.PortListening(port)
 }
 
-func pickPath(kind string) (string, error) {
+func pickPath(kind, name string) (string, error) {
 	args := []string{"--file-selection"}
 	if kind == "directory" {
 		args = append(args, "--directory")
+	}
+	if kind == "save" {
+		args = append(args, "--save", "--confirm-overwrite")
+		if strings.TrimSpace(name) != "" {
+			args = append(args, "--filename="+name)
+		}
 	}
 	if _, err := exec.LookPath("zenity"); err == nil {
 		out, err := exec.Command("zenity", args...).Output()
@@ -316,7 +345,14 @@ func pickPath(kind string) (string, error) {
 		if kind == "directory" {
 			flag = "--getexistingdirectory"
 		}
-		out, err := exec.Command("kdialog", flag).Output()
+		kargs := []string{flag}
+		if kind == "save" {
+			kargs = []string{"--getsavefilename"}
+			if strings.TrimSpace(name) != "" {
+				kargs = append(kargs, name)
+			}
+		}
+		out, err := exec.Command("kdialog", kargs...).Output()
 		if err != nil {
 			return "", err
 		}

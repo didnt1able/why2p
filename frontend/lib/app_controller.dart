@@ -427,6 +427,9 @@ class AppController extends ChangeNotifier {
           'ratio': 0.2,
           'peers': 3,
           'tracker': 'tracker2.postman.i2p',
+          'infoHash': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          'magnet': 'magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&dn=I2P+Guide&tr=http%3A%2F%2Ftracker2.postman.i2p%2Fannounce.php',
+          'metainfoAvailable': true,
           'state': 'downloading',
           'error': 'Tracker not responding · retrying automatically',
         },
@@ -440,6 +443,9 @@ class AppController extends ChangeNotifier {
           'ratio': 0.1,
           'peers': 11,
           'tracker': 'tracker2.postman.i2p',
+          'infoHash': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+          'magnet': 'magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb&dn=I2P+Update+2.5.1&tr=http%3A%2F%2Ftracker2.postman.i2p%2Fannounce.php',
+          'metainfoAvailable': false,
           'state': 'downloading',
         },
         {
@@ -452,6 +458,9 @@ class AppController extends ChangeNotifier {
           'ratio': 1.4,
           'peers': 2,
           'tracker': 'tracker2.postman.i2p',
+          'infoHash': 'cccccccccccccccccccccccccccccccccccccccc',
+          'magnet': 'magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc&dn=Desktop+notes&tr=http%3A%2F%2Ftracker2.postman.i2p%2Fannounce.php',
+          'metainfoAvailable': true,
           'state': 'seeding',
         },
         {
@@ -464,6 +473,9 @@ class AppController extends ChangeNotifier {
           'ratio': 0.3,
           'peers': 0,
           'tracker': 'tracker2.postman.i2p',
+          'infoHash': 'dddddddddddddddddddddddddddddddddddddddd',
+          'magnet': 'magnet:?xt=urn:btih:dddddddddddddddddddddddddddddddddddddddd&dn=Router+handbook&tr=http%3A%2F%2Ftracker2.postman.i2p%2Fannounce.php',
+          'metainfoAvailable': true,
           'state': 'paused',
         },
       ];
@@ -1326,6 +1338,75 @@ class AppController extends ChangeNotifier {
     await api!.torrentRemove(id);
     await refreshTorrents();
     notifyListeners();
+  }
+
+  Map<String, dynamic>? torrentById(String id) {
+    for (final item in torrents) {
+      if ('${item['id']}' == id) return item;
+    }
+    return null;
+  }
+
+  String torrentName(Map<String, dynamic> item) =>
+      '${item['name'] ?? item['id'] ?? ''}';
+
+  String torrentInfoHash(Map<String, dynamic> item) =>
+      '${item['infoHash'] ?? ''}'.trim();
+
+  String torrentMagnet(Map<String, dynamic> item) {
+    final existing = '${item['magnet'] ?? ''}'.trim();
+    if (existing.startsWith('magnet:?')) return existing;
+    final hash = torrentInfoHash(item);
+    if (hash.isEmpty) return '';
+    final name = torrentName(item);
+    final tracker = '${item['tracker'] ?? ''}'.trim();
+    final params = <String, String>{
+      'xt': 'urn:btih:$hash',
+      if (name.isNotEmpty) 'dn': name,
+      if (tracker.isNotEmpty)
+        'tr': tracker.contains('://')
+            ? tracker
+            : 'http://$tracker/announce.php',
+    };
+    return 'magnet:?${params.entries.map((e) => '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value)}').join('&')}';
+  }
+
+  bool torrentMetainfoAvailable(Map<String, dynamic> item) {
+    if (item['metainfoAvailable'] == true) return true;
+    if (item['metainfoAvailable'] == false) return false;
+    return torrentInfoHash(item).isNotEmpty;
+  }
+
+  Future<String> copyTorrentValue(String label, String value) async {
+    if (value.trim().isEmpty) return '$label is not available';
+    return 'Copied $label';
+  }
+
+  Future<String?> pickTorrentExportPath(String fileName) async {
+    if (demo) return null;
+    try {
+      final picked = await api!.pickTorrentPath(kind: 'save', name: fileName);
+      final path = '${picked['path'] ?? ''}'.trim();
+      if (path.isEmpty) return null;
+      return path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String> exportTorrentFile(String id, String path) async {
+    final item = torrentById(id);
+    if (item == null) return 'Torrent not found';
+    if (!torrentMetainfoAvailable(item)) {
+      return 'Torrent metadata is not available yet';
+    }
+    final dest = path.trim();
+    if (dest.isEmpty) return 'Choose a path to export the .torrent file';
+    if (demo) {
+      return 'Exported ${dest.split('/').last}';
+    }
+    await api!.exportTorrent(id, dest);
+    return 'Exported ${dest.split('/').last}';
   }
 
   Future<void> setTorrentDownloadDir(String path) async {

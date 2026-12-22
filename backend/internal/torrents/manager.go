@@ -29,8 +29,10 @@ type Record struct {
 	Tracker   string  `json:"tracker"`
 	State     string  `json:"state"`
 	Error     string  `json:"error,omitempty"`
-	SavePath  string  `json:"savePath"`
-	Private   bool    `json:"private"`
+	SavePath           string `json:"savePath"`
+	Private            bool   `json:"private"`
+	Magnet             string `json:"magnet,omitempty"`
+	MetainfoAvailable  bool   `json:"metainfoAvailable"`
 }
 
 type item struct {
@@ -826,7 +828,79 @@ func (m *Manager) ping() {
 
 func (it *item) public() Record {
 	it.recompute()
-	return it.Record
+	rec := it.Record
+	rec.Magnet = it.magnetURI()
+	rec.MetainfoAvailable = it.metainfoAvailable()
+	return rec
+}
+
+func (m *Manager) MagnetURI(id string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	it := m.byID(id)
+	if it == nil {
+		return "", fmt.Errorf("torrent not found")
+	}
+	uri := it.magnetURI()
+	if uri == "" {
+		return "", fmt.Errorf("magnet link is not available")
+	}
+	return uri, nil
+}
+
+func (m *Manager) TorrentBytes(id string) ([]byte, string, error) {
+	m.mu.Lock()
+	it := m.byID(id)
+	if it == nil {
+		m.mu.Unlock()
+		return nil, "", fmt.Errorf("torrent not found")
+	}
+	path := it.TorrentFile
+	name := it.Name
+	m.mu.Unlock()
+	if strings.TrimSpace(path) == "" {
+		return nil, "", fmt.Errorf("torrent metadata is not available yet")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, "", fmt.Errorf("torrent metadata is not available yet")
+	}
+	if len(data) == 0 {
+		return nil, "", fmt.Errorf("torrent metadata is not available yet")
+	}
+	return data, name, nil
+}
+
+func (m *Manager) ExportTorrent(id, dest string) (string, error) {
+	dest = strings.TrimSpace(dest)
+	if dest == "" {
+		return "", fmt.Errorf("export path is empty")
+	}
+	data, name, err := m.TorrentBytes(id)
+	if err != nil {
+		return "", err
+	}
+	if !strings.HasSuffix(strings.ToLower(dest), ".torrent") {
+		dest += ".torrent"
+	}
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil && filepath.Dir(dest) != "." {
+		return "", err
+	}
+	if err := os.WriteFile(dest, data, 0o644); err != nil {
+		return "", err
+	}
+	if name == "" {
+		name = filepath.Base(dest)
+	}
+	return dest, nil
+}
+
+func SuggestedTorrentFileName(name string) string {
+	name = safeName(name)
+	if !strings.HasSuffix(strings.ToLower(name), ".torrent") {
+		name += ".torrent"
+	}
+	return name
 }
 
 func (it *item) recompute() {

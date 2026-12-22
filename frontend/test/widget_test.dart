@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -978,6 +979,142 @@ void main() {
     expect(find.byKey(const Key('torrent-path-field')), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pump();
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('torrents right-click copies fields and exports metainfo', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 2000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = AppController(demo: true);
+    await controller.boot();
+    await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byIcon(Icons.download_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+          return null;
+        }
+        if (call.method == 'Clipboard.getData') {
+          return <String, dynamic>{'text': copied};
+        }
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      );
+    });
+
+    expect(controller.torrentExpanded('demo'), isFalse);
+    await tester.tap(
+      find.byKey(const Key('torrent-card-demo')),
+      buttons: kSecondaryButton,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(controller.torrentExpanded('demo'), isFalse);
+    expect(find.byKey(const Key('torrent-menu-copy-demo')), findsOneWidget);
+    expect(find.text('Copy'), findsOneWidget);
+    expect(find.byKey(const Key('torrent-export-demo')), findsOneWidget);
+    expect(find.text('Export .torrent…'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('torrent-menu-copy-demo')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('torrent-copy-name-demo')), findsOneWidget);
+    expect(find.byKey(const Key('torrent-copy-hash-demo')), findsOneWidget);
+    expect(find.byKey(const Key('torrent-copy-magnet-demo')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('torrent-copy-name-demo')));
+    await tester.pumpAndSettle();
+    expect(copied, 'I2P Guide');
+    expect(find.text('Copied name'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const Key('torrent-card-demo')),
+      buttons: kSecondaryButton,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('torrent-menu-copy-demo')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('torrent-copy-hash-demo')));
+    await tester.pumpAndSettle();
+    expect(copied, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+    expect(find.text('Copied info hash'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const Key('torrent-card-demo')),
+      buttons: kSecondaryButton,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('torrent-menu-copy-demo')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('torrent-copy-magnet-demo')));
+    await tester.pumpAndSettle();
+    expect(
+      copied,
+      contains('magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+    );
+    expect(find.text('Copied magnet link'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const Key('torrent-card-demo')),
+      buttons: kSecondaryButton,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('torrent-export-demo')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Export .torrent'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('torrent-path-field')))
+          .controller!
+          .text,
+      contains('I2P Guide.torrent'),
+    );
+    await tester.tap(find.byKey(const Key('torrent-path-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('Exported I2P Guide.torrent'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const Key('torrent-card-demo-update')),
+      buttons: kSecondaryButton,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Export .torrent… (metadata pending)'), findsOneWidget);
+    final pendingExport = tester.widget<MenuItemButton>(
+      find.byKey(const Key('torrent-export-demo-update')),
+    );
+    expect(pendingExport.onPressed, isNull);
+    expect(controller.torrentExpanded('demo-update'), isFalse);
+
+    await tester.tap(find.byKey(const Key('torrent-toggle-demo')));
+    await tester.pump();
+    expect(controller.torrentExpanded('demo'), isTrue);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));
