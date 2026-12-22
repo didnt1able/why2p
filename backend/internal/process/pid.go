@@ -35,16 +35,22 @@ func processAlive(pid int) bool {
 }
 
 func looksLikeI2PD(pid int, binary string) bool {
-	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
-	if err != nil {
-		return false
+	deadline := time.Now().Add(400 * time.Millisecond)
+	for {
+		raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+		cmd := strings.TrimSpace(strings.ReplaceAll(string(raw), "\x00", " "))
+		if err == nil && cmd != "" {
+			base := filepath.Base(binary)
+			if base != "" && strings.Contains(cmd, base) {
+				return true
+			}
+			return strings.Contains(cmd, "i2pd")
+		}
+		if time.Now().After(deadline) || !processAlive(pid) {
+			return false
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	cmd := strings.ReplaceAll(string(raw), "\x00", " ")
-	base := filepath.Base(binary)
-	if base != "" && strings.Contains(cmd, base) {
-		return true
-	}
-	return strings.Contains(cmd, "i2pd")
 }
 
 func (m *Manager) livePIDFile() int {

@@ -62,6 +62,9 @@ func TestStartStopAndCrash(t *testing.T) {
 		t.Fatalf("state after stop: %s", m.Snapshot().State)
 	}
 
+	if err := os.WriteFile(logPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := m.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -70,12 +73,17 @@ func TestStartStopAndCrash(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	logDeadline := time.Now().Add(2 * time.Second)
+	started := false
 	for time.Now().Before(logDeadline) {
 		raw, _ := os.ReadFile(logPath)
 		if strings.Contains(string(raw), "fake i2pd started") {
+			started = true
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	if !started {
+		t.Fatal("restarted fake i2pd did not become ready")
 	}
 	if err := m.Reload(); err != nil {
 		t.Fatal(err)
