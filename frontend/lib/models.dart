@@ -327,12 +327,16 @@ class TunnelEntry {
     this.host = '127.0.0.1',
     this.port = '',
     this.destination = '',
+    this.destinationPort = '',
     this.keys = '',
     this.inport = '',
+    this.accessList = '',
     this.inboundLength = '3',
     this.outboundLength = '3',
     this.inboundQuantity = '5',
     this.outboundQuantity = '5',
+    this.signatureType = '',
+    this.b32 = '',
     this.enabled = true,
   });
 
@@ -342,12 +346,16 @@ class TunnelEntry {
   String host;
   String port;
   String destination;
+  String destinationPort;
   String keys;
   String inport;
+  String accessList;
   String inboundLength;
   String outboundLength;
   String inboundQuantity;
   String outboundQuantity;
+  String signatureType;
+  String b32;
   bool enabled;
 
   factory TunnelEntry.fromJson(Map<String, dynamic> json) => TunnelEntry(
@@ -357,14 +365,21 @@ class TunnelEntry {
     host: '${json['host'] ?? ''}',
     port: '${json['port'] ?? ''}',
     destination: '${json['destination'] ?? ''}',
+    destinationPort:
+        '${json['destinationport'] ?? json['destinationPort'] ?? ''}',
     keys: '${json['keys'] ?? ''}',
     inport: '${json['inport'] ?? ''}',
+    accessList: '${json['accesslist'] ?? json['accessList'] ?? ''}',
     inboundLength: '${json['inboundLength'] ?? ''}',
     outboundLength: '${json['outboundLength'] ?? ''}',
     inboundQuantity: '${json['inboundQuantity'] ?? ''}',
     outboundQuantity: '${json['outboundQuantity'] ?? ''}',
+    signatureType: '${json['signaturetype'] ?? json['signatureType'] ?? ''}',
+    b32: '${json['b32'] ?? ''}',
     enabled: json['enabled'] != false,
   );
+
+  TunnelEntry copy() => TunnelEntry.fromJson(toJson());
 
   Map<String, dynamic> toJson() => {
     'name': name,
@@ -373,12 +388,16 @@ class TunnelEntry {
     'host': host,
     'port': port,
     'destination': destination,
+    'destinationport': destinationPort,
     'keys': keys,
     'inport': inport,
+    'accesslist': accessList,
     'inboundLength': inboundLength,
     'outboundLength': outboundLength,
     'inboundQuantity': inboundQuantity,
     'outboundQuantity': outboundQuantity,
+    'signaturetype': signatureType,
+    'b32': b32,
     'enabled': enabled,
   };
 }

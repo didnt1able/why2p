@@ -9,6 +9,7 @@ import 'metrics_page.dart';
 import 'models.dart';
 import 'settings_page.dart';
 import 'torrents_page.dart';
+import 'tunnels_page.dart';
 import 'widgets.dart';
 
 class AppShell extends StatefulWidget {
@@ -22,6 +23,7 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int index = 0;
   bool _trayBusy = false;
+  bool _focusRawTunnels = false;
 
   static const destinations = [
     (Icons.dashboard_outlined, Icons.dashboard, 'Dashboard'),
@@ -184,7 +186,13 @@ class _AppShellState extends State<AppShell> {
       case 1:
         return NetworkPage(controller: c);
       case 2:
-        return TunnelsPage(controller: c);
+        return TunnelsPage(
+          controller: c,
+          onOpenRawTunnels: () => setState(() {
+            index = 10;
+            _focusRawTunnels = true;
+          }),
+        );
       case 3:
         return TorrentsPage(controller: c);
       case 4:
@@ -200,7 +208,15 @@ class _AppShellState extends State<AppShell> {
       case 9:
         return BrowserPage(controller: c);
       case 10:
-        return RouterPage(controller: c);
+        return RouterPage(
+          controller: c,
+          focusRawTunnels: _focusRawTunnels,
+          onRawTunnelsFocused: () {
+            if (_focusRawTunnels) {
+              setState(() => _focusRawTunnels = false);
+            }
+          },
+        );
       case 11:
         return LogsPage(controller: c);
       default:
@@ -1020,372 +1036,6 @@ class _NetworkPageState extends State<NetworkPage> {
   }
 }
 
-class TunnelsPage extends StatefulWidget {
-  const TunnelsPage({super.key, required this.controller});
-  final AppController controller;
-
-  @override
-  State<TunnelsPage> createState() => _TunnelsPageState();
-}
-
-class _TunnelsPageState extends State<TunnelsPage> {
-  final Map<String, bool> _pendingEnabled = {};
-
-  @override
-  Widget build(BuildContext context) {
-    final controller = widget.controller;
-    return PageFrame(
-      title: 'Tunnels',
-      actions: [
-        FilledButton.icon(
-          onPressed: () => _edit(context, TunnelEntry()),
-          icon: const Icon(Icons.add),
-          label: const Text('Add tunnel'),
-        ),
-      ],
-      child: ListView(
-        children: [
-          Text(
-            'One-click presets',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Apply turns a tunnel on, or off when it is already on. A disabled tunnel stays in this list and is left out of the file i2pd loads until you enable it again.',
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              for (final preset in controller.tunnelPresets)
-                SizedBox(
-                  width: 250,
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${preset['name']}',
-                            key: Key('tunnel-preset-${preset['id']}'),
-                            style: Theme.of(context).textTheme.titleSmall,
-                          ),
-                          const SizedBox(height: 6),
-                          Text('${preset['description'] ?? ''}'),
-                          const SizedBox(height: 10),
-                          Text(
-                            _presetState(preset),
-                            key: Key('preset-state-${preset['id']}'),
-                          ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 8,
-                            children: [
-                              FilledButton(
-                                key: Key('apply-preset-${preset['id']}'),
-                                onPressed: () async {
-                                  final msg = await controller
-                                      .applyTunnelPreset(preset);
-                                  _showFeedback(msg);
-                                },
-                                child: const Text('Apply'),
-                              ),
-                              if (preset['tunnel'] is Map)
-                                OutlinedButton(
-                                  onPressed: () => _edit(
-                                    context,
-                                    TunnelEntry.fromJson(
-                                      Map<String, dynamic>.from(
-                                        preset['tunnel'] as Map,
-                                      ),
-                                    ),
-                                  ),
-                                  child: const Text('Prefill'),
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          if (controller.tunnels.isEmpty)
-            const Text(
-              'No custom tunnels yet. Built-in HTTP and SOCKS proxies live under Services.',
-            ),
-          for (final t in controller.tunnels)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
-                  child: Column(
-                    children: [
-                      ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        minVerticalPadding: 12,
-                        title: Text('${t.name}  ·  ${t.type}'),
-                        subtitle: Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            [
-                              t.destination,
-                              t.host,
-                              t.port,
-                              t.keys,
-                            ].where((e) => e.isNotEmpty).join('  ·  '),
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 0, 8, 8),
-                        child: Row(
-                          children: [
-                            Text(
-                              t.enabled ? 'Enabled' : 'Disabled',
-                              key: Key('tunnel-state-${t.name}'),
-                            ),
-                            Switch(
-                              key: Key('tunnel-enabled-${t.name}'),
-                              value: _pendingEnabled[t.name] ?? t.enabled,
-                              onChanged: (value) => setState(
-                                () => _pendingEnabled[t.name] = value,
-                              ),
-                            ),
-                            const Spacer(),
-                            FilledButton(
-                              key: Key('apply-tunnel-${t.name}'),
-                              onPressed: () async {
-                                final enabled =
-                                    _pendingEnabled[t.name] ?? t.enabled;
-                                final msg = await controller.setTunnelEnabled(
-                                  t,
-                                  enabled,
-                                );
-                                if (mounted) {
-                                  setState(
-                                    () => _pendingEnabled.remove(t.name),
-                                  );
-                                }
-                                _showFeedback(msg);
-                              },
-                              child: const Text('Apply'),
-                            ),
-                            IconButton(
-                              onPressed: () => _edit(context, t),
-                              icon: const Icon(Icons.edit_outlined),
-                            ),
-                            IconButton(
-                              onPressed: () => controller.run(
-                                (api) => api.deleteTunnel(t.name),
-                              ),
-                              icon: const Icon(Icons.delete_outline),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  void _showFeedback(String message) {
-    if (!mounted || message.isEmpty) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.clearSnackBars();
-    messenger.showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  String _presetState(Map<String, dynamic> preset) {
-    final raw = preset['tunnel'];
-    if (raw is! Map) {
-      return widget.controller.status.config.sam.enabled
-          ? 'SAM is enabled'
-          : 'SAM is disabled';
-    }
-    final name = '${raw['name'] ?? ''}';
-    for (final tunnel in widget.controller.tunnels) {
-      if (tunnel.name == name) {
-        return tunnel.enabled ? 'Enabled' : 'Disabled';
-      }
-    }
-    return 'Not installed';
-  }
-
-  Future<void> _edit(BuildContext context, TunnelEntry tunnel) async {
-    final controller = widget.controller;
-    final name = TextEditingController(text: tunnel.name);
-    final type = ValueNotifier(tunnel.type);
-    final port = TextEditingController(text: tunnel.port);
-    final dest = TextEditingController(text: tunnel.destination);
-    final host = TextEditingController(
-      text: tunnel.host.isEmpty ? '127.0.0.1' : tunnel.host,
-    );
-    final keys = TextEditingController(text: tunnel.keys);
-    final inLen = TextEditingController(
-      text: tunnel.inboundLength.isEmpty ? '3' : tunnel.inboundLength,
-    );
-    final outLen = TextEditingController(
-      text: tunnel.outboundLength.isEmpty ? '3' : tunnel.outboundLength,
-    );
-    final inQty = TextEditingController(
-      text: tunnel.inboundQuantity.isEmpty ? '5' : tunnel.inboundQuantity,
-    );
-    final outQty = TextEditingController(
-      text: tunnel.outboundQuantity.isEmpty ? '5' : tunnel.outboundQuantity,
-    );
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(tunnel.name.isEmpty ? 'Add tunnel' : 'Edit tunnel'),
-        content: SizedBox(
-          width: 460,
-          child: SingleChildScrollView(
-            child: Column(
-              children: [
-                TextField(
-                  controller: name,
-                  decoration: const InputDecoration(labelText: 'Name'),
-                ),
-                const SizedBox(height: 8),
-                ValueListenableBuilder(
-                  valueListenable: type,
-                  builder: (_, value, _) => DropdownButtonFormField<String>(
-                    initialValue: value,
-                    items: const [
-                      DropdownMenuItem(value: 'client', child: Text('client')),
-                      DropdownMenuItem(value: 'server', child: Text('server')),
-                      DropdownMenuItem(value: 'http', child: Text('http')),
-                      DropdownMenuItem(value: 'irc', child: Text('irc')),
-                      DropdownMenuItem(value: 'socks', child: Text('socks')),
-                      DropdownMenuItem(
-                        value: 'httpproxy',
-                        child: Text('httpproxy'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'udpclient',
-                        child: Text('udpclient'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'udpserver',
-                        child: Text('udpserver'),
-                      ),
-                    ],
-                    onChanged: (v) => type.value = v ?? 'client',
-                  ),
-                ),
-                TextField(
-                  controller: port,
-                  decoration: const InputDecoration(labelText: 'Port'),
-                ),
-                TextField(
-                  controller: dest,
-                  decoration: const InputDecoration(
-                    labelText: 'Destination (.i2p / b32)',
-                  ),
-                ),
-                TextField(
-                  controller: host,
-                  decoration: const InputDecoration(labelText: 'Host'),
-                ),
-                TextField(
-                  controller: keys,
-                  decoration: const InputDecoration(labelText: 'Keys file'),
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: inLen,
-                        decoration: const InputDecoration(labelText: 'In hops'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: outLen,
-                        decoration: const InputDecoration(
-                          labelText: 'Out hops',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: inQty,
-                        decoration: const InputDecoration(
-                          labelText: 'In quantity',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: outQty,
-                        decoration: const InputDecoration(
-                          labelText: 'Out quantity',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    if (saved == true) {
-      final entry = TunnelEntry(
-        name: name.text.trim(),
-        type: type.value,
-        port: port.text.trim(),
-        destination: dest.text.trim(),
-        host: host.text.trim(),
-        address: '127.0.0.1',
-        keys: keys.text.trim(),
-        inboundLength: inLen.text.trim(),
-        outboundLength: outLen.text.trim(),
-        inboundQuantity: inQty.text.trim(),
-        outboundQuantity: outQty.text.trim(),
-        enabled: tunnel.enabled,
-      );
-      final exists = controller.tunnels.any(
-        (e) => e.name == tunnel.name && tunnel.name.isNotEmpty,
-      );
-      await controller.run(
-        (api) => exists ? api.updateTunnel(entry) : api.addTunnel(entry),
-      );
-    }
-  }
-}
-
 class AddressbookPage extends StatefulWidget {
   const AddressbookPage({super.key, required this.controller});
   final AppController controller;
@@ -1733,8 +1383,15 @@ class _BrowserPageState extends State<BrowserPage> {
 }
 
 class RouterPage extends StatefulWidget {
-  const RouterPage({super.key, required this.controller});
+  const RouterPage({
+    super.key,
+    required this.controller,
+    this.focusRawTunnels = false,
+    this.onRawTunnelsFocused,
+  });
   final AppController controller;
+  final bool focusRawTunnels;
+  final VoidCallback? onRawTunnelsFocused;
   @override
   State<RouterPage> createState() => _RouterPageState();
 }
@@ -1742,6 +1399,7 @@ class RouterPage extends StatefulWidget {
 class _RouterPageState extends State<RouterPage> {
   final rawConf = TextEditingController();
   final rawTun = TextEditingController();
+  final rawTunKey = GlobalKey();
   bool loaded = false;
 
   @override
@@ -1750,12 +1408,43 @@ class _RouterPageState extends State<RouterPage> {
     _load();
   }
 
+  @override
+  void didUpdateWidget(covariant RouterPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.focusRawTunnels) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _focusRaw());
+    }
+  }
+
+  void _focusRaw() {
+    final ctx = rawTunKey.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 250),
+      );
+    }
+    widget.onRawTunnelsFocused?.call();
+  }
+
   Future<void> _load() async {
     final api = widget.controller.api;
-    if (api == null) return;
+    if (api == null) {
+      if (widget.controller.demo) {
+        rawTun.text = '# Demo tunnels.conf\n';
+        setState(() => loaded = true);
+      }
+      if (widget.focusRawTunnels) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _focusRaw());
+      }
+      return;
+    }
     rawConf.text = await api.rawConfig();
     rawTun.text = await api.rawTunnels();
     setState(() => loaded = true);
+    if (widget.focusRawTunnels) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _focusRaw());
+    }
   }
 
   @override
@@ -1822,6 +1511,7 @@ class _RouterPageState extends State<RouterPage> {
           const SizedBox(height: 16),
           Text(
             'Raw tunnels.conf',
+            key: rawTunKey,
             style: Theme.of(context).textTheme.titleMedium,
           ),
           TextField(controller: rawTun, maxLines: 10, enabled: loaded),

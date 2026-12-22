@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"i2pd-desktop/backend/internal/config"
+	"i2pd-desktop/backend/internal/destkeys"
 	"i2pd-desktop/backend/internal/eepsite"
 	"i2pd-desktop/backend/internal/iniconf"
 	"i2pd-desktop/backend/internal/logs"
@@ -427,5 +428,64 @@ func TestTunnelPresetApplyTogglesEnabled(t *testing.T) {
 	}
 	if !s.Proc.Running() {
 		t.Fatal("put reload stopped i2pd")
+	}
+}
+
+func TestTunnelsAPIIncludesB32FromKeys(t *testing.T) {
+	s, dirs := testServer(t)
+	h := s.Handler()
+
+	info, err := destkeys.Generate(filepath.Join(dirs.I2PDData(), "website.dat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]any{
+		"name": "website", "type": "http", "host": "127.0.0.1", "port": "8080", "keys": "website.dat",
+	})
+	req := httptest.NewRequest(http.MethodPost, "/v1/tunnels", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer secret")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("tunnel add: %s", rr.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/v1/tunnels", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("tunnels get: %s", rr.Body.String())
+	}
+	if !bytes.Contains(rr.Body.Bytes(), []byte(info.B32)) {
+		t.Fatalf("missing real b32 %s: %s", info.B32, rr.Body.String())
+	}
+
+	missing, _ := json.Marshal(map[string]any{
+		"name": "pending", "type": "http", "host": "127.0.0.1", "port": "8081", "keys": "pending.dat",
+	})
+	req = httptest.NewRequest(http.MethodPost, "/v1/tunnels", bytes.NewReader(missing))
+	req.Header.Set("Authorization", "Bearer secret")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("pending tunnel add: %s", rr.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodGet, "/v1/tunnels", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	var payload struct {
+		Tunnels []map[string]any `json:"tunnels"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	for _, tun := range payload.Tunnels {
+		if tun["name"] == "pending" {
+			if b32, _ := tun["b32"].(string); b32 != "" {
+				t.Fatalf("pending tunnel invented b32 %q", b32)
+			}
+		}
 	}
 }
