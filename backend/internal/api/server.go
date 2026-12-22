@@ -18,6 +18,7 @@ import (
 	"i2pd-desktop/backend/internal/browser"
 	"i2pd-desktop/backend/internal/config"
 	"i2pd-desktop/backend/internal/desktop"
+	"i2pd-desktop/backend/internal/destkeys"
 	"i2pd-desktop/backend/internal/eepsite"
 	"i2pd-desktop/backend/internal/i2pcontrol"
 	"i2pd-desktop/backend/internal/iniconf"
@@ -350,7 +351,7 @@ func (s *Server) handleTunnels(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"tunnels": list})
+		writeJSON(w, http.StatusOK, map[string]any{"tunnels": s.withTunnelAddresses(list)})
 	case http.MethodPost:
 		var t tunnels.Tunnel
 		if err := json.NewDecoder(r.Body).Decode(&t); err != nil {
@@ -721,6 +722,38 @@ func (s *Server) reloadTunnels() bool {
 		_ = s.Proc.Restart()
 	}
 	return true
+}
+
+// withTunnelAddresses fills B32 from a destination that is already a .b32.i2p
+// host, or from the tunnel's local .dat keys file when that file exists.
+func (s *Server) withTunnelAddresses(list []tunnels.Tunnel) []tunnels.Tunnel {
+	out := make([]tunnels.Tunnel, len(list))
+	copy(out, list)
+	for i := range out {
+		dest := strings.TrimSpace(out[i].Destination)
+		if strings.HasSuffix(strings.ToLower(dest), ".b32.i2p") {
+			out[i].B32 = dest
+		}
+		keys := strings.TrimSpace(out[i].Keys)
+		if keys == "" {
+			continue
+		}
+		path := keys
+		if name, err := destkeys.NormalizeName(keys); err == nil {
+			path = filepath.Join(s.Dirs.I2PDData(), name)
+		} else if !filepath.IsAbs(keys) {
+			path = tunnels.ResolveKeysPath(s.Dirs.I2PDData(), keys)
+		}
+		info, err := destkeys.ParseFile(path)
+		if err != nil || info.B32 == "" {
+			continue
+		}
+		out[i].B32 = info.B32
+		if out[i].SignatureType == "" {
+			out[i].SignatureType = strconv.Itoa(info.Signature)
+		}
+	}
+	return out
 }
 
 func tunnelApplyMessage(name string, enabled, reloaded bool) string {

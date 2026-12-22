@@ -203,6 +203,7 @@ class AppController extends ChangeNotifier {
           host: '127.0.0.1',
           port: '8080',
           keys: 'website.dat',
+          b32: 'wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww.b32.i2p',
         ),
       ];
       directory = [
@@ -1028,6 +1029,101 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return 'Could not apply tunnel: $e';
     }
+  }
+
+  Future<String> saveTunnel(
+    TunnelEntry entry, {
+    String originalName = '',
+  }) async {
+    final name = entry.name.trim();
+    if (demo) {
+      final lookup = originalName.isEmpty ? name : originalName;
+      final renamed = originalName.isNotEmpty && originalName != name;
+      if (renamed) {
+        tunnels = [
+          for (final tunnel in tunnels)
+            if (tunnel.name != originalName) tunnel,
+          entry,
+        ];
+      } else {
+        final index = tunnels.indexWhere((t) => t.name == lookup);
+        if (index >= 0) {
+          tunnels[index] = entry;
+          tunnels = [...tunnels];
+        } else {
+          tunnels = [...tunnels, entry];
+        }
+      }
+      notifyListeners();
+      return 'Saved $name';
+    }
+    final client = api;
+    if (client == null) return 'Backend is not connected';
+    try {
+      final exists = tunnels.any(
+        (t) => t.name == (originalName.isEmpty ? name : originalName),
+      );
+      if (originalName.isNotEmpty && originalName != name && exists) {
+        await client.deleteTunnel(originalName);
+        await client.addTunnel(entry);
+      } else if (exists) {
+        await client.updateTunnel(entry);
+      } else {
+        await client.addTunnel(entry);
+      }
+      error = null;
+      await refreshTunnels();
+      await refreshKeys();
+      return 'Saved $name';
+    } catch (e) {
+      error = '$e';
+      notifyListeners();
+      return 'Could not save tunnel: $e';
+    }
+  }
+
+  Future<String> deleteTunnelNamed(String name) async {
+    if (demo) {
+      tunnels = tunnels.where((t) => t.name != name).toList();
+      notifyListeners();
+      return 'Deleted $name';
+    }
+    final client = api;
+    if (client == null) return 'Backend is not connected';
+    try {
+      await client.deleteTunnel(name);
+      error = null;
+      await refreshTunnels();
+      return 'Deleted $name';
+    } catch (e) {
+      error = '$e';
+      notifyListeners();
+      return 'Could not delete tunnel: $e';
+    }
+  }
+
+  Future<void> reloadTunnelInspector() async {
+    if (demo) {
+      notifyListeners();
+      return;
+    }
+    await refreshTunnels();
+    await refreshKeys();
+  }
+
+  String resolveTunnelB32(TunnelEntry tunnel) {
+    if (tunnel.b32.trim().isNotEmpty) return tunnel.b32.trim();
+    final dest = tunnel.destination.trim();
+    if (dest.toLowerCase().endsWith('.b32.i2p')) return dest;
+    final keyName = tunnel.keys.trim();
+    if (keyName.isEmpty) return '';
+    final base = keyName.split('/').last;
+    for (final key in keys) {
+      if (key.name == keyName || key.name == base) {
+        return key.b32.trim();
+      }
+    }
+    return '';
   }
 
   Future<String> setTunnelEnabled(TunnelEntry tunnel, bool enabled) async {

@@ -246,11 +246,12 @@ void main() {
     await tester.tap(find.byIcon(Icons.alt_route_outlined));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('irc-out  ·  client'), findsOneWidget);
-    expect(find.text('website  ·  http'), findsOneWidget);
-    final first = tester.getRect(find.text('irc-out  ·  client'));
-    final second = tester.getRect(find.text('website  ·  http'));
-    expect(second.top - first.bottom, greaterThan(24));
+    expect(find.byKey(const Key('tunnel-row-irc-out')), findsOneWidget);
+    expect(find.byKey(const Key('tunnel-row-website')), findsOneWidget);
+    expect(find.byKey(const Key('tunnel-section-http')), findsOneWidget);
+    final first = tester.getRect(find.byKey(const Key('tunnel-row-irc-out')));
+    final second = tester.getRect(find.byKey(const Key('tunnel-row-website')));
+    expect(second.top - first.bottom, greaterThan(8));
 
     final preset = find.byKey(const Key('apply-preset-http-server'));
     await tester.ensureVisible(preset);
@@ -259,14 +260,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Disabled website'), findsOneWidget);
     expect(
-      tester.widget<Text>(find.byKey(const Key('tunnel-state-website'))).data,
-      'Disabled',
+      find.descendant(
+        of: find.byKey(const Key('tunnel-state-website')),
+        matching: find.text('Disabled'),
+      ),
+      findsOneWidget,
     );
     expect(
       controller.tunnels.firstWhere((t) => t.name == 'website').enabled,
       isFalse,
     );
 
+    await tester.tap(find.byKey(const Key('tunnel-row-website')));
+    await tester.pump();
     final toggle = find.byKey(const Key('tunnel-enabled-website'));
     await tester.ensureVisible(toggle);
     await tester.tap(toggle);
@@ -278,8 +284,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Enabled website'), findsOneWidget);
     expect(
-      tester.widget<Text>(find.byKey(const Key('tunnel-state-website'))).data,
-      'Enabled',
+      find.descendant(
+        of: find.byKey(const Key('tunnel-state-website')),
+        matching: find.text('Enabled'),
+      ),
+      findsOneWidget,
     );
     expect(
       controller.tunnels.firstWhere((t) => t.name == 'website').enabled,
