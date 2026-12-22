@@ -51,7 +51,7 @@ class AppController extends ChangeNotifier {
   String reachabilityDetail = '';
   List<LiveTunnel> liveTunnels = [];
   List<Map<String, dynamic>> torrents = [];
-  final Set<String> collapsedTorrentIds = {};
+  final Set<String> expandedTorrentIds = {};
   String torrentDownloadDir = '';
   bool samEnabled = false;
   bool samReady = false;
@@ -428,6 +428,7 @@ class AppController extends ChangeNotifier {
           'peers': 3,
           'tracker': 'tracker2.postman.i2p',
           'state': 'downloading',
+          'error': 'Tracker not responding · retrying automatically',
         },
         {
           'id': 'demo-update',
@@ -1284,13 +1285,13 @@ class AppController extends ChangeNotifier {
     return 'Created torrent';
   }
 
-  bool torrentExpanded(String id) => !collapsedTorrentIds.contains(id);
+  bool torrentExpanded(String id) => expandedTorrentIds.contains(id);
 
   void setTorrentExpanded(String id, bool expanded) {
     if (expanded) {
-      collapsedTorrentIds.remove(id);
+      expandedTorrentIds.add(id);
     } else {
-      collapsedTorrentIds.add(id);
+      expandedTorrentIds.remove(id);
     }
     notifyListeners();
   }
