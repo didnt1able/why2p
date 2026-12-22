@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'contrast.dart';
 import 'models.dart';
 
 export 'hop_radar.dart';
@@ -332,7 +333,9 @@ class StatusPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final color = ok ? const Color(0xFF2E7D57) : scheme.outline;
+    final color = ok
+        ? ContrastPalette.okDot(context)
+        : ContrastPalette.idleDot(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
@@ -348,6 +351,7 @@ class StatusPill extends StatelessWidget {
             const SizedBox(width: 6),
           ] else ...[
             Container(
+              key: const Key('status-pill-dot'),
               width: 8,
               height: 8,
               decoration: BoxDecoration(color: color, shape: BoxShape.circle),
@@ -376,22 +380,26 @@ class UnsavedChangesBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final foreground = ContrastPalette.warningForeground(context);
     return Container(
       key: const Key('unsaved-changes-banner'),
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF4D6),
+        color: ContrastPalette.warningFill(context),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE0B15A)),
+        border: Border.all(color: ContrastPalette.warningBorder),
       ),
       child: Row(
         children: [
-          const Icon(Icons.warning_amber_rounded, color: Color(0xFF9A6B12)),
+          Icon(
+            Icons.warning_amber_rounded,
+            key: const Key('unsaved-changes-icon'),
+            color: ContrastPalette.warningIcon(context),
+          ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(message, style: TextStyle(color: scheme.onSurface)),
+            child: Text(message, style: TextStyle(color: foreground)),
           ),
           TextButton(
             key: const Key('unsaved-discard'),

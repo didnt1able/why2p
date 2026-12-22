@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'addressbook_page.dart';
 import 'app_controller.dart';
 import 'app_nav.dart';
+import 'contrast.dart';
 import 'dashboard_page.dart';
 import 'eepsites_page.dart';
 import 'logs_page.dart';
@@ -280,10 +281,11 @@ class _Sidebar extends StatelessWidget {
                 CircleAvatar(
                   radius: 16,
                   backgroundColor: scheme.primary,
-                  child: const Icon(
+                  child: Icon(
                     Icons.shield,
+                    key: const Key('sidebar-shield'),
                     size: 18,
-                    color: Colors.white,
+                    color: scheme.onPrimary,
                   ),
                 ),
                 if (extended) ...[
@@ -358,12 +360,13 @@ class _Sidebar extends StatelessWidget {
                   Row(
                     children: [
                       Container(
+                        key: const Key('sidebar-ready-dot'),
                         width: 8,
                         height: 8,
                         decoration: BoxDecoration(
                           color: ready
-                              ? const Color(0xFF2E7D57)
-                              : scheme.outline,
+                              ? ContrastPalette.okDot(context)
+                              : ContrastPalette.idleDot(context),
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -983,7 +986,9 @@ class _NetworkPageState extends State<NetworkPage> {
                 child: ListTile(
                   leading: Icon(
                     iface.up ? Icons.check_circle : Icons.pause_circle,
-                    color: iface.up ? Colors.green : Colors.grey,
+                    color: iface.up
+                        ? ContrastPalette.okDot(context)
+                        : ContrastPalette.idleDot(context),
                   ),
                   title: Text(iface.name),
                   subtitle: Text(

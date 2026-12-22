@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app_controller.dart';
+import 'contrast.dart';
 import 'models.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -364,16 +365,21 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Align(
               alignment: Alignment.centerLeft,
               child: Container(
+                key: Key('service-status-${item.$1}'),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: listening
-                      ? const Color(0xFFD9F3E6)
+                      ? ContrastPalette.listeningFill(context)
                       : Theme.of(context).colorScheme.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(99),
                 ),
                 child: Text(
                   listening ? 'Listening' : 'Off',
-                  style: Theme.of(context).textTheme.labelSmall,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: listening
+                        ? ContrastPalette.listeningForeground(context)
+                        : Theme.of(context).colorScheme.onSurface,
+                  ),
                 ),
               ),
             ),
@@ -485,10 +491,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       radius: 16,
                       backgroundColor: entry.value,
                       child: c.accent == entry.key
-                          ? const Icon(
+                          ? Icon(
                               Icons.check,
+                              key: Key('accent-check-${entry.key}'),
                               size: 16,
-                              color: Colors.white,
+                              color: ContrastPalette.onSwatch(entry.value),
                             )
                           : null,
                     ),

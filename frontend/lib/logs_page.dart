@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_controller.dart';
 import 'app_nav.dart';
+import 'contrast.dart';
 import 'log_parse.dart';
 import 'widgets.dart';
 
@@ -354,11 +355,17 @@ class _LogsPageState extends State<LogsPage> {
     final scheme = Theme.of(context).colorScheme;
     final bg = switch (line.level) {
       'error' => scheme.errorContainer.withValues(alpha: 0.45),
-      'warn' => const Color(0xFFFFF4D6),
+      'warn' => ContrastPalette.warningFill(context),
       _ => Colors.transparent,
     };
     final q = query.text.trim();
+    final rowFg = line.level == 'warn'
+        ? ContrastPalette.warningForeground(context)
+        : scheme.onSurface;
     return Container(
+      key: line.level == 'warn'
+          ? const Key('log-warn-row')
+          : (line.level == 'error' ? const Key('log-error-row') : null),
       color: bg,
       padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
       child: Row(
@@ -368,7 +375,11 @@ class _LogsPageState extends State<LogsPage> {
             width: 78,
             child: Text(
               line.time.isEmpty ? '—' : line.time,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 12,
+                color: rowFg,
+              ),
             ),
           ),
           SizedBox(width: 72, child: _levelChip(line.level)),
@@ -377,15 +388,19 @@ class _LogsPageState extends State<LogsPage> {
             child: Text(
               line.component,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 12,
+                color: rowFg,
+              ),
             ),
           ),
           Expanded(
             child: wrapLines
-                ? _highlighted(line.message, q)
+                ? _highlighted(line.message, q, rowFg)
                 : SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
-                    child: _highlighted(line.message, q),
+                    child: _highlighted(line.message, q, rowFg),
                   ),
           ),
         ],
@@ -394,24 +409,20 @@ class _LogsPageState extends State<LogsPage> {
   }
 
   Widget _levelChip(String level) {
-    final color = switch (level) {
-      'error' => Colors.red.shade700,
-      'warn' => Colors.orange.shade800,
-      'debug' => Colors.blueGrey,
-      _ => Theme.of(context).colorScheme.primary,
-    };
+    final colors = ContrastPalette.logLevel(context, level);
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
+        key: Key('log-level-chip-$level'),
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
+          color: colors.bg,
           borderRadius: BorderRadius.circular(6),
         ),
         child: Text(
           logLevelLabel(level),
           style: TextStyle(
-            color: color,
+            color: colors.fg,
             fontSize: 11,
             fontWeight: FontWeight.w700,
           ),
@@ -420,8 +431,12 @@ class _LogsPageState extends State<LogsPage> {
     );
   }
 
-  Widget _highlighted(String text, String query) {
-    const style = TextStyle(fontFamily: 'monospace', fontSize: 12);
+  Widget _highlighted(String text, String query, Color foreground) {
+    final style = TextStyle(
+      fontFamily: 'monospace',
+      fontSize: 12,
+      color: foreground,
+    );
     if (query.isEmpty) {
       return Text(text, style: style, maxLines: wrapLines ? null : 1);
     }
@@ -442,7 +457,8 @@ class _LogsPageState extends State<LogsPage> {
         TextSpan(
           text: text.substring(index, index + needle.length),
           style: const TextStyle(
-            backgroundColor: Color(0xFFFFE08A),
+            backgroundColor: ContrastPalette.searchHighlight,
+            color: ContrastPalette.searchHighlightFg,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -488,7 +504,10 @@ class _LogsPageState extends State<LogsPage> {
                               decoration: BoxDecoration(
                                 color: Theme.of(context).colorScheme.primary
                                     .withValues(
-                                      alpha: 0.35 + 0.5 * value / maxBucket,
+                                      alpha: ContrastPalette.logBarAlpha(
+                                        context,
+                                        value / maxBucket,
+                                      ),
                                     ),
                                 borderRadius: BorderRadius.circular(4),
                               ),

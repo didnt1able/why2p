@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_controller.dart';
+import 'contrast.dart';
 import 'models.dart';
 import 'torrent_drop.dart';
 import 'torrent_drop_card.dart';
@@ -185,7 +186,9 @@ class _TorrentsPageState extends State<TorrentsPage> {
           avatar: Icon(
             Icons.circle,
             size: 12,
-            color: c.samReady ? Colors.green : Colors.orange,
+            color: c.samReady
+                ? ContrastPalette.okDot(context)
+                : ContrastPalette.warnDot(context),
           ),
           label: Text(
             c.samReady

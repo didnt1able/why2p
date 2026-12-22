@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'contrast.dart';
 import 'models.dart';
 import 'world_land.dart';
 
@@ -79,8 +80,12 @@ class _WorldPeerMapState extends State<WorldPeerMap> {
                     countries: widget.countries,
                     highlightCode: _activeCode,
                     ocean: scheme.surfaceContainerHighest,
-                    land: scheme.primary.withValues(alpha: 0.28),
-                    border: scheme.primary.withValues(alpha: 0.18),
+                    land: scheme.primary.withValues(
+                      alpha: ContrastPalette.mapLandAlpha(scheme),
+                    ),
+                    border: scheme.primary.withValues(
+                      alpha: ContrastPalette.mapBorderAlpha(scheme),
+                    ),
                     marker: scheme.primary,
                     highlight: scheme.primary,
                   ),
@@ -114,6 +119,7 @@ class _CountryTooltip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final offset = projectCountry(country.lat, country.lon, mapSize);
     final share = peerTotal <= 0
         ? 0
@@ -126,7 +132,7 @@ class _CountryTooltip extends StatelessWidget {
       child: IgnorePointer(
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: const Color(0xFF1C2421),
+            color: scheme.inverseSurface,
             borderRadius: BorderRadius.circular(8),
           ),
           child: Padding(
@@ -134,9 +140,8 @@ class _CountryTooltip extends StatelessWidget {
             child: Text(
               '${country.name} · ${country.count} ${country.count == 1 ? 'peer' : 'peers'} ($share%)',
               key: const Key('metrics-country-tooltip'),
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Colors.white,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: scheme.onInverseSurface),
             ),
           ),
         ),
