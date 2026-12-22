@@ -682,3 +682,111 @@ String formatRate(double bps) {
   if (kb >= 1024) return '${(kb / 1024).toStringAsFixed(2)} MB/s';
   return '${kb.toStringAsFixed(1)} KB/s';
 }
+
+String formatBytes(int bytes) {
+  final value = bytes < 0 ? 0 : bytes;
+  if (value >= 1024 * 1024 * 1024) {
+    return '${(value / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
+  }
+  if (value >= 1024 * 1024) {
+    return '${(value / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+  if (value >= 1024) {
+    return '${(value / 1024).toStringAsFixed(1)} KB';
+  }
+  return '$value B';
+}
+
+String formatCount(int value) {
+  final digits = value.toString();
+  final buf = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    final fromEnd = digits.length - i;
+    buf.write(digits[i]);
+    if (fromEnd > 1 && fromEnd % 3 == 1) buf.write(',');
+  }
+  return buf.toString();
+}
+
+class CountryMetric {
+  CountryMetric({
+    required this.code,
+    required this.name,
+    required this.count,
+    this.lat = 0,
+    this.lon = 0,
+    this.mapped = false,
+  });
+
+  final String code;
+  final String name;
+  final int count;
+  final double lat;
+  final double lon;
+  final bool mapped;
+
+  factory CountryMetric.fromJson(Map<String, dynamic> json) => CountryMetric(
+    code: '${json['code'] ?? ''}',
+    name: '${json['name'] ?? ''}',
+    count: _asInt(json['count']),
+    lat: _asDouble(json['lat']),
+    lon: _asDouble(json['lon']),
+    mapped: json['mapped'] == true,
+  );
+}
+
+class MetricsSnapshot {
+  MetricsSnapshot({
+    this.downloadedBytes = 0,
+    this.downloadedAvailable = false,
+    this.uploadedBytes = 0,
+    this.uploadedAvailable = false,
+    this.bandwidthBytes = 0,
+    this.bandwidthAvailable = false,
+    this.lifetimePeers = 0,
+    this.lifetimePeersAvailable = false,
+    this.countriesAvailable = false,
+    this.countriesReason = 'Metrics are unavailable.',
+    this.countryTotal = 0,
+    this.countries = const [],
+    this.attribution = '',
+  });
+
+  final int downloadedBytes;
+  final bool downloadedAvailable;
+  final int uploadedBytes;
+  final bool uploadedAvailable;
+  final int bandwidthBytes;
+  final bool bandwidthAvailable;
+  final int lifetimePeers;
+  final bool lifetimePeersAvailable;
+  final bool countriesAvailable;
+  final String countriesReason;
+  final int countryTotal;
+  final List<CountryMetric> countries;
+  final String attribution;
+
+  factory MetricsSnapshot.unavailable([
+    String reason = 'Metrics are unavailable.',
+  ]) => MetricsSnapshot(countriesReason: reason);
+
+  factory MetricsSnapshot.fromJson(Map<String, dynamic> json) =>
+      MetricsSnapshot(
+        downloadedBytes: _asInt(json['downloadedBytes']),
+        downloadedAvailable: json['downloadedAvailable'] == true,
+        uploadedBytes: _asInt(json['uploadedBytes']),
+        uploadedAvailable: json['uploadedAvailable'] == true,
+        bandwidthBytes: _asInt(json['bandwidthBytes']),
+        bandwidthAvailable: json['bandwidthAvailable'] == true,
+        lifetimePeers: _asInt(json['lifetimePeers']),
+        lifetimePeersAvailable: json['lifetimePeersAvailable'] == true,
+        countriesAvailable: json['countriesAvailable'] == true,
+        countriesReason: '${json['countriesReason'] ?? ''}',
+        countryTotal: _asInt(json['countryTotal']),
+        countries: (json['countries'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => CountryMetric.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+        attribution: '${json['attribution'] ?? ''}',
+      );
+}

@@ -15,6 +15,7 @@ class AppController extends ChangeNotifier {
 
   ApiClient? api;
   StatusSnapshot status = StatusSnapshot();
+  MetricsSnapshot metrics = MetricsSnapshot.unavailable();
   List<HostInterface> interfaces = [];
   List<TunnelEntry> tunnels = [];
   List<AddressEntry> hosts = [];
@@ -72,6 +73,9 @@ class AppController extends ChangeNotifier {
   Future<void> boot() async {
     if (demo) {
       connecting = false;
+      metrics = MetricsSnapshot.unavailable(
+        'Demo mode does not invent router metrics.',
+      );
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       status = StatusSnapshot(
         process: ProcessStatus(state: 'running', pid: 1, version: 'i2pd demo'),
@@ -674,6 +678,13 @@ class AppController extends ChangeNotifier {
     try {
       status = await client.status();
       liveTunnels = status.liveTunnels;
+      try {
+        metrics = await client.metrics();
+      } catch (_) {
+        metrics = MetricsSnapshot.unavailable(
+          'Router metrics could not be read.',
+        );
+      }
       if (status.reachability.label.isNotEmpty) {
         reachabilityLabel = status.reachability.label;
         reachabilityExplanation = status.reachability.explanation;

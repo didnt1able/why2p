@@ -41,6 +41,20 @@ void main() {
   test('formats rates and uptime', () {
     expect(formatRate(2048), '2.0 KB/s');
     expect(formatUptime(65000), '1m 5s');
+    expect(formatBytes(29182861), '27.8 MB');
+    expect(formatCount(1284), '1,284');
+  });
+
+  test('parses metrics snapshot without inventing values', () {
+    final snap = MetricsSnapshot.fromJson({
+      'downloadedAvailable': false,
+      'countriesAvailable': false,
+      'countriesReason': 'Country lookup is unavailable because the local country database is missing.',
+      'countries': [],
+    });
+    expect(snap.downloadedAvailable, isFalse);
+    expect(snap.countries, isEmpty);
+    expect(snap.countriesReason, contains('unavailable'));
   });
 
   test('parses status snapshot', () {
@@ -350,6 +364,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const Key('tunnel-preset-irc')), findsOneWidget);
+    expect(find.byKey(const Key('tunnel-preset-http-server')), findsOneWidget);
+    expect(find.text('HTTP Server'), findsOneWidget);
     expect(find.text('SAM / qBittorrent helper'), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.settings_outlined));
@@ -791,5 +807,40 @@ void main() {
         isNot(const Color(0xFFE5E7EB)),
       );
     }
+  });
+
+  testWidgets('metrics tab shows unavailable values instead of placeholders', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = AppController(demo: true);
+    await controller.boot();
+    await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byIcon(Icons.bar_chart_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Metrics'), findsWidgets);
+    expect(find.text('Downloaded'), findsOneWidget);
+    expect(find.text('Uploaded'), findsOneWidget);
+    expect(find.text('Bandwidth'), findsOneWidget);
+    expect(find.text('Lifetime peers'), findsOneWidget);
+    expect(find.text('Unavailable'), findsNWidgets(4));
+    expect(find.text('Where router peers are'), findsOneWidget);
+    expect(
+      find.text('Countries of routers you have connected to'),
+      findsOneWidget,
+    );
+    expect(find.text('Top countries'), findsOneWidget);
+    expect(find.byKey(const Key('metrics-countries-empty')), findsOneWidget);
+    expect(find.text('18.4 GB'), findsNothing);
+    expect(find.text('1,284'), findsNothing);
+    expect(find.text('Germany'), findsNothing);
   });
 }

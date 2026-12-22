@@ -23,6 +23,7 @@ import (
 	"i2pd-desktop/backend/internal/iniconf"
 	"i2pd-desktop/backend/internal/interfaces"
 	"i2pd-desktop/backend/internal/logs"
+	"i2pd-desktop/backend/internal/metrics"
 	"i2pd-desktop/backend/internal/natpmp"
 	"i2pd-desktop/backend/internal/process"
 	"i2pd-desktop/backend/internal/proxy"
@@ -43,12 +44,14 @@ type Server struct {
 	Tray      *desktop.Tray
 	Torrents  *torrents.Manager
 	PortMap   *natpmp.Runner
+	Metrics   *metrics.Collector
 	readySent bool
 
-	mu         sync.Mutex
-	history    []BandwidthSample
-	reachLabel string
-	reachSince time.Time
+	mu          sync.Mutex
+	metricsOnce sync.Once
+	history     []BandwidthSample
+	reachLabel  string
+	reachSince  time.Time
 }
 
 type BandwidthSample struct {
@@ -75,6 +78,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/health", s.handleHealth)
 	mux.HandleFunc("/proxy.pac", s.handlePAC)
 	mux.HandleFunc("/v1/status", s.auth(s.handleStatus))
+	mux.HandleFunc("/v1/metrics", s.auth(s.handleMetrics))
 	mux.HandleFunc("/v1/router/start", s.auth(s.handleStart))
 	mux.HandleFunc("/v1/router/stop", s.auth(s.handleStop))
 	mux.HandleFunc("/v1/router/restart", s.auth(s.handleRestart))
@@ -170,6 +174,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	s.refreshMetrics(cfg, stats, resp.ControlOK)
 	writeJSON(w, http.StatusOK, resp)
 }
 

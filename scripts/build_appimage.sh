@@ -50,6 +50,22 @@ if [[ ! -d "$ROOT/third_party/i2pd/certificates/reseed" ]]; then
   cp -a "$SRC/contrib/certificates/." "$ROOT/third_party/i2pd/certificates/"
 fi
 
+echo "==> Fetching DB-IP Country Lite for local peer country lookup"
+GEOIP_DIR="$ROOT/third_party/geoip"
+GEOIP_DB="$GEOIP_DIR/dbip-country-lite.mmdb"
+GEOIP_MONTH="${GEOIP_MONTH:-2026-12}"
+mkdir -p "$GEOIP_DIR"
+if [[ ! -s "$GEOIP_DB" ]]; then
+  curl -fL --retry 4 -o "$GEOIP_DIR/dbip-country-lite.mmdb.gz" \
+    "https://download.db-ip.com/free/dbip-country-lite-${GEOIP_MONTH}.mmdb.gz"
+  gzip -dc "$GEOIP_DIR/dbip-country-lite.mmdb.gz" > "$GEOIP_DB"
+  rm -f "$GEOIP_DIR/dbip-country-lite.mmdb.gz"
+fi
+if [[ ! -s "$GEOIP_DB" ]]; then
+  echo "country database missing: $GEOIP_DB" >&2
+  exit 1
+fi
+
 echo "==> Building Go backend"
 mkdir -p "$ROOT/backend/bin"
 (cd "$ROOT/backend" && go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/i2pd-desktop-backend ./cmd/i2pd-desktop-backend)
@@ -59,7 +75,7 @@ echo "==> Building Flutter Linux release"
 
 echo "==> Assembling AppDir"
 rm -rf "$APPDIR"
-mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/lib/i2pd-desktop" "$APPDIR/usr/share/i2pd" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
+mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/lib/i2pd-desktop" "$APPDIR/usr/share/i2pd" "$APPDIR/usr/share/i2pd-desktop/geoip" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
 
 python3 "$ROOT/scripts/generate_icon.py"
 install -m 755 "$ROOT/packaging/AppRun" "$APPDIR/AppRun"
@@ -69,6 +85,8 @@ install -m 644 "$ROOT/packaging/i2pd-desktop.png" "$APPDIR/i2pd-desktop.png"
 install -m 644 "$ROOT/packaging/i2pd-desktop.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/i2pd-desktop.png"
 install -m 755 "$ROOT/backend/bin/i2pd-desktop-backend" "$APPDIR/usr/bin/i2pd-desktop-backend"
 install -m 755 "$ROOT/third_party/i2pd/i2pd" "$APPDIR/usr/bin/i2pd"
+install -m 644 "$ROOT/third_party/geoip/dbip-country-lite.mmdb" "$APPDIR/usr/share/i2pd-desktop/geoip/dbip-country-lite.mmdb"
+install -m 644 "$ROOT/third_party/geoip/NOTICE" "$APPDIR/usr/share/i2pd-desktop/geoip/NOTICE"
 if [[ -d "$ROOT/third_party/i2pd/certificates" ]]; then
   cp -a "$ROOT/third_party/i2pd/certificates" "$APPDIR/usr/share/i2pd/certificates"
 fi

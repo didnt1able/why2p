@@ -190,6 +190,18 @@ SECOND_PID=""
 echo "==> Interfaces + status"
 curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/interfaces" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["interfaces"], d; print("interfaces", len(d["interfaces"]))'
 curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/status" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("state", d["process"]["state"], "ifname", d["config"].get("ifname",""))'
+curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/metrics" | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+for key in ("downloadedAvailable","uploadedAvailable","bandwidthAvailable","lifetimePeersAvailable","countriesAvailable","countries","sources"):
+    assert key in d, d
+assert isinstance(d["countries"], list), d
+assert "18.4" not in json.dumps(d)
+if d["downloadedAvailable"]:
+    assert isinstance(d["downloadedBytes"], int) and d["downloadedBytes"] >= 0, d
+    assert d["bandwidthBytes"] == d["downloadedBytes"] + d["uploadedBytes"], d
+print("metrics", "downloaded", d["downloadedAvailable"], "peers", d["lifetimePeersAvailable"], "countries", d["countriesAvailable"], "geo", d.get("geoDatabase"))
+'
 echo "==> I2PControl RouterInfo Token log"
 CONTROL_OK=0
 for i in $(seq 1 40); do

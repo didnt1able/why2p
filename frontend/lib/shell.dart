@@ -5,6 +5,7 @@ import 'app_controller.dart';
 import 'directory_page.dart';
 import 'eepsites_page.dart';
 import 'main.dart';
+import 'metrics_page.dart';
 import 'models.dart';
 import 'settings_page.dart';
 import 'torrents_page.dart';
@@ -27,6 +28,7 @@ class _AppShellState extends State<AppShell> {
     (Icons.lan_outlined, Icons.lan, 'Network'),
     (Icons.alt_route_outlined, Icons.alt_route, 'Tunnels'),
     (Icons.download_outlined, Icons.download, 'Torrents'),
+    (Icons.bar_chart_outlined, Icons.bar_chart, 'Metrics'),
     (Icons.menu_book_outlined, Icons.menu_book, 'Addressbook'),
     (Icons.explore_outlined, Icons.explore, 'Directory'),
     (Icons.language_outlined, Icons.language, 'Eepsites'),
@@ -186,18 +188,20 @@ class _AppShellState extends State<AppShell> {
       case 3:
         return TorrentsPage(controller: c);
       case 4:
-        return AddressbookPage(controller: c);
+        return MetricsPage(controller: c);
       case 5:
-        return DirectoryPage(controller: c);
+        return AddressbookPage(controller: c);
       case 6:
-        return EepsitesPage(controller: c);
+        return DirectoryPage(controller: c);
       case 7:
-        return ServicesPage(controller: c);
+        return EepsitesPage(controller: c);
       case 8:
-        return BrowserPage(controller: c);
+        return ServicesPage(controller: c);
       case 9:
-        return RouterPage(controller: c);
+        return BrowserPage(controller: c);
       case 10:
+        return RouterPage(controller: c);
+      case 11:
         return LogsPage(controller: c);
       default:
         return SettingsPage(controller: c);
@@ -1883,9 +1887,8 @@ class _LogsPageState extends State<LogsPage> {
     }
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Logs copied')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Logs copied')));
   }
 
   @override

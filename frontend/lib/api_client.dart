@@ -20,6 +20,11 @@ class ApiClient {
     return StatusSnapshot.fromJson(json);
   }
 
+  Future<MetricsSnapshot> metrics() async {
+    final json = await _get('/v1/metrics');
+    return MetricsSnapshot.fromJson(json);
+  }
+
   Future<void> start() => _post('/v1/router/start');
   Future<void> stop() => _post('/v1/router/stop');
   Future<void> restart() => _post('/v1/router/restart');

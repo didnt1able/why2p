@@ -20,6 +20,8 @@
 # Bundled third-party binaries fetched at build time
 /third_party/i2pd/
 /third_party/appimage/
+/third_party/geoip/*.mmdb
+/third_party/geoip/*.mmdb.gz
 
 # Editor / OS
 .idea/
