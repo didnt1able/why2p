@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:i2pd_desktop/app_controller.dart';
+import 'package:i2pd_desktop/country_flag.dart';
 import 'package:i2pd_desktop/main.dart';
 import 'package:i2pd_desktop/hop_radar.dart';
 import 'package:i2pd_desktop/models.dart';
@@ -43,6 +44,14 @@ void main() {
     expect(formatUptime(65000), '1m 5s');
     expect(formatBytes(29182861), '27.8 MB');
     expect(formatCount(1284), '1,284');
+  });
+
+  test('maps country codes to bundled flag assets', () {
+    expect(CountryFlag.assetFor('DE'), 'assets/flags/de.png');
+    expect(CountryFlag.assetFor('us'), 'assets/flags/us.png');
+    expect(CountryFlag.assetFor('ZZ'), isNull);
+    expect(CountryFlag.assetFor(''), isNull);
+    expect(CountryFlag.assetFor('USA'), isNull);
   });
 
   test('parses metrics snapshot without inventing values', () {
@@ -842,5 +851,70 @@ void main() {
     expect(find.text('18.4 GB'), findsNothing);
     expect(find.text('1,284'), findsNothing);
     expect(find.text('Germany'), findsNothing);
+  });
+
+  testWidgets('metrics countries list scrolls and shows flags', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const names = [
+      ('US', 'United States of America'),
+      ('DE', 'Germany'),
+      ('FR', 'France'),
+      ('NL', 'Netherlands'),
+      ('GB', 'United Kingdom'),
+      ('CA', 'Canada'),
+      ('SE', 'Sweden'),
+      ('JP', 'Japan'),
+      ('BR', 'Brazil'),
+      ('AU', 'Australia'),
+      ('IN', 'India'),
+      ('PL', 'Poland'),
+      ('ZZ', 'Unknown'),
+    ];
+    final controller = AppController(demo: true);
+    await controller.boot();
+    controller.metrics = MetricsSnapshot(
+      countriesAvailable: true,
+      countryTotal: 12,
+      countries: [
+        for (var i = 0; i < names.length; i++)
+          CountryMetric(
+            code: names[i].$1,
+            name: names[i].$2,
+            count: names.length - i,
+          ),
+      ],
+    );
+    await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byIcon(Icons.bar_chart_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Top countries'), findsOneWidget);
+    expect(find.byKey(const Key('metrics-countries-list')), findsOneWidget);
+    expect(find.text('United States of America'), findsOneWidget);
+    expect(find.byKey(const Key('metrics-country-flag-US')), findsOneWidget);
+    expect(find.byKey(const Key('metrics-country-flag-DE')), findsOneWidget);
+    expect(
+      tester.widget(find.byKey(const Key('metrics-country-flag-US'))),
+      isA<Image>(),
+    );
+    expect(find.text('Unknown'), findsNothing);
+
+    await tester.drag(
+      find.byKey(const Key('metrics-countries-list')),
+      const Offset(0, -420),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Unknown'), findsOneWidget);
+    expect(find.byKey(const Key('metrics-country-flag-ZZ')), findsOneWidget);
+    expect(find.text('12 countries in total'), findsOneWidget);
   });
 }

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app_controller.dart';
+import 'country_flag.dart';
 import 'models.dart';
 import 'widgets.dart';
 import 'world_map.dart';
@@ -182,17 +183,56 @@ class _MapPanel extends StatelessWidget {
   }
 }
 
-class _CountriesPanel extends StatelessWidget {
+class _CountriesPanel extends StatefulWidget {
   const _CountriesPanel({required this.metrics});
 
   final MetricsSnapshot metrics;
 
   @override
+  State<_CountriesPanel> createState() => _CountriesPanelState();
+}
+
+class _CountriesPanelState extends State<_CountriesPanel> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final top = metrics.countries.take(7).toList();
+    final metrics = widget.metrics;
+    final countries = metrics.countries;
     return LayoutBuilder(
       builder: (context, constraints) {
         final fill = constraints.maxHeight.isFinite;
+        final list = Scrollbar(
+          controller: _scroll,
+          thumbVisibility: countries.length > 7,
+          child: ListView.builder(
+            key: const Key('metrics-countries-list'),
+            controller: _scroll,
+            primary: false,
+            padding: const EdgeInsets.only(right: 14),
+            itemCount: countries.length,
+            itemBuilder: (context, index) {
+              final country = countries[index];
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                child: Row(
+                  children: [
+                    CountryFlag(code: country.code, name: country.name),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(country.name)),
+                    Text(formatCount(country.count)),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
         return Card(
           clipBehavior: Clip.antiAlias,
           child: Padding(
@@ -206,7 +246,7 @@ class _CountriesPanel extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 12),
-                if (!metrics.countriesAvailable || top.isEmpty)
+                if (!metrics.countriesAvailable || countries.isEmpty)
                   Text(
                     metrics.countriesReason.isEmpty
                         ? 'Country data is unavailable.'
@@ -214,16 +254,10 @@ class _CountriesPanel extends StatelessWidget {
                     key: const Key('metrics-countries-empty'),
                   )
                 else ...[
-                  for (final country in top)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 7),
-                      child: Row(
-                        children: [
-                          Expanded(child: Text(country.name)),
-                          Text(formatCount(country.count)),
-                        ],
-                      ),
-                    ),
+                  if (fill)
+                    Expanded(child: list)
+                  else
+                    SizedBox(height: 280, child: list),
                   const SizedBox(height: 8),
                   Text(
                     '${metrics.countryTotal} ${metrics.countryTotal == 1 ? 'country' : 'countries'} in total',
@@ -233,7 +267,6 @@ class _CountriesPanel extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (fill) const Spacer(),
               ],
             ),
           ),
