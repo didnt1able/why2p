@@ -312,6 +312,25 @@ class ApiClient {
 
   Future<Map<String, dynamic>> torrents() => _get('/api/torrents');
 
+  Future<Map<String, dynamic>> torrentMagnet(String id) =>
+      _get('/api/torrents/magnet?id=${Uri.encodeQueryComponent(id)}');
+
+  Future<Map<String, dynamic>> exportTorrent(String id, String path) =>
+      _sendJson('POST', '/api/torrents/export', {'id': id, 'path': path});
+
+  Future<Map<String, dynamic>> pickTorrentPath({
+    String kind = 'file',
+    String name = '',
+  }) {
+    final query = StringBuffer(
+      '/api/torrents/pick?kind=${Uri.encodeQueryComponent(kind)}',
+    );
+    if (name.isNotEmpty) {
+      query.write('&name=${Uri.encodeQueryComponent(name)}');
+    }
+    return _sendJson('POST', query.toString(), {});
+  }
+
   Future<Map<String, dynamic>> torrentClients() =>
       _get('/api/torrents/clients');
 

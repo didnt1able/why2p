@@ -1,7 +1,10 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_controller.dart';
 import 'models.dart';
+import 'torrent_drop.dart';
+import 'torrent_drop_card.dart';
 import 'torrent_sort.dart';
 import 'widgets.dart';
 
@@ -27,7 +30,12 @@ class _TorrentsPageState extends State<TorrentsPage> {
   }
 
   Future<void> _note(Future<String> action) async {
-    final message = await action;
+    String message;
+    try {
+      message = await action;
+    } catch (error) {
+      message = torrentActionError(error);
+    }
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     messenger.clearSnackBars();
@@ -71,6 +79,88 @@ class _TorrentsPageState extends State<TorrentsPage> {
     await _note(c.createI2PTorrent(path));
   }
 
+  Future<void> _dropTorrentFiles(
+    AppController c,
+    List<DroppedPath> paths,
+  ) async {
+    final decision = decideTorrentFileDrop(paths);
+    final messages = <String>[];
+    for (final path in decision.accepted) {
+      try {
+        messages.add(await c.addTorrentFile(path));
+      } catch (error) {
+        messages.add(
+          'Could not add ${DroppedPath(path).name}: ${torrentActionError(error)}',
+        );
+      }
+    }
+    if (decision.message != null) messages.add(decision.message!);
+    if (messages.isEmpty) return;
+    await _note(Future.value(messages.join(' ')));
+  }
+
+  Future<void> _dropSharePaths(AppController c, List<DroppedPath> paths) async {
+    final decision = decideShareDrop(paths);
+    if (!decision.hasAccepted) {
+      if (decision.message != null) {
+        await _note(Future.value(decision.message!));
+      }
+      return;
+    }
+    final messages = <String>[];
+    for (final path in decision.accepted) {
+      try {
+        messages.add(await c.createI2PTorrent(path));
+      } catch (error) {
+        messages.add(
+          'Could not share ${DroppedPath(path).name}: ${torrentActionError(error)}',
+        );
+      }
+    }
+    await _note(Future.value(messages.join(' ')));
+  }
+
+  Future<void> _copyTorrentField(String label, String value) async {
+    if (value.trim().isEmpty) {
+      await _note(Future.value('$label is not available'));
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: value));
+    await _note(Future.value('Copied $label'));
+  }
+
+  String _torrentExportName(AppController c, Map<String, dynamic> item) {
+    var name = c.torrentName(item).trim();
+    if (name.isEmpty) name = '${item['id'] ?? 'torrent'}';
+    name = name.replaceAll('/', '_');
+    if (!name.toLowerCase().endsWith('.torrent')) name = '$name.torrent';
+    return name;
+  }
+
+  Future<void> _exportTorrent(
+    AppController c,
+    Map<String, dynamic> item,
+  ) async {
+    if (!c.torrentMetainfoAvailable(item)) {
+      await _note(Future.value('Torrent metadata is not available yet'));
+      return;
+    }
+    final fileName = _torrentExportName(c, item);
+    var path = await c.pickTorrentExportPath(fileName);
+    if (path == null) {
+      if (!mounted) return;
+      final folder = c.torrentDownloadDir.trim();
+      path = await _askPath(
+        title: 'Export .torrent',
+        label: 'Save as',
+        confirm: 'Export',
+        initial: folder.isEmpty ? fileName : '$folder/$fileName',
+      );
+    }
+    if (path == null || path.trim().isEmpty) return;
+    await _note(c.exportTorrentFile('${item['id']}', path));
+  }
+
   Future<void> _changeFolder(AppController c) async {
     final path = await _askPath(
       title: 'Download folder',
@@ -110,6 +200,8 @@ class _TorrentsPageState extends State<TorrentsPage> {
           ),
       ],
       child: ListView(
+        key: const Key('torrents-list'),
+        padding: const EdgeInsets.only(top: 12),
         children: [
           _toolbar(c),
           const SizedBox(height: 14),
@@ -243,25 +335,55 @@ class _TorrentsPageState extends State<TorrentsPage> {
               builder: (context, constraints) {
                 final wide = constraints.maxWidth >= 860;
                 final cards = [
-                  _choiceCard(
-                    icon: Icons.description_outlined,
-                    title: 'Open a .torrent file',
-                    subtitle: 'From this computer',
-                    action: OutlinedButton(
-                      key: const Key('torrent-choose-file'),
-                      onPressed: () => _chooseTorrentFile(c),
-                      child: const Text('Choose file'),
+                  TorrentDropCard(
+                    key: const Key('torrent-drop-open'),
+                    onDropped: (paths) => _dropTorrentFiles(c, paths),
+                    onError: (error) => _note(
+                      Future.value(
+                        'Could not add torrent: ${torrentActionError(error)}',
+                      ),
+                    ),
+                    builder: (hovering) => _choiceCard(
+                      icon: Icons.description_outlined,
+                      title: 'Open a .torrent file',
+                      subtitle: hovering
+                          ? 'Drop .torrent file here'
+                          : 'From this computer',
+                      subtitleKey: hovering
+                          ? const Key('torrent-drop-open-hint')
+                          : null,
+                      highlightSubtitle: hovering,
+                      action: OutlinedButton(
+                        key: const Key('torrent-choose-file'),
+                        onPressed: () => _chooseTorrentFile(c),
+                        child: const Text('Choose file'),
+                      ),
                     ),
                   ),
                   _magnetCard(c),
-                  _choiceCard(
-                    icon: Icons.upload_outlined,
-                    title: 'Share a file or folder',
-                    subtitle: 'Create a torrent for others on I2P',
-                    action: OutlinedButton(
-                      key: const Key('torrent-choose-share'),
-                      onPressed: () => _chooseSharePath(c),
-                      child: const Text('Choose…'),
+                  TorrentDropCard(
+                    key: const Key('torrent-drop-share'),
+                    onDropped: (paths) => _dropSharePaths(c, paths),
+                    onError: (error) => _note(
+                      Future.value(
+                        'Could not share: ${torrentActionError(error)}',
+                      ),
+                    ),
+                    builder: (hovering) => _choiceCard(
+                      icon: Icons.upload_outlined,
+                      title: 'Share a file or folder',
+                      subtitle: hovering
+                          ? 'Drop file or folder to share'
+                          : 'Create a torrent for others on I2P',
+                      subtitleKey: hovering
+                          ? const Key('torrent-drop-share-hint')
+                          : null,
+                      highlightSubtitle: hovering,
+                      action: OutlinedButton(
+                        key: const Key('torrent-choose-share'),
+                        onPressed: () => _chooseSharePath(c),
+                        child: const Text('Choose…'),
+                      ),
                     ),
                   ),
                 ];
@@ -298,6 +420,8 @@ class _TorrentsPageState extends State<TorrentsPage> {
     required String title,
     required String subtitle,
     required Widget action,
+    Key? subtitleKey,
+    bool highlightSubtitle = false,
   }) {
     final scheme = Theme.of(context).colorScheme;
     return DecoratedBox(
@@ -325,8 +449,15 @@ class _TorrentsPageState extends State<TorrentsPage> {
                       ),
                       Text(
                         subtitle,
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: scheme.onSurfaceVariant),
+                        key: subtitleKey,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: highlightSubtitle
+                              ? scheme.primary
+                              : scheme.onSurfaceVariant,
+                          fontWeight: highlightSubtitle
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
                       ),
                     ],
                   ),
@@ -464,149 +595,210 @@ class _TorrentsPageState extends State<TorrentsPage> {
     final chip = _stateChip(scheme, state);
     final expanded = c.torrentExpanded(id);
     final paused = state == 'paused';
-    return Card(
-      key: Key('torrent-card-$id'),
-      child: Padding(
-        padding: expanded
-            ? const EdgeInsets.fromLTRB(16, 12, 14, 14)
-            : const EdgeInsets.fromLTRB(12, 8, 12, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: InkWell(
-                    key: Key('torrent-toggle-$id'),
-                    onTap: () => c.setTorrentExpanded(id, !expanded),
-                    borderRadius: BorderRadius.circular(12),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Row(
-                        children: [
-                          Icon(
-                            expanded ? Icons.expand_less : Icons.expand_more,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              '${item['name'] ?? id}',
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          SizedBox(
-                            width: 148,
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(99),
-                              child: LinearProgressIndicator(
-                                value: (progress / 100).clamp(0, 1),
-                                minHeight: 7,
-                                color: _progressColor(scheme, state),
-                                backgroundColor: scheme.surfaceContainerHighest,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          SizedBox(
-                            width: 42,
-                            child: Text(
-                              '${progress.toStringAsFixed(0)}%',
-                              textAlign: TextAlign.right,
-                              style: Theme.of(context).textTheme.bodyMedium,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Chip(
-                            visualDensity: VisualDensity.compact,
-                            label: Text(_stateLabel(state)),
-                            labelStyle: Theme.of(context).textTheme.labelMedium
-                                ?.copyWith(color: chip.$2),
-                            side: BorderSide.none,
-                            backgroundColor: chip.$1,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  key: Key('torrent-pause-$id'),
-                  onPressed: () =>
-                      c.setTorrentState(id, paused ? 'downloading' : 'paused'),
-                  icon: Icon(paused ? Icons.play_arrow : Icons.pause, size: 18),
-                  label: Text(paused ? 'Resume' : 'Pause'),
-                ),
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  key: Key('torrent-remove-$id'),
-                  onPressed: () => c.removeTorrent(id),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: scheme.error,
-                    side: BorderSide(
-                      color: scheme.error.withValues(alpha: 0.5),
-                    ),
-                  ),
-                  icon: const Icon(Icons.delete_outline, size: 18),
-                  label: const Text('Remove'),
-                ),
-              ],
-            ),
-            if (expanded) ...[
-              const SizedBox(height: 12),
-              Row(
+    final canExport = c.torrentMetainfoAvailable(item);
+    return MenuAnchor(
+      key: Key('torrent-menu-$id'),
+      builder: (context, controller, _) {
+        return GestureDetector(
+          onSecondaryTapDown: (details) {
+            controller.open(position: details.localPosition);
+          },
+          child: Card(
+            key: Key('torrent-card-$id'),
+            child: Padding(
+              padding: expanded
+                  ? const EdgeInsets.fromLTRB(16, 12, 14, 14)
+                  : const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: _metric(
-                      'Progress',
-                      '${progress.toStringAsFixed(0)}%',
-                    ),
-                  ),
-                  Expanded(child: _metric('Size', _formatSize(size))),
-                  Expanded(child: _metric('Peers', '$peers')),
-                  Expanded(child: _metric('Download', formatRate(down))),
-                  Expanded(child: _metric('Upload', formatRate(up))),
-                  Expanded(child: _metric('Ratio', ratio.toStringAsFixed(2))),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 12,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    'Tracker  ${item['tracker'] ?? ''}',
-                    style: Theme.of(context).textTheme.bodySmall
-                        ?.copyWith(color: scheme.onSurfaceVariant),
-                  ),
-                  if (error.isNotEmpty)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.warning_amber_rounded,
-                          size: 16,
-                          color: scheme.tertiary,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          key: Key('torrent-toggle-$id'),
+                          onTap: () => c.setTorrentExpanded(id, !expanded),
+                          borderRadius: BorderRadius.circular(12),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  expanded
+                                      ? Icons.expand_less
+                                      : Icons.expand_more,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    '${item['name'] ?? id}',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                SizedBox(
+                                  width: 148,
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(99),
+                                    child: LinearProgressIndicator(
+                                      value: (progress / 100).clamp(0, 1),
+                                      minHeight: 7,
+                                      color: _progressColor(scheme, state),
+                                      backgroundColor:
+                                          scheme.surfaceContainerHighest,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                SizedBox(
+                                  width: 42,
+                                  child: Text(
+                                    '${progress.toStringAsFixed(0)}%',
+                                    textAlign: TextAlign.right,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(_stateLabel(state)),
+                                  labelStyle: Theme.of(context)
+                                      .textTheme
+                                      .labelMedium
+                                      ?.copyWith(color: chip.$2),
+                                  side: BorderSide.none,
+                                  backgroundColor: chip.$1,
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                        const SizedBox(width: 4),
-                        Text(
-                          error,
-                          key: Key('torrent-error-$id'),
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        key: Key('torrent-pause-$id'),
+                        onPressed: () => c.setTorrentState(
+                          id,
+                          paused ? 'downloading' : 'paused',
+                        ),
+                        icon: Icon(
+                          paused ? Icons.play_arrow : Icons.pause,
+                          size: 18,
+                        ),
+                        label: Text(paused ? 'Resume' : 'Pause'),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        key: Key('torrent-remove-$id'),
+                        onPressed: () => c.removeTorrent(id),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: scheme.error,
+                          side: BorderSide(
+                            color: scheme.error.withValues(alpha: 0.5),
+                          ),
+                        ),
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        label: const Text('Remove'),
+                      ),
+                    ],
+                  ),
+                  if (expanded) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _metric(
+                            'Progress',
+                            '${progress.toStringAsFixed(0)}%',
+                          ),
+                        ),
+                        Expanded(child: _metric('Size', _formatSize(size))),
+                        Expanded(child: _metric('Peers', '$peers')),
+                        Expanded(child: _metric('Download', formatRate(down))),
+                        Expanded(child: _metric('Upload', formatRate(up))),
+                        Expanded(
+                          child: _metric('Ratio', ratio.toStringAsFixed(2)),
                         ),
                       ],
                     ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Tracker  ${item['tracker'] ?? ''}',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                        if (error.isNotEmpty)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.warning_amber_rounded,
+                                size: 16,
+                                color: scheme.tertiary,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                error,
+                                key: Key('torrent-error-$id'),
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(color: scheme.onSurfaceVariant),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
-            ],
+            ),
+          ),
+        );
+      },
+      menuChildren: [
+        SubmenuButton(
+          key: Key('torrent-menu-copy-$id'),
+          menuChildren: [
+            MenuItemButton(
+              key: Key('torrent-copy-name-$id'),
+              onPressed: () => _copyTorrentField('name', c.torrentName(item)),
+              child: const Text('Name'),
+            ),
+            MenuItemButton(
+              key: Key('torrent-copy-hash-$id'),
+              onPressed: () =>
+                  _copyTorrentField('info hash', c.torrentInfoHash(item)),
+              child: const Text('Info hash'),
+            ),
+            MenuItemButton(
+              key: Key('torrent-copy-magnet-$id'),
+              onPressed: () =>
+                  _copyTorrentField('magnet link', c.torrentMagnet(item)),
+              child: const Text('Magnet link'),
+            ),
           ],
+          child: const Text('Copy'),
         ),
-      ),
+        MenuItemButton(
+          key: Key('torrent-export-$id'),
+          onPressed: canExport ? () => _exportTorrent(c, item) : null,
+          child: Text(
+            canExport
+                ? 'Export .torrent…'
+                : 'Export .torrent… (metadata pending)',
+          ),
+        ),
+      ],
     );
   }
 
