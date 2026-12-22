@@ -23,13 +23,26 @@ func (s *Server) refreshMetrics(cfg config.RouterConfig, stats i2pcontrol.Router
 		pid = s.Proc.Snapshot().PID
 	}
 	return s.collector().Refresh(metrics.Input{
-		ReceivedBytes: stats.ReceivedBytes,
-		SentBytes:     stats.SentBytes,
-		ControlOK:     controlOK && s.Proc != nil && s.Proc.Running(),
-		RouterPID:     pid,
-		ConsolePort:   cfg.WebConsole.Port,
-		ConsoleOn:     cfg.WebConsole.Enabled,
-		I2PDData:      s.Dirs.I2PDData(),
+		ReceivedBytes:     stats.ReceivedBytes,
+		SentBytes:         stats.SentBytes,
+		TransitBytes:      stats.TransitBytes,
+		InboundBps:        stats.InboundBps,
+		OutboundBps:       stats.OutboundBps,
+		TransitBps:        stats.TransitBps15s,
+		ControlOK:         controlOK && s.Proc != nil && s.Proc.Running(),
+		RouterPID:         pid,
+		ConsolePort:       cfg.WebConsole.Port,
+		ConsoleOn:         cfg.WebConsole.Enabled,
+		I2PDData:          s.Dirs.I2PDData(),
+		UptimeMs:          stats.UptimeMs,
+		KnownPeers:        stats.KnownPeers,
+		Floodfills:        stats.Floodfills,
+		InboundTunnels:    stats.InboundTunnels,
+		OutboundTunnels:   stats.OutboundTunnels,
+		TransitTunnels:    stats.Participating,
+		TunnelSuccessRate: stats.TunnelSuccessRate,
+		NetStatus:         stats.NetStatus,
+		NetStatusText:     stats.NetStatusText,
 	})
 }
 

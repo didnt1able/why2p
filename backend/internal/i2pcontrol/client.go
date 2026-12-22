@@ -44,6 +44,7 @@ type RouterStats struct {
 	TunnelTotalSuccess int     `json:"tunnelTotalSuccessRate"`
 	ReceivedBytes      float64 `json:"receivedBytes"`
 	SentBytes          float64 `json:"sentBytes"`
+	TransitBytes       float64 `json:"transitBytes"`
 	Error              int     `json:"error"`
 }
 
@@ -101,6 +102,7 @@ func (c *Client) RouterInfo() (RouterStats, error) {
 		"i2p.router.net.tunnels.totalsuccessrate",
 		"i2p.router.net.total.received.bytes",
 		"i2p.router.net.total.sent.bytes",
+		"i2p.router.net.total.transit.bytes",
 		"i2p.router.net.error",
 	}
 	params := map[string]any{}
@@ -142,6 +144,7 @@ func (c *Client) RouterInfo() (RouterStats, error) {
 		TunnelTotalSuccess: asInt(res["i2p.router.net.tunnels.totalsuccessrate"]),
 		ReceivedBytes:      asFloat(res["i2p.router.net.total.received.bytes"]),
 		SentBytes:          asFloat(res["i2p.router.net.total.sent.bytes"]),
+		TransitBytes:       asFloat(res["i2p.router.net.total.transit.bytes"]),
 		Error:              asInt(res["i2p.router.net.error"]),
 	}
 	st.Ready = st.RouterStatus == "1" || st.RouterStatus == "OK" || st.KnownPeers > 0
