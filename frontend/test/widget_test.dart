@@ -4,6 +4,7 @@ import 'package:i2pd_desktop/app_controller.dart';
 import 'package:i2pd_desktop/main.dart';
 import 'package:i2pd_desktop/hop_radar.dart';
 import 'package:i2pd_desktop/models.dart';
+import 'package:i2pd_desktop/theme.dart';
 
 Finder networkScroller(WidgetTester tester) {
   final nodes = find
@@ -547,5 +548,49 @@ void main() {
     expect(find.text('96% success'), findsOneWidget);
     expect(find.text('ACTIVE TUNNELS'), findsOneWidget);
     expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
+  testWidgets('tunnel hud uses the dashboard card theme', (tester) async {
+    tester.view.physicalSize = const Size(980, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    for (final theme in [AppTheme.light('teal'), AppTheme.dark('indigo')]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: TunnelVisualizer(
+                tunnels: [
+                  LiveTunnel(
+                    direction: 'inbound',
+                    id: '1',
+                    state: 'established',
+                  ),
+                ],
+                successRate: 96,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final card = tester.widget<Card>(find.byType(Card));
+      expect(card.color, isNull);
+      final material = tester.widget<Material>(
+        find
+            .descendant(of: find.byType(Card), matching: find.byType(Material))
+            .first,
+      );
+      expect(material.color, theme.colorScheme.surfaceContainerLow);
+      expect(find.text('Tunnel activity'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.text('Tunnel activity')).style?.color,
+        isNot(const Color(0xFFE5E7EB)),
+      );
+    }
   });
 }

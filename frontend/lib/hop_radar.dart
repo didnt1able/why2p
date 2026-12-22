@@ -4,15 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'models.dart';
 
-const _inboundColor = Color(0xFF2DD4BF);
-const _outboundColor = Color(0xFF818CF8);
-const _transitColor = Color(0xFFF59E0B);
-const _hudBg = Color(0xFF0B1220);
-const _hudPanel = Color(0xFF111827);
-const _hudTrack = Color(0xFF1F2937);
-const _hudText = Color(0xFFE5E7EB);
-const _hudMuted = Color(0xFF94A3B8);
-
 class TunnelVisualizer extends StatefulWidget {
   const TunnelVisualizer({
     super.key,
@@ -47,21 +38,14 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
     final transit = _count('transit');
     final total = widget.tunnels.length;
     final samples = _lastMinute(widget.history);
+    final theme = Theme.of(context);
     return Card(
-      color: _hudBg,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Tunnel activity',
-              style: TextStyle(
-                color: _hudText,
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+            Text('Tunnel activity', style: theme.textTheme.titleMedium),
             const SizedBox(height: 12),
             LayoutBuilder(
               builder: (context, constraints) {
@@ -111,6 +95,9 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
 
   Widget _gauges(int inbound, int outbound, int transit, int total) {
     final denom = total == 0 ? 1 : total;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final colors = _HudColors.of(scheme);
     return Column(
       key: const Key('tunnel-hud'),
       children: [
@@ -135,6 +122,7 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
                         outbound: outbound / denom,
                         transit: transit / denom,
                         selected: filter,
+                        colors: colors,
                       ),
                     ),
                     Column(
@@ -143,19 +131,17 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
                         Text(
                           '$total',
                           key: const Key('hud-active-count'),
-                          style: const TextStyle(
-                            color: _hudText,
-                            fontSize: 36,
-                            fontWeight: FontWeight.w800,
+                          style: theme.textTheme.headlineMedium?.copyWith(
+                            color: scheme.onSurface,
+                            fontWeight: FontWeight.w700,
                             height: 1,
                           ),
                         ),
                         const SizedBox(height: 4),
-                        const Text(
+                        Text(
                           'ACTIVE TUNNELS',
-                          style: TextStyle(
-                            color: _hudMuted,
-                            fontSize: 11,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
                             letterSpacing: 1.1,
                             fontWeight: FontWeight.w600,
                           ),
@@ -164,10 +150,9 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
                         Text(
                           _successLabel(),
                           key: const Key('hud-success'),
-                          style: const TextStyle(
-                            color: Color(0xFF4ADE80),
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: scheme.primary,
                             fontFamily: 'monospace',
-                            fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -185,9 +170,9 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
           runSpacing: 8,
           alignment: WrapAlignment.center,
           children: [
-            _pill('inbound', 'Inbound', inbound, _inboundColor),
-            _pill('outbound', 'Outbound', outbound, _outboundColor),
-            _pill('transit', 'Transit', transit, _transitColor),
+            _pill('inbound', 'Inbound', inbound, colors.inbound),
+            _pill('outbound', 'Outbound', outbound, colors.outbound),
+            _pill('transit', 'Transit', transit, colors.transit),
           ],
         ),
       ],
@@ -196,6 +181,8 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
 
   Widget _pill(String direction, String label, int count, Color color) {
     final on = filter == direction;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return InkWell(
       key: Key('lane-$direction'),
       borderRadius: BorderRadius.circular(999),
@@ -203,9 +190,13 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: on ? 0.22 : 0.08),
+          color: on
+              ? color.withValues(alpha: 0.16)
+              : scheme.surfaceContainerHigh,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: color.withValues(alpha: on ? 0.95 : 0.35)),
+          border: Border.all(
+            color: on ? color : scheme.outlineVariant,
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -218,9 +209,8 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
             const SizedBox(width: 6),
             Text(
               '$label $count',
-              style: const TextStyle(
-                color: _hudText,
-                fontSize: 12,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: scheme.onSurface,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -231,22 +221,23 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
   }
 
   Widget _filterStrip() {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final matches = widget.tunnels
         .where((tunnel) => tunnel.direction == filter)
         .toList();
     return Container(
       key: const Key('hud-filter-list'),
       constraints: const BoxConstraints(maxHeight: 148),
-      decoration: BoxDecoration(
-        color: _hudPanel,
-        borderRadius: BorderRadius.circular(12),
-      ),
+      decoration: _panel(scheme, scheme.surfaceContainer),
       child: matches.isEmpty
-          ? const Padding(
-              padding: EdgeInsets.all(12),
+          ? Padding(
+              padding: const EdgeInsets.all(12),
               child: Text(
                 'No tunnels in this direction',
-                style: TextStyle(color: _hudMuted),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
             )
           : ListView(
@@ -266,8 +257,8 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
                           width: 52,
                           child: Text(
                             tunnel.id,
-                            style: const TextStyle(
-                              color: _hudText,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: scheme.onSurface,
                               fontFamily: 'monospace',
                               fontWeight: FontWeight.w700,
                             ),
@@ -279,9 +270,8 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
                           child: Text(
                             '${tunnel.hops.length} hops  ·  ${tunnel.bytes.isEmpty ? 'no byte count' : tunnel.bytes}',
                             key: Key('route-detail-${tunnel.id}'),
-                            style: const TextStyle(
-                              color: _hudMuted,
-                              fontSize: 12,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
                             ),
                           ),
                         ),
@@ -294,11 +284,13 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
   }
 
   Widget _badge(String state) {
+    final theme = Theme.of(context);
+    final colors = _HudColors.of(theme.colorScheme);
     final color = switch (state.toLowerCase()) {
-      'building' => _outboundColor,
-      'expiring' => _transitColor,
-      'failed' => const Color(0xFFF87171),
-      _ => const Color(0xFF4ADE80),
+      'building' => colors.building,
+      'expiring' => colors.expiring,
+      'failed' => colors.failed,
+      _ => colors.established,
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -308,32 +300,34 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
       ),
       child: Text(
         state.isEmpty ? 'established' : state,
-        style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700),
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: color,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     );
   }
 
   Widget _side(List<BandwidthSample> samples) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final colors = _HudColors.of(scheme);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: _hudPanel,
-            borderRadius: BorderRadius.circular(14),
-          ),
+          decoration: _panel(scheme, scheme.surfaceContainer),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'THROUGHPUT (LAST 60s)',
-                      style: TextStyle(
-                        color: _hudMuted,
-                        fontSize: 11,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
                         letterSpacing: 0.8,
                         fontWeight: FontWeight.w700,
                       ),
@@ -341,20 +335,18 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
                   ),
                   Text(
                     'IN ${formatRate(widget.inboundBps)}',
-                    style: const TextStyle(
-                      color: _inboundColor,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: colors.inbound,
                       fontFamily: 'monospace',
-                      fontSize: 12,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(width: 10),
                   Text(
                     'OUT ${formatRate(widget.outboundBps)}',
-                    style: const TextStyle(
-                      color: _outboundColor,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: colors.outbound,
                       fontFamily: 'monospace',
-                      fontSize: 12,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -372,6 +364,9 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
                       outbound: [
                         for (final sample in samples) sample.outboundBps,
                       ],
+                      inboundColor: colors.inbound,
+                      outboundColor: colors.outbound,
+                      grid: scheme.outlineVariant,
                     ),
                   ),
                 ),
@@ -387,7 +382,7 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
               label: 'ESTABLISHED',
               count: _stateCount('established'),
               subtitle: 'Healthy tunnel pools',
-              color: const Color(0xFF4ADE80),
+              color: colors.established,
             ),
             const SizedBox(width: 8),
             _health(
@@ -395,7 +390,7 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
               label: 'BUILDING',
               count: _stateCount('building'),
               subtitle: 'Negotiating hops',
-              color: _outboundColor,
+              color: colors.building,
             ),
             const SizedBox(width: 8),
             _health(
@@ -403,7 +398,7 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
               label: 'EXPIRING',
               count: _stateCount('expiring'),
               subtitle: 'Rotating < 2m',
-              color: _transitColor,
+              color: colors.expiring,
             ),
           ],
         ),
@@ -411,13 +406,12 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
         Container(
           key: const Key('hud-status'),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: _hudPanel,
-            borderRadius: BorderRadius.circular(12),
-          ),
+          decoration: _panel(scheme, scheme.surfaceContainerHigh),
           child: Text(
             _statusLine(),
-            style: const TextStyle(color: _hudMuted, fontSize: 12),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
           ),
         ),
       ],
@@ -431,42 +425,49 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
     required String subtitle,
     required Color color,
   }) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Expanded(
       child: Container(
         key: Key(keyName),
         padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: _hudPanel,
-          borderRadius: BorderRadius.circular(12),
-        ),
+        decoration: _panel(scheme, scheme.surfaceContainerHigh),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               label,
-              style: TextStyle(
+              style: theme.textTheme.labelSmall?.copyWith(
                 color: color,
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 letterSpacing: 0.6,
               ),
             ),
             const SizedBox(height: 4),
             Text(
               '$count',
-              style: const TextStyle(
-                color: _hudText,
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
+              style: theme.textTheme.headlineSmall?.copyWith(
+                color: scheme.onSurface,
+                fontWeight: FontWeight.w700,
               ),
             ),
             Text(
               subtitle,
-              style: const TextStyle(color: _hudMuted, fontSize: 11),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  BoxDecoration _panel(ColorScheme scheme, Color fill) {
+    return BoxDecoration(
+      color: fill,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: scheme.outlineVariant),
     );
   }
 
@@ -538,18 +539,55 @@ class _TunnelVisualizerState extends State<TunnelVisualizer> {
   }
 }
 
+class _HudColors {
+  const _HudColors({
+    required this.inbound,
+    required this.outbound,
+    required this.transit,
+    required this.established,
+    required this.building,
+    required this.expiring,
+    required this.failed,
+    required this.track,
+  });
+
+  factory _HudColors.of(ColorScheme scheme) {
+    return _HudColors(
+      inbound: scheme.primary,
+      outbound: scheme.tertiary,
+      transit: scheme.secondary,
+      established: scheme.primary,
+      building: scheme.secondary,
+      expiring: scheme.tertiary,
+      failed: scheme.error,
+      track: scheme.surfaceContainerHighest,
+    );
+  }
+
+  final Color inbound;
+  final Color outbound;
+  final Color transit;
+  final Color established;
+  final Color building;
+  final Color expiring;
+  final Color failed;
+  final Color track;
+}
+
 class _AnimatedArcs extends StatelessWidget {
   const _AnimatedArcs({
     required this.inbound,
     required this.outbound,
     required this.transit,
     required this.selected,
+    required this.colors,
   });
 
   final double inbound;
   final double outbound;
   final double transit;
   final String? selected;
+  final _HudColors colors;
 
   @override
   Widget build(BuildContext context) {
@@ -575,6 +613,7 @@ class _AnimatedArcs extends StatelessWidget {
                     outbound: outValue,
                     transit: transitValue,
                     selected: selected,
+                    colors: colors,
                   ),
                 );
               },
@@ -592,20 +631,22 @@ class _ArcPainter extends CustomPainter {
     required this.outbound,
     required this.transit,
     required this.selected,
+    required this.colors,
   });
 
   final double inbound;
   final double outbound;
   final double transit;
   final String? selected;
+  final _HudColors colors;
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
     final outer = math.min(size.width, size.height) / 2 - 10;
-    _ring(canvas, center, outer, inbound, _inboundColor, 'inbound');
-    _ring(canvas, center, outer - 22, outbound, _outboundColor, 'outbound');
-    _ring(canvas, center, outer - 44, transit, _transitColor, 'transit');
+    _ring(canvas, center, outer, inbound, colors.inbound, 'inbound');
+    _ring(canvas, center, outer - 22, outbound, colors.outbound, 'outbound');
+    _ring(canvas, center, outer - 44, transit, colors.transit, 'transit');
   }
 
   void _ring(
@@ -622,7 +663,7 @@ class _ArcPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 13
       ..strokeCap = StrokeCap.round
-      ..color = _hudTrack;
+      ..color = colors.track;
     canvas.drawArc(rect, 0, math.pi * 2, false, track);
     final sweep = (math.pi * 2 * ratio).clamp(0.0, math.pi * 2);
     if (sweep <= 0) return;
@@ -639,24 +680,37 @@ class _ArcPainter extends CustomPainter {
     return oldDelegate.inbound != inbound ||
         oldDelegate.outbound != outbound ||
         oldDelegate.transit != transit ||
-        oldDelegate.selected != selected;
+        oldDelegate.selected != selected ||
+        oldDelegate.colors.inbound != colors.inbound ||
+        oldDelegate.colors.outbound != colors.outbound ||
+        oldDelegate.colors.transit != colors.transit ||
+        oldDelegate.colors.track != colors.track;
   }
 }
 
 class _SparkPainter extends CustomPainter {
-  _SparkPainter({required this.inbound, required this.outbound});
+  _SparkPainter({
+    required this.inbound,
+    required this.outbound,
+    required this.inboundColor,
+    required this.outboundColor,
+    required this.grid,
+  });
 
   final List<double> inbound;
   final List<double> outbound;
+  final Color inboundColor;
+  final Color outboundColor;
+  final Color grid;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final grid = Paint()
-      ..color = const Color(0xFF334155)
+    final gridPaint = Paint()
+      ..color = grid
       ..strokeWidth = 1;
     for (var i = 1; i <= 3; i++) {
       final y = size.height * i / 4;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
     }
     var peak = 1.0;
     for (final value in inbound) {
@@ -665,8 +719,8 @@ class _SparkPainter extends CustomPainter {
     for (final value in outbound) {
       if (value > peak) peak = value;
     }
-    _line(canvas, size, inbound, peak, _inboundColor);
-    _line(canvas, size, outbound, peak, _outboundColor);
+    _line(canvas, size, inbound, peak, inboundColor);
+    _line(canvas, size, outbound, peak, outboundColor);
   }
 
   void _line(
@@ -709,7 +763,10 @@ class _SparkPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _SparkPainter oldDelegate) {
     return !_same(oldDelegate.inbound, inbound) ||
-        !_same(oldDelegate.outbound, outbound);
+        !_same(oldDelegate.outbound, outbound) ||
+        oldDelegate.inboundColor != inboundColor ||
+        oldDelegate.outboundColor != outboundColor ||
+        oldDelegate.grid != grid;
   }
 
   bool _same(List<double> a, List<double> b) {
