@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_controller.dart';
 import 'app_nav.dart';
+import 'contrast.dart';
 import 'models.dart';
 import 'widgets.dart';
 
@@ -355,27 +356,35 @@ class _TunnelPoolsCard extends StatelessWidget {
                 Expanded(
                   child: _poolTile(
                     context,
-                    '$established',
-                    'Established',
-                    const Color(0xFFD9F3E6),
+                    key: const Key('pool-tile-established'),
+                    value: '$established',
+                    label: 'Established',
+                    color: ContrastPalette.establishedFill(context),
+                    foreground: ContrastPalette.establishedForeground(context),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: _poolTile(
                     context,
-                    '$building',
-                    'Building',
-                    const Color(0xFFFFF1CC),
+                    key: const Key('pool-tile-building'),
+                    value: '$building',
+                    label: 'Building',
+                    color: ContrastPalette.buildingFill(context),
+                    foreground: ContrastPalette.buildingForeground(context),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: _poolTile(
                     context,
-                    '$expiring',
-                    'Expiring',
-                    Theme.of(context).colorScheme.surfaceContainerHighest,
+                    key: const Key('pool-tile-expiring'),
+                    value: '$expiring',
+                    label: 'Expiring',
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest,
+                    foreground: Theme.of(context).colorScheme.onSurface,
                   ),
                 ),
               ],
@@ -410,12 +419,15 @@ class _TunnelPoolsCard extends StatelessWidget {
   }
 
   Widget _poolTile(
-    BuildContext context,
-    String value,
-    String label,
-    Color color,
-  ) {
+    BuildContext context, {
+    required Key key,
+    required String value,
+    required String label,
+    required Color color,
+    required Color foreground,
+  }) {
     return Container(
+      key: key,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: color,
@@ -424,8 +436,16 @@ class _TunnelPoolsCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(value, style: Theme.of(context).textTheme.headlineSmall),
-          Text(label, style: Theme.of(context).textTheme.labelMedium),
+          Text(
+            value,
+            style: Theme.of(context).textTheme.headlineSmall
+                ?.copyWith(color: foreground),
+          ),
+          Text(
+            label,
+            style: Theme.of(context).textTheme.labelMedium
+                ?.copyWith(color: foreground),
+          ),
         ],
       ),
     );
@@ -470,8 +490,11 @@ class _ProxiesCard extends StatelessWidget {
                   children: [
                     Icon(
                       Icons.circle,
+                      key: Key('proxy-dot-${row.$1}'),
                       size: 10,
-                      color: row.$3 ? const Color(0xFF2E7D57) : Colors.grey,
+                      color: row.$3
+                          ? ContrastPalette.okDot(context)
+                          : ContrastPalette.idleDot(context),
                     ),
                     const SizedBox(width: 8),
                     SizedBox(width: 64, child: Text(row.$1)),

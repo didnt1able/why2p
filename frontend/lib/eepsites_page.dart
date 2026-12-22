@@ -259,7 +259,10 @@ class _EepsitesPageState extends State<EepsitesPage> {
             Text(key.name, style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 12),
             if (key.error.isNotEmpty)
-              Text(key.error, style: const TextStyle(color: Colors.redAccent)),
+              Text(
+                key.error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
             if (key.b32.isNotEmpty)
               Wrap(
                 spacing: 8,

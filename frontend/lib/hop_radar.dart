@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'contrast.dart';
 import 'models.dart';
 
 class TunnelVisualizer extends StatefulWidget {
@@ -560,7 +561,7 @@ class _HudColors {
       building: scheme.secondary,
       expiring: scheme.tertiary,
       failed: scheme.error,
-      track: scheme.surfaceContainerHighest,
+      track: ContrastPalette.hopTrack(scheme),
     );
   }
 

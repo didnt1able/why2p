@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import 'app_controller.dart';
+import 'contrast.dart';
 import 'country_flag.dart';
 import 'models.dart';
 import 'widgets.dart';
@@ -634,7 +635,9 @@ class _TrafficSplit extends StatelessWidget {
                   Expanded(
                     flex: transitFlex,
                     child: ColoredBox(
-                      color: scheme.primary.withValues(alpha: 0.28),
+                      color: scheme.primary.withValues(
+                        alpha: ContrastPalette.faintGraphicAlpha(scheme, 0.28),
+                      ),
                     ),
                   ),
                 if (ownFlex == 0 && transitFlex == 0)
@@ -656,7 +659,9 @@ class _TrafficSplit extends StatelessWidget {
                   'Received and sent ${metrics.ownPercent}% · ${formatBytes(metrics.ownBytes)}',
             ),
             _LegendDot(
-              color: scheme.primary.withValues(alpha: 0.35),
+              color: scheme.primary.withValues(
+                alpha: ContrastPalette.faintGraphicAlpha(scheme, 0.35),
+              ),
               label:
                   'Transit relayed ${metrics.transitPercent}% · ${formatBytes(metrics.transitBytes)}',
             ),
@@ -823,7 +828,9 @@ class _TransportMixCard extends StatelessWidget {
                 leftCount: metrics.ntcp2Peers,
                 rightCount: metrics.ssu2Peers,
                 leftColor: scheme.primary,
-                rightColor: scheme.primary.withValues(alpha: 0.35),
+                rightColor: scheme.primary.withValues(
+                  alpha: ContrastPalette.faintGraphicAlpha(scheme, 0.35),
+                ),
               ),
               const SizedBox(height: 14),
               _MixBar(
@@ -833,7 +840,9 @@ class _TransportMixCard extends StatelessWidget {
                 leftCount: metrics.ipv4Peers,
                 rightCount: metrics.ipv6Peers,
                 leftColor: scheme.tertiary,
-                rightColor: scheme.tertiary.withValues(alpha: 0.35),
+                rightColor: scheme.tertiary.withValues(
+                  alpha: ContrastPalette.faintGraphicAlpha(scheme, 0.35),
+                ),
               ),
               if (metrics.transportMixReason.isNotEmpty) ...[
                 const SizedBox(height: 8),
