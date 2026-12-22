@@ -30,7 +30,12 @@ class _TorrentsPageState extends State<TorrentsPage> {
   }
 
   Future<void> _note(Future<String> action) async {
-    final message = await action;
+    String message;
+    try {
+      message = await action;
+    } catch (error) {
+      message = torrentActionError(error);
+    }
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     messenger.clearSnackBars();
@@ -81,7 +86,13 @@ class _TorrentsPageState extends State<TorrentsPage> {
     final decision = decideTorrentFileDrop(paths);
     final messages = <String>[];
     for (final path in decision.accepted) {
-      messages.add(await c.addTorrentFile(path));
+      try {
+        messages.add(await c.addTorrentFile(path));
+      } catch (error) {
+        messages.add(
+          'Could not add ${DroppedPath(path).name}: ${torrentActionError(error)}',
+        );
+      }
     }
     if (decision.message != null) messages.add(decision.message!);
     if (messages.isEmpty) return;
@@ -98,7 +109,13 @@ class _TorrentsPageState extends State<TorrentsPage> {
     }
     final messages = <String>[];
     for (final path in decision.accepted) {
-      messages.add(await c.createI2PTorrent(path));
+      try {
+        messages.add(await c.createI2PTorrent(path));
+      } catch (error) {
+        messages.add(
+          'Could not share ${DroppedPath(path).name}: ${torrentActionError(error)}',
+        );
+      }
     }
     await _note(Future.value(messages.join(' ')));
   }
@@ -320,13 +337,22 @@ class _TorrentsPageState extends State<TorrentsPage> {
                 final cards = [
                   TorrentDropCard(
                     key: const Key('torrent-drop-open'),
-                    hint: 'Drop .torrent file here',
-                    hintKey: const Key('torrent-drop-open-hint'),
                     onDropped: (paths) => _dropTorrentFiles(c, paths),
-                    child: _choiceCard(
+                    onError: (error) => _note(
+                      Future.value(
+                        'Could not add torrent: ${torrentActionError(error)}',
+                      ),
+                    ),
+                    builder: (hovering) => _choiceCard(
                       icon: Icons.description_outlined,
                       title: 'Open a .torrent file',
-                      subtitle: 'From this computer',
+                      subtitle: hovering
+                          ? 'Drop .torrent file here'
+                          : 'From this computer',
+                      subtitleKey: hovering
+                          ? const Key('torrent-drop-open-hint')
+                          : null,
+                      highlightSubtitle: hovering,
                       action: OutlinedButton(
                         key: const Key('torrent-choose-file'),
                         onPressed: () => _chooseTorrentFile(c),
@@ -337,13 +363,22 @@ class _TorrentsPageState extends State<TorrentsPage> {
                   _magnetCard(c),
                   TorrentDropCard(
                     key: const Key('torrent-drop-share'),
-                    hint: 'Drop file or folder to share',
-                    hintKey: const Key('torrent-drop-share-hint'),
                     onDropped: (paths) => _dropSharePaths(c, paths),
-                    child: _choiceCard(
+                    onError: (error) => _note(
+                      Future.value(
+                        'Could not share: ${torrentActionError(error)}',
+                      ),
+                    ),
+                    builder: (hovering) => _choiceCard(
                       icon: Icons.upload_outlined,
                       title: 'Share a file or folder',
-                      subtitle: 'Create a torrent for others on I2P',
+                      subtitle: hovering
+                          ? 'Drop file or folder to share'
+                          : 'Create a torrent for others on I2P',
+                      subtitleKey: hovering
+                          ? const Key('torrent-drop-share-hint')
+                          : null,
+                      highlightSubtitle: hovering,
                       action: OutlinedButton(
                         key: const Key('torrent-choose-share'),
                         onPressed: () => _chooseSharePath(c),
@@ -385,6 +420,8 @@ class _TorrentsPageState extends State<TorrentsPage> {
     required String title,
     required String subtitle,
     required Widget action,
+    Key? subtitleKey,
+    bool highlightSubtitle = false,
   }) {
     final scheme = Theme.of(context).colorScheme;
     return DecoratedBox(
@@ -412,8 +449,15 @@ class _TorrentsPageState extends State<TorrentsPage> {
                       ),
                       Text(
                         subtitle,
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: scheme.onSurfaceVariant),
+                        key: subtitleKey,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: highlightSubtitle
+                              ? scheme.primary
+                              : scheme.onSurfaceVariant,
+                          fontWeight: highlightSubtitle
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
                       ),
                     ],
                   ),

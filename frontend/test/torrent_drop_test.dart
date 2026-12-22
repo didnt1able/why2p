@@ -61,4 +61,12 @@ void main() {
     expect(decision.accepted, isEmpty);
     expect(decision.message, 'Drop a file or folder to share');
   });
+
+  test('formats API drop errors for the snackbar', () {
+    expect(
+      torrentActionError(Exception('API 400: {"error":"trailing bencode"}')),
+      'trailing bencode',
+    );
+    expect(torrentActionError(Exception('disk full')), 'disk full');
+  });
 }

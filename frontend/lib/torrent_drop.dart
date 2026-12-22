@@ -97,3 +97,16 @@ TorrentDropDecision decideShareDrop(List<DroppedPath> items) {
   }
   return TorrentDropDecision(accepted: accepted);
 }
+
+String torrentActionError(Object error) {
+  final text = error.toString();
+  final jsonStart = text.indexOf('{');
+  if (jsonStart >= 0) {
+    final jsonText = text.substring(jsonStart);
+    final match = RegExp(r'"error"\s*:\s*"([^"]*)"').firstMatch(jsonText);
+    if (match != null && match.group(1)!.trim().isNotEmpty) {
+      return match.group(1)!.trim();
+    }
+  }
+  return text.replaceFirst(RegExp(r'^Exception:\s*'), '').trim();
+}

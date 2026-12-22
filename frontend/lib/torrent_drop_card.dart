@@ -60,17 +60,15 @@ Future<String?> _materializeDroppedFile(DropFileItem item) async {
 class TorrentDropCard extends StatefulWidget {
   const TorrentDropCard({
     super.key,
-    required this.hint,
-    required this.hintKey,
     required this.onDropped,
-    required this.child,
+    required this.builder,
+    this.onError,
     this.acceptedKinds = const {DropItemKind.file, DropItemKind.directory},
   });
 
-  final String hint;
-  final Key hintKey;
   final Future<void> Function(List<DroppedPath> paths) onDropped;
-  final Widget child;
+  final Widget Function(bool hovering) builder;
+  final Future<void> Function(Object error)? onError;
   final Set<DropItemKind> acceptedKinds;
 
   @override
@@ -97,7 +95,14 @@ class TorrentDropCardState extends State<TorrentDropCard> {
 
   Future<void> _onDrop(DropDetails details) async {
     _setHovering(false);
-    await widget.onDropped(await droppedPathsFromDetails(details));
+    try {
+      await widget.onDropped(await droppedPathsFromDetails(details));
+    } catch (error) {
+      final handler = widget.onError;
+      if (handler != null) {
+        await handler(error);
+      }
+    }
   }
 
   @override
@@ -112,40 +117,10 @@ class TorrentDropCardState extends State<TorrentDropCard> {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: hovering ? scheme.primary : Colors.transparent,
-          width: hovering ? 1.6 : 0,
+          width: 1.6,
         ),
       ),
-      child: Stack(
-        children: [
-          widget.child,
-          if (hovering)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: scheme.primary.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-                      child: Text(
-                        widget.hint,
-                        key: widget.hintKey,
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          color: scheme.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
+      child: widget.builder(hovering),
     );
 
     if (!desktopFileDropEnabled) return highlighted;
