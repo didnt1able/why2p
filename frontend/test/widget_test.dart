@@ -1630,6 +1630,15 @@ void main() {
     final fallback = parseLogLine('INFO Router ready', fallbackLevel: 'info');
     expect(fallback.message, contains('Router ready'));
     expect(fallback.level, 'info');
+
+    final live = parseLogLine(
+      '[22/Dec/2026:19:21:25 +0000]@777/warn - Profiling: No profile yet for peer',
+      fallbackLevel: 'warn',
+    );
+    expect(live.time, '19:21:25');
+    expect(live.level, 'warn');
+    expect(live.component, 'Profiling');
+    expect(live.message, contains('No profile yet'));
   });
 
   testWidgets('grouped sidebar, dashboard summaries, and live footer', (

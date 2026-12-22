@@ -15,11 +15,12 @@ class ParsedLogLine {
 }
 
 final _stamp = RegExp(
-  r'^(?:(\d{4}[-/]\d{2}[-/]\d{2})[ T])?(\d{2}:\d{2}:\d{2})(?:[.,]\d+)?',
+  r'^(?:\[)?(?:(\d{1,2}/[A-Za-z]{3}/\d{4}|\d{4}[-/]\d{2}[-/]\d{2})[: T])?(\d{2}:\d{2}:\d{2})(?:[.,]\d+)?',
 );
 final _i2pd = RegExp(
-  r'^(?:(\d{4}[-/]\d{2}[-/]\d{2})[ T])?(\d{2}:\d{2}:\d{2})(?:[.,]\d+)?(?:@\d+)?[@/]([A-Za-z0-9_.-]+)(?:/([A-Za-z]+))?\s*[-:]?\s*(.*)$',
+  r'^(?:\[)?(?:\d{1,2}/[A-Za-z]{3}/\d{4}:|\d{4}[-/]\d{2}[-/]\d{2}[ T])?(\d{2}:\d{2}:\d{2})(?:[.,]\d+)?(?: [+\-]\d{4})?\]?(?:@\d+)?[@/]([A-Za-z0-9_.-]+)(?:/([A-Za-z]+))?\s*[-:]?\s*(.*)$',
 );
+final _componentPrefix = RegExp(r'^([A-Za-z][A-Za-z0-9_.-]{1,24}):\s+(.*)$');
 final _levelToken = RegExp(
   r'\b(DEBUG|INFO|WARN(?:ING)?|ERROR|CRIT(?:ICAL)?|DBG|INF|WRN|ERR)\b',
   caseSensitive: false,
@@ -29,13 +30,20 @@ ParsedLogLine parseLogLine(String raw, {String fallbackLevel = 'info'}) {
   final text = raw.trimRight();
   final i2pd = _i2pd.firstMatch(text);
   if (i2pd != null) {
-    final component = i2pd.group(3) ?? '';
-    final levelToken = i2pd.group(4) ?? component;
-    final message = (i2pd.group(5) ?? '').trim();
+    final first = i2pd.group(2) ?? '';
+    final second = i2pd.group(3);
+    final levelToken = (second == null || second.isEmpty) ? first : second;
+    var component = (second == null || second.isEmpty) ? first : first;
+    var message = (i2pd.group(4) ?? '').trim();
+    final prefixed = _componentPrefix.firstMatch(message);
+    if (prefixed != null) {
+      component = prefixed.group(1) ?? component;
+      message = (prefixed.group(2) ?? message).trim();
+    }
     return ParsedLogLine(
       raw: raw,
       level: _normalizeLevel(levelToken, fallbackLevel, text),
-      time: i2pd.group(2) ?? '',
+      time: i2pd.group(1) ?? '',
       component: _componentLabel(component),
       message: message.isEmpty ? text : message,
     );
