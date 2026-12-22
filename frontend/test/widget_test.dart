@@ -38,6 +38,25 @@ Future<void> reveal(WidgetTester tester, Key key) async {
   expect(target.hitTestable(), findsOneWidget);
 }
 
+List<String> _torrentCardOrder(WidgetTester tester) {
+  const ids = ['demo', 'demo-update', 'demo-seed', 'demo-paused'];
+  final visible = <(double, String)>[];
+  for (final id in ids) {
+    final finder = find.byKey(Key('torrent-card-$id'));
+    if (finder.evaluate().isEmpty) continue;
+    visible.add((tester.getTopLeft(finder).dy, id));
+  }
+  visible.sort((a, b) => a.$1.compareTo(b.$1));
+  return [for (final entry in visible) entry.$2];
+}
+
+Future<void> _chooseTorrentSort(WidgetTester tester, String label) async {
+  await tester.tap(find.byKey(const Key('torrent-sort')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label).last);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   test('formats rates and uptime', () {
     expect(formatRate(2048), '2.0 KB/s');
@@ -777,6 +796,92 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('HTTP Server'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('torrents tab sorts the list and keeps name search', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 2000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = AppController(demo: true);
+    await controller.boot();
+    await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byIcon(Icons.download_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byKey(const Key('torrent-sort')), findsOneWidget);
+    expect(find.byKey(const Key('torrent-sort-reverse')), findsOneWidget);
+    expect(find.text('Sort by'), findsOneWidget);
+    expect(_torrentCardOrder(tester), [
+      'demo',
+      'demo-update',
+      'demo-seed',
+      'demo-paused',
+    ]);
+
+    await _chooseTorrentSort(tester, 'Name');
+    expect(_torrentCardOrder(tester), [
+      'demo-seed',
+      'demo',
+      'demo-update',
+      'demo-paused',
+    ]);
+
+    await tester.tap(find.byKey(const Key('torrent-sort-reverse')));
+    await tester.pump();
+    expect(_torrentCardOrder(tester), [
+      'demo-paused',
+      'demo-update',
+      'demo',
+      'demo-seed',
+    ]);
+
+    await _chooseTorrentSort(tester, 'Progress');
+    expect(_torrentCardOrder(tester), [
+      'demo-seed',
+      'demo-paused',
+      'demo',
+      'demo-update',
+    ]);
+
+    await _chooseTorrentSort(tester, 'Status');
+    expect(_torrentCardOrder(tester), [
+      'demo',
+      'demo-update',
+      'demo-seed',
+      'demo-paused',
+    ]);
+
+    await tester.enterText(find.byKey(const Key('torrent-search')), 'I2P');
+    await tester.pump();
+    expect(_torrentCardOrder(tester), ['demo', 'demo-update']);
+    expect(find.text('Desktop notes'), findsNothing);
+    expect(find.text('Router handbook'), findsNothing);
+
+    await _chooseTorrentSort(tester, 'Progress');
+    expect(_torrentCardOrder(tester), ['demo', 'demo-update']);
+
+    await tester.tap(find.byKey(const Key('torrent-sort-reverse')));
+    await tester.pump();
+    expect(_torrentCardOrder(tester), ['demo-update', 'demo']);
+
+    await tester.enterText(find.byKey(const Key('torrent-search')), '');
+    await tester.pump();
+    expect(_torrentCardOrder(tester), [
+      'demo-update',
+      'demo',
+      'demo-paused',
+      'demo-seed',
+    ]);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));
