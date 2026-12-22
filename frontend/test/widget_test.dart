@@ -83,6 +83,47 @@ void main() {
     expect(snap.downloadedAvailable, isFalse);
     expect(snap.countries, isEmpty);
     expect(snap.countriesReason, contains('unavailable'));
+    expect(snap.bandwidthHistory1h, isEmpty);
+    expect(snap.trafficSplitAvailable, isFalse);
+    expect(snap.tunnelHealthAvailable, isFalse);
+  });
+
+  test('parses expanded metrics history without inventing values', () {
+    final snap = MetricsSnapshot.fromJson({
+      'downloadBps': 2048,
+      'uploadBps': 1024,
+      'bandwidthHistoryAvailable': true,
+      'bandwidthHistory1h': [
+        {'t': 10, 'inboundBps': 1000, 'outboundBps': 500},
+        {'t': 25, 'inboundBps': 1200, 'outboundBps': 600},
+      ],
+      'trafficSplitAvailable': true,
+      'ownBytes': 900,
+      'transitBytes': 80,
+      'ownPercent': 92,
+      'transitPercent': 8,
+      'tunnelHealthAvailable': true,
+      'tunnelSuccessRate': 81,
+      'inboundTunnels': 3,
+      'outboundTunnels': 4,
+      'transitTunnels': 7,
+      'transportMixAvailable': true,
+      'connectedPeers': 5,
+      'ntcp2Peers': 3,
+      'ssu2Peers': 2,
+      'ipv4Peers': 4,
+      'ipv6Peers': 1,
+      'uptimeAvailable': true,
+      'uptimeMs': 125000,
+      'longestUptimeAvailable': true,
+      'longestUptimeMs': 200000,
+    });
+    expect(snap.bandwidthHistory1h, hasLength(2));
+    expect(snap.ownBytes, 900);
+    expect(snap.transitBytes, 80);
+    expect(snap.tunnelSuccessRate, 81);
+    expect(snap.ssu2Peers, 2);
+    expect(formatUptimeLong(200000000), '2d 7h');
   });
 
   test('parses status snapshot', () {
@@ -1082,15 +1123,29 @@ void main() {
     expect(find.text('Lifetime peers'), findsOneWidget);
     expect(find.text('Unavailable'), findsNWidgets(4));
     expect(find.text('Where router peers are'), findsOneWidget);
-    expect(
-      find.text('Countries of routers you have connected to'),
-      findsOneWidget,
-    );
+    expect(find.text('Countries of routers connected right now'), findsOneWidget);
+    expect(find.byKey(const Key('metrics-peers-active')), findsOneWidget);
+    expect(find.byKey(const Key('metrics-peers-lifetime')), findsOneWidget);
     expect(find.text('Top countries'), findsOneWidget);
     expect(find.byKey(const Key('metrics-countries-empty')), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Uptime & NetDB'),
+      400,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('metrics-scroll')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(find.text('Bandwidth over time'), findsOneWidget);
+    expect(find.byKey(const Key('metrics-bandwidth-empty')), findsOneWidget);
+    expect(find.text('Tunnel health'), findsOneWidget);
+    expect(find.text('Transport mix'), findsOneWidget);
+    expect(find.text('Uptime & NetDB'), findsOneWidget);
     expect(find.text('18.4 GB'), findsNothing);
     expect(find.text('1,284'), findsNothing);
     expect(find.text('Germany'), findsNothing);
+    expect(find.text('88%'), findsNothing);
+    expect(find.text('2,914'), findsNothing);
   });
 
   testWidgets('metrics countries list scrolls and shows flags', (tester) async {
@@ -1135,7 +1190,12 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
+    await tester.tap(find.byKey(const Key('metrics-peers-lifetime')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
     expect(find.text('Top countries'), findsOneWidget);
+    expect(find.text('Countries of routers you have connected to'), findsOneWidget);
     expect(find.byKey(const Key('metrics-countries-list')), findsOneWidget);
     expect(find.text('United States of America'), findsOneWidget);
     expect(find.byKey(const Key('metrics-country-flag-US')), findsOneWidget);
@@ -1156,5 +1216,130 @@ void main() {
     expect(find.text('Unknown'), findsOneWidget);
     expect(find.byKey(const Key('metrics-country-flag-ZZ')), findsOneWidget);
     expect(find.text('12 countries in total'), findsOneWidget);
+  });
+
+  testWidgets('metrics country rows highlight share and bandwidth ranges switch', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final controller = AppController(demo: true);
+    await controller.boot();
+    controller.metrics = MetricsSnapshot(
+      activeCountriesAvailable: true,
+      activeCountryTotal: 2,
+      activePeersAvailable: true,
+      activePeers: 10,
+      activeCountries: [
+        CountryMetric(
+          code: 'DE',
+          name: 'Germany',
+          count: 6,
+          lat: 51.1,
+          lon: 10.4,
+          mapped: true,
+        ),
+        CountryMetric(
+          code: 'US',
+          name: 'United States',
+          count: 4,
+          lat: 39.8,
+          lon: -98.5,
+          mapped: true,
+        ),
+      ],
+      countriesAvailable: true,
+      countryTotal: 2,
+      countries: [
+        CountryMetric(code: 'DE', name: 'Germany', count: 9),
+        CountryMetric(code: 'US', name: 'United States', count: 7),
+      ],
+      downloadBps: 2048,
+      uploadBps: 1024,
+      bandwidthHistoryAvailable: true,
+      bandwidthHistory1h: [
+        BandwidthSample(t: now - 60, inboundBps: 1000, outboundBps: 400),
+        BandwidthSample(t: now, inboundBps: 1800, outboundBps: 700),
+      ],
+      bandwidthHistory24h: [
+        BandwidthSample(t: now - 3600, inboundBps: 900, outboundBps: 300),
+        BandwidthSample(t: now, inboundBps: 1800, outboundBps: 700),
+      ],
+      bandwidthHistory7d: const [],
+      trafficSplitAvailable: true,
+      trafficWindowLabel: 'Last 24 hours',
+      ownBytes: 900,
+      transitBytes: 100,
+      ownPercent: 90,
+      transitPercent: 10,
+      tunnelHealthAvailable: true,
+      tunnelSuccessRate: 81,
+      tunnelHealthLabel: 'Healthy',
+      inboundTunnels: 3,
+      outboundTunnels: 4,
+      transitTunnels: 7,
+      tunnelSuccessTrend: [
+        TrendPoint(t: now - 60, value: 70),
+        TrendPoint(t: now, value: 81),
+      ],
+      transportMixAvailable: true,
+      connectedPeers: 10,
+      ntcp2Peers: 6,
+      ssu2Peers: 4,
+      ipv4Peers: 8,
+      ipv6Peers: 2,
+      uptimeAvailable: true,
+      uptimeMs: 125000,
+      longestUptimeAvailable: true,
+      longestUptimeMs: 200000,
+      knownRoutersAvailable: true,
+      knownRouters: 80,
+      floodfillsAvailable: true,
+      floodfills: 12,
+      reachableOk: true,
+      reachableLabel: 'OK',
+      reachableHistoryAvailable: true,
+      reachableOkPercent: 94,
+      reachableHistoryLabel: 'Last 7 days',
+    );
+    await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byIcon(Icons.bar_chart_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Germany'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('metrics-country-row-DE')));
+    await tester.pump();
+    expect(find.text('6 · 60%'), findsOneWidget);
+    expect(find.byKey(const Key('metrics-country-tooltip')), findsOneWidget);
+
+    expect(find.text('Bandwidth over time'), findsOneWidget);
+    expect(find.byKey(const Key('metrics-bandwidth-empty')), findsNothing);
+    await tester.tap(find.byKey(const Key('metrics-range-7d')));
+    await tester.pump();
+    expect(find.byKey(const Key('metrics-bandwidth-empty')), findsOneWidget);
+    expect(find.textContaining('7d chart'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('metrics-uptime-card')),
+      300,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('metrics-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(find.text('Tunnel health'), findsOneWidget);
+    expect(find.text('81%'), findsOneWidget);
+    expect(find.text('Transport mix'), findsOneWidget);
+    expect(find.text('Uptime & NetDB'), findsOneWidget);
+    expect(find.text('Known routers'), findsOneWidget);
   });
 }

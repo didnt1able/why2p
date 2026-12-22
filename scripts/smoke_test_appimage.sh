@@ -211,10 +211,12 @@ curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/status" | python3 -
 curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/metrics" | python3 -c '
 import json,sys
 d=json.load(sys.stdin)
-for key in ("downloadedAvailable","uploadedAvailable","bandwidthAvailable","lifetimePeersAvailable","countriesAvailable","countries","sources"):
+for key in ("downloadedAvailable","uploadedAvailable","bandwidthAvailable","lifetimePeersAvailable","countriesAvailable","countries","sources","bandwidthHistory1h","bandwidthHistory24h","bandwidthHistory7d","tunnelSuccessTrend","activeCountries"):
     assert key in d, d
 assert isinstance(d["countries"], list), d
+assert isinstance(d["bandwidthHistory1h"], list), d
 assert "18.4" not in json.dumps(d)
+assert "2,914" not in json.dumps(d)
 if d["downloadedAvailable"]:
     assert isinstance(d["downloadedBytes"], int) and d["downloadedBytes"] >= 0, d
     assert d["bandwidthBytes"] == d["downloadedBytes"] + d["uploadedBytes"], d

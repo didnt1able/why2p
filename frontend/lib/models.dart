@@ -677,6 +677,14 @@ String formatUptime(int ms) {
   return '${s}s';
 }
 
+String formatUptimeLong(int ms) {
+  final d = Duration(milliseconds: ms);
+  if (d.inDays > 0) {
+    return '${d.inDays}d ${d.inHours.remainder(24)}h';
+  }
+  return formatUptime(ms);
+}
+
 String formatRate(double bps) {
   final kb = bps / 1024.0;
   if (kb >= 1024) return '${(kb / 1024).toStringAsFixed(2)} MB/s';
@@ -735,6 +743,15 @@ class CountryMetric {
   );
 }
 
+class TrendPoint {
+  TrendPoint({required this.t, required this.value});
+  final int t;
+  final int value;
+
+  factory TrendPoint.fromJson(Map<String, dynamic> json) =>
+      TrendPoint(t: _asInt(json['t']), value: _asInt(json['value']));
+}
+
 class MetricsSnapshot {
   MetricsSnapshot({
     this.downloadedBytes = 0,
@@ -749,7 +766,59 @@ class MetricsSnapshot {
     this.countriesReason = 'Metrics are unavailable.',
     this.countryTotal = 0,
     this.countries = const [],
+    this.activePeers = 0,
+    this.activePeersAvailable = false,
+    this.activeCountriesAvailable = false,
+    this.activeCountriesReason = '',
+    this.activeCountryTotal = 0,
+    this.activeCountries = const [],
     this.attribution = '',
+    this.downloadBps = 0,
+    this.uploadBps = 0,
+    this.bandwidthHistoryAvailable = false,
+    this.bandwidthHistoryReason = '',
+    this.bandwidthHistory1h = const [],
+    this.bandwidthHistory24h = const [],
+    this.bandwidthHistory7d = const [],
+    this.bandwidthHistorySpanSeconds = 0,
+    this.trafficSplitAvailable = false,
+    this.trafficSplitReason = '',
+    this.trafficWindowSeconds = 0,
+    this.trafficWindowLabel = '',
+    this.ownBytes = 0,
+    this.transitBytes = 0,
+    this.ownPercent = 0,
+    this.transitPercent = 0,
+    this.tunnelHealthAvailable = false,
+    this.tunnelHealthReason = '',
+    this.tunnelSuccessRate = 0,
+    this.tunnelHealthLabel = '',
+    this.tunnelSuccessTrend = const [],
+    this.inboundTunnels = 0,
+    this.outboundTunnels = 0,
+    this.transitTunnels = 0,
+    this.transportMixAvailable = false,
+    this.transportMixReason = '',
+    this.connectedPeers = 0,
+    this.ntcp2Peers = 0,
+    this.ssu2Peers = 0,
+    this.ipv4Peers = 0,
+    this.ipv6Peers = 0,
+    this.uptimeAvailable = false,
+    this.uptimeMs = 0,
+    this.longestUptimeMs = 0,
+    this.longestUptimeAvailable = false,
+    this.knownRouters = 0,
+    this.knownRoutersAvailable = false,
+    this.floodfills = 0,
+    this.floodfillsAvailable = false,
+    this.reachableOk = false,
+    this.reachableLabel = '',
+    this.reachableOkPercent = 0,
+    this.reachableHistoryAvailable = false,
+    this.reachableHistoryReason = '',
+    this.reachableHistorySeconds = 0,
+    this.reachableHistoryLabel = '',
   });
 
   final int downloadedBytes;
@@ -764,11 +833,71 @@ class MetricsSnapshot {
   final String countriesReason;
   final int countryTotal;
   final List<CountryMetric> countries;
+  final int activePeers;
+  final bool activePeersAvailable;
+  final bool activeCountriesAvailable;
+  final String activeCountriesReason;
+  final int activeCountryTotal;
+  final List<CountryMetric> activeCountries;
   final String attribution;
+  final double downloadBps;
+  final double uploadBps;
+  final bool bandwidthHistoryAvailable;
+  final String bandwidthHistoryReason;
+  final List<BandwidthSample> bandwidthHistory1h;
+  final List<BandwidthSample> bandwidthHistory24h;
+  final List<BandwidthSample> bandwidthHistory7d;
+  final int bandwidthHistorySpanSeconds;
+  final bool trafficSplitAvailable;
+  final String trafficSplitReason;
+  final int trafficWindowSeconds;
+  final String trafficWindowLabel;
+  final int ownBytes;
+  final int transitBytes;
+  final int ownPercent;
+  final int transitPercent;
+  final bool tunnelHealthAvailable;
+  final String tunnelHealthReason;
+  final int tunnelSuccessRate;
+  final String tunnelHealthLabel;
+  final List<TrendPoint> tunnelSuccessTrend;
+  final int inboundTunnels;
+  final int outboundTunnels;
+  final int transitTunnels;
+  final bool transportMixAvailable;
+  final String transportMixReason;
+  final int connectedPeers;
+  final int ntcp2Peers;
+  final int ssu2Peers;
+  final int ipv4Peers;
+  final int ipv6Peers;
+  final bool uptimeAvailable;
+  final int uptimeMs;
+  final int longestUptimeMs;
+  final bool longestUptimeAvailable;
+  final int knownRouters;
+  final bool knownRoutersAvailable;
+  final int floodfills;
+  final bool floodfillsAvailable;
+  final bool reachableOk;
+  final String reachableLabel;
+  final double reachableOkPercent;
+  final bool reachableHistoryAvailable;
+  final String reachableHistoryReason;
+  final int reachableHistorySeconds;
+  final String reachableHistoryLabel;
 
   factory MetricsSnapshot.unavailable([
     String reason = 'Metrics are unavailable.',
-  ]) => MetricsSnapshot(countriesReason: reason);
+  ]) => MetricsSnapshot(
+    countriesReason: reason,
+    activeCountriesReason: reason,
+    bandwidthHistoryReason: reason,
+    trafficSplitReason: reason,
+    tunnelHealthReason: reason,
+    transportMixReason: reason,
+    reachableHistoryReason: reason,
+  );
 
   factory MetricsSnapshot.fromJson(Map<String, dynamic> json) =>
       MetricsSnapshot(
@@ -783,10 +912,72 @@ class MetricsSnapshot {
         countriesAvailable: json['countriesAvailable'] == true,
         countriesReason: '${json['countriesReason'] ?? ''}',
         countryTotal: _asInt(json['countryTotal']),
-        countries: (json['countries'] as List? ?? [])
-            .whereType<Map>()
-            .map((e) => CountryMetric.fromJson(Map<String, dynamic>.from(e)))
-            .toList(),
+        countries: _countries(json['countries']),
+        activePeers: _asInt(json['activePeers']),
+        activePeersAvailable: json['activePeersAvailable'] == true,
+        activeCountriesAvailable: json['activeCountriesAvailable'] == true,
+        activeCountriesReason: '${json['activeCountriesReason'] ?? ''}',
+        activeCountryTotal: _asInt(json['activeCountryTotal']),
+        activeCountries: _countries(json['activeCountries']),
         attribution: '${json['attribution'] ?? ''}',
+        downloadBps: _asDouble(json['downloadBps']),
+        uploadBps: _asDouble(json['uploadBps']),
+        bandwidthHistoryAvailable: json['bandwidthHistoryAvailable'] == true,
+        bandwidthHistoryReason: '${json['bandwidthHistoryReason'] ?? ''}',
+        bandwidthHistory1h: _samples(json['bandwidthHistory1h']),
+        bandwidthHistory24h: _samples(json['bandwidthHistory24h']),
+        bandwidthHistory7d: _samples(json['bandwidthHistory7d']),
+        bandwidthHistorySpanSeconds: _asInt(json['bandwidthHistorySpanSeconds']),
+        trafficSplitAvailable: json['trafficSplitAvailable'] == true,
+        trafficSplitReason: '${json['trafficSplitReason'] ?? ''}',
+        trafficWindowSeconds: _asInt(json['trafficWindowSeconds']),
+        trafficWindowLabel: '${json['trafficWindowLabel'] ?? ''}',
+        ownBytes: _asInt(json['ownBytes']),
+        transitBytes: _asInt(json['transitBytes']),
+        ownPercent: _asInt(json['ownPercent']),
+        transitPercent: _asInt(json['transitPercent']),
+        tunnelHealthAvailable: json['tunnelHealthAvailable'] == true,
+        tunnelHealthReason: '${json['tunnelHealthReason'] ?? ''}',
+        tunnelSuccessRate: _asInt(json['tunnelSuccessRate']),
+        tunnelHealthLabel: '${json['tunnelHealthLabel'] ?? ''}',
+        tunnelSuccessTrend: (json['tunnelSuccessTrend'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => TrendPoint.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+        inboundTunnels: _asInt(json['inboundTunnels']),
+        outboundTunnels: _asInt(json['outboundTunnels']),
+        transitTunnels: _asInt(json['transitTunnels']),
+        transportMixAvailable: json['transportMixAvailable'] == true,
+        transportMixReason: '${json['transportMixReason'] ?? ''}',
+        connectedPeers: _asInt(json['connectedPeers']),
+        ntcp2Peers: _asInt(json['ntcp2Peers']),
+        ssu2Peers: _asInt(json['ssu2Peers']),
+        ipv4Peers: _asInt(json['ipv4Peers']),
+        ipv6Peers: _asInt(json['ipv6Peers']),
+        uptimeAvailable: json['uptimeAvailable'] == true,
+        uptimeMs: _asInt(json['uptimeMs']),
+        longestUptimeMs: _asInt(json['longestUptimeMs']),
+        longestUptimeAvailable: json['longestUptimeAvailable'] == true,
+        knownRouters: _asInt(json['knownRouters']),
+        knownRoutersAvailable: json['knownRoutersAvailable'] == true,
+        floodfills: _asInt(json['floodfills']),
+        floodfillsAvailable: json['floodfillsAvailable'] == true,
+        reachableOk: json['reachableOk'] == true,
+        reachableLabel: '${json['reachableLabel'] ?? ''}',
+        reachableOkPercent: _asDouble(json['reachableOkPercent']),
+        reachableHistoryAvailable: json['reachableHistoryAvailable'] == true,
+        reachableHistoryReason: '${json['reachableHistoryReason'] ?? ''}',
+        reachableHistorySeconds: _asInt(json['reachableHistorySeconds']),
+        reachableHistoryLabel: '${json['reachableHistoryLabel'] ?? ''}',
       );
 }
+
+List<CountryMetric> _countries(dynamic raw) => (raw as List? ?? [])
+    .whereType<Map>()
+    .map((e) => CountryMetric.fromJson(Map<String, dynamic>.from(e)))
+    .toList();
+
+List<BandwidthSample> _samples(dynamic raw) => (raw as List? ?? [])
+    .whereType<Map>()
+    .map((e) => BandwidthSample.fromJson(Map<String, dynamic>.from(e)))
+    .toList();
