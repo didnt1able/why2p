@@ -215,7 +215,7 @@ class _CountriesPanelState extends State<_CountriesPanel> {
             key: const Key('metrics-countries-list'),
             controller: _scroll,
             primary: false,
-            padding: EdgeInsets.zero,
+            padding: const EdgeInsets.only(right: 14),
             itemCount: countries.length,
             itemBuilder: (context, index) {
               final country = countries[index];
