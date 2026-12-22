@@ -700,8 +700,6 @@ class _NetworkPageState extends State<NetworkPage> {
                 )
               : const Text('Recheck route'),
         ),
-        const SizedBox(width: 8),
-        FilledButton(onPressed: _save, child: const Text('Save & restart')),
       ],
       child: ListView(
         key: const Key('network-list'),

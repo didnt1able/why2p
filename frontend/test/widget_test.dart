@@ -1764,4 +1764,92 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));
   });
+
+  testWidgets('network tab shows save bar only after unsaved edits', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1500, 1100);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = AppController(demo: true);
+    await controller.boot();
+    await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.byKey(const Key('nav-network')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Network'), findsWidgets);
+    expect(find.byKey(const Key('recheck-route')), findsOneWidget);
+    expect(find.byKey(const Key('unsaved-changes-banner')), findsNothing);
+    expect(find.text('Save & restart'), findsNothing);
+    expect(find.byKey(const Key('unsaved-save')), findsNothing);
+    expect(find.byKey(const Key('unsaved-discard')), findsNothing);
+
+    await tester.ensureVisible(find.byKey(const Key('router-host')));
+    await tester.enterText(find.byKey(const Key('router-host')), '203.0.113.9');
+    await tester.pump();
+
+    expect(find.byKey(const Key('unsaved-changes-banner')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('unsaved-changes-banner')),
+        matching: find.text(
+          'Unsaved network changes. Saving restarts the router.',
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Save & restart'), findsOneWidget);
+    expect(find.byKey(const Key('unsaved-save')), findsOneWidget);
+    expect(find.byKey(const Key('unsaved-discard')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('unsaved-changes-banner')),
+        matching: find.text('Save & restart'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('unsaved-changes-banner')),
+        matching: find.text('Discard'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('unsaved-discard')));
+    await tester.pump();
+    expect(find.byKey(const Key('unsaved-changes-banner')), findsNothing);
+    expect(find.text('Save & restart'), findsNothing);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('router-host')))
+          .controller!
+          .text,
+      controller.status.config.host,
+    );
+
+    await tester.enterText(
+      find.byKey(const Key('router-host')),
+      '198.51.100.4',
+    );
+    await tester.pump();
+    expect(find.byKey(const Key('unsaved-changes-banner')), findsOneWidget);
+    expect(find.text('Save & restart'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('unsaved-save')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('unsaved-changes-banner')), findsNothing);
+    expect(find.text('Save & restart'), findsNothing);
+    expect(controller.status.config.host, '198.51.100.4');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
 }
