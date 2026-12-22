@@ -17,22 +17,22 @@ import (
 )
 
 type Record struct {
-	ID        string  `json:"id"`
-	Name      string  `json:"name"`
-	InfoHash  string  `json:"infoHash"`
-	Size      int64   `json:"size"`
-	Progress  float64 `json:"progress"`
-	DownSpeed int64   `json:"downSpeed"`
-	UpSpeed   int64   `json:"upSpeed"`
-	Ratio     float64 `json:"ratio"`
-	Peers     int     `json:"peers"`
-	Tracker   string  `json:"tracker"`
-	State     string  `json:"state"`
-	Error     string  `json:"error,omitempty"`
-	SavePath           string `json:"savePath"`
-	Private            bool   `json:"private"`
-	Magnet             string `json:"magnet,omitempty"`
-	MetainfoAvailable  bool   `json:"metainfoAvailable"`
+	ID                string  `json:"id"`
+	Name              string  `json:"name"`
+	InfoHash          string  `json:"infoHash"`
+	Size              int64   `json:"size"`
+	Progress          float64 `json:"progress"`
+	DownSpeed         int64   `json:"downSpeed"`
+	UpSpeed           int64   `json:"upSpeed"`
+	Ratio             float64 `json:"ratio"`
+	Peers             int     `json:"peers"`
+	Tracker           string  `json:"tracker"`
+	State             string  `json:"state"`
+	Error             string  `json:"error,omitempty"`
+	SavePath          string  `json:"savePath"`
+	Private           bool    `json:"private"`
+	Magnet            string  `json:"magnet,omitempty"`
+	MetainfoAvailable bool    `json:"metainfoAvailable"`
 }
 
 type item struct {
@@ -43,6 +43,7 @@ type item struct {
 	Uploaded    int64    `json:"uploaded"`
 	Downloaded  int64    `json:"downloaded"`
 	Have        []bool   `json:"have,omitempty"`
+	SeedOnly    bool     `json:"seedOnly,omitempty"`
 	Updated     int64    `json:"updated"`
 }
 
@@ -327,32 +328,81 @@ func (m *Manager) Create(root string, trackers []string, out string, seed bool) 
 	if err := os.WriteFile(out, raw, 0o644); err != nil {
 		return Record{}, err
 	}
-	rec, err := m.AddBytes(raw)
-	if err != nil || !seed {
-		return rec, err
+	if !seed {
+		return m.AddBytes(raw)
+	}
+	return m.addSeed(root, raw, hash)
+}
+
+func (m *Manager) addSeed(root string, raw []byte, hash [20]byte) (Record, error) {
+	meta, err := Parse(raw)
+	if err != nil {
+		return Record{}, err
+	}
+	if err := m.requireI2PTrackers(meta.Trackers()); err != nil {
+		return Record{}, err
+	}
+	have := make([]bool, len(meta.Pieces))
+	for i := range have {
+		have[i] = true
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	it := m.byHash(hash)
-	if it == nil {
-		return rec, nil
+	if err := os.MkdirAll(m.dir, 0o700); err != nil {
+		return Record{}, err
 	}
-	it.State = "seeding"
-	it.Progress = 100
-	it.SavePath = root
-	for i := range it.Have {
-		it.Have[i] = true
+	id := hex.EncodeToString(meta.InfoHash[:6])
+	torrentPath := filepath.Join(m.dir, id+".torrent")
+	if err := os.WriteFile(torrentPath, raw, 0o600); err != nil {
+		return Record{}, err
 	}
-	if len(it.Have) == 0 {
-		meta, _ := Parse(raw)
-		if meta != nil {
-			it.Have = make([]bool, len(meta.Pieces))
-			for i := range it.Have {
-				it.Have[i] = true
-			}
+	if existing := m.byHash(hash); existing != nil {
+		existing.Name = meta.Name
+		existing.Size = meta.Total
+		existing.Tracker = meta.Trackers()[0]
+		existing.State = "seeding"
+		existing.Progress = 100
+		existing.SavePath = root
+		existing.Private = meta.Private
+		existing.Error = ""
+		existing.Trackers = meta.Trackers()
+		existing.TorrentFile = torrentPath
+		existing.Have = have
+		existing.Downloaded = meta.Total
+		existing.SeedOnly = true
+		existing.Updated = time.Now().Unix()
+		existing.recompute()
+		if sw := m.swarms[existing.ID]; sw != nil {
+			delete(m.swarms, existing.ID)
+			go sw.close()
 		}
+		if err := m.saveLocked(); err != nil {
+			return Record{}, err
+		}
+		m.ping()
+		return existing.public(), nil
+	}
+	it := &item{
+		Record: Record{
+			ID:       id,
+			Name:     meta.Name,
+			InfoHash: hex.EncodeToString(meta.InfoHash[:]),
+			Size:     meta.Total,
+			Progress: 100,
+			Tracker:  meta.Trackers()[0],
+			State:    "seeding",
+			SavePath: root,
+			Private:  meta.Private,
+		},
+		Trackers:    meta.Trackers(),
+		TorrentFile: torrentPath,
+		Downloaded:  meta.Total,
+		Have:        have,
+		SeedOnly:    true,
+		Updated:     time.Now().Unix(),
 	}
 	it.recompute()
+	m.items = append(m.items, it)
 	if err := m.saveLocked(); err != nil {
 		return Record{}, err
 	}
@@ -382,7 +432,7 @@ func (m *Manager) Remove(id string, deleteFiles bool) error {
 	if gone.TorrentFile != "" {
 		_ = os.Remove(gone.TorrentFile)
 	}
-	if deleteFiles && gone.SavePath != "" && gone.SavePath != m.downloadDir {
+	if deleteFiles && !gone.SeedOnly && gone.SavePath != "" && gone.SavePath != m.downloadDir {
 		_ = os.RemoveAll(gone.SavePath)
 	}
 	m.ping()
@@ -432,10 +482,7 @@ func (m *Manager) tick(ctx context.Context) {
 			continue
 		}
 		active[it.ID] = true
-		left := it.Size - it.Downloaded
-		if it.Size == 0 {
-			left = 1
-		}
+		left := announceLeft(it)
 		jobs = append(jobs, announceJob{
 			id:         it.ID,
 			trackers:   append([]string(nil), it.Trackers...),
@@ -643,12 +690,20 @@ func (m *Manager) applyMeta(id string, meta *Meta, have []bool) {
 		it.Name = meta.Name
 		it.Size = meta.Total
 		it.Private = meta.Private
+		if it.SeedOnly && allHave(it.Have) && !allHave(have) {
+			have = it.Have
+		}
 		it.Have = append([]bool(nil), have...)
-		if it.State == "checking" {
+		if it.SeedOnly {
+			it.Downloaded = it.Size
+			if it.State != "paused" {
+				it.State = "seeding"
+			}
+		} else if it.State == "checking" {
 			it.State = "downloading"
 		}
 		it.recompute()
-		if it.Progress >= 100 {
+		if it.Progress >= 100 && it.State != "paused" {
 			it.State = "seeding"
 		}
 		_ = m.saveLocked()
@@ -668,10 +723,15 @@ func (m *Manager) noteStats(id string, have []bool, down, up, downSpeed, upSpeed
 		m.mu.Unlock()
 		return
 	}
+	if it.SeedOnly && allHave(it.Have) && !allHave(have) {
+		have = it.Have
+	}
 	if len(have) > 0 {
 		it.Have = append([]bool(nil), have...)
 	}
-	if down > it.Downloaded {
+	if it.SeedOnly {
+		it.Downloaded = it.Size
+	} else if down > it.Downloaded {
 		it.Downloaded = down
 	}
 	if up > it.Uploaded {
@@ -901,6 +961,32 @@ func SuggestedTorrentFileName(name string) string {
 		name += ".torrent"
 	}
 	return name
+}
+
+func announceLeft(it *item) int64 {
+	if it.Progress >= 100 || it.State == "seeding" {
+		return 0
+	}
+	left := it.Size - it.Downloaded
+	if it.Size == 0 {
+		return 1
+	}
+	if left < 0 {
+		return 0
+	}
+	return left
+}
+
+func allHave(have []bool) bool {
+	if len(have) == 0 {
+		return false
+	}
+	for _, ok := range have {
+		if !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func (it *item) recompute() {

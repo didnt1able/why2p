@@ -19,7 +19,7 @@ type storage struct {
 	total int64
 }
 
-func openStorage(meta *Meta, savePath string, create bool) (*storage, error) {
+func openStorage(meta *Meta, savePath string, create bool, seedOnly bool) (*storage, error) {
 	if meta == nil {
 		return nil, fmt.Errorf("torrent metadata is missing")
 	}
@@ -34,6 +34,27 @@ func openStorage(meta *Meta, savePath string, create bool) (*storage, error) {
 			}
 		} else {
 			path = filepath.Join(savePath, entry.Path)
+		}
+		if seedOnly {
+			fh, err := os.OpenFile(path, os.O_RDONLY, 0)
+			if err != nil {
+				st.Close()
+				return nil, err
+			}
+			info, statErr := fh.Stat()
+			if statErr != nil {
+				fh.Close()
+				st.Close()
+				return nil, statErr
+			}
+			if info.Size() != entry.Length {
+				fh.Close()
+				st.Close()
+				return nil, fmt.Errorf("seed source %s has size %d, want %d", path, info.Size(), entry.Length)
+			}
+			st.files = append(st.files, diskFile{path: path, offset: offset, length: entry.Length, file: fh})
+			offset += entry.Length
+			continue
 		}
 		if create {
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
