@@ -7,6 +7,8 @@ import 'package:i2pd_desktop/main.dart';
 import 'package:i2pd_desktop/hop_radar.dart';
 import 'package:i2pd_desktop/models.dart';
 import 'package:i2pd_desktop/theme.dart';
+import 'package:i2pd_desktop/torrent_drop.dart';
+import 'package:i2pd_desktop/torrent_drop_card.dart';
 
 Finder networkScroller(WidgetTester tester) {
   final nodes = find
@@ -568,6 +570,8 @@ void main() {
     expect(find.byKey(const Key('torrent-choose-file')), findsOneWidget);
     expect(find.byKey(const Key('torrent-add-magnet')), findsOneWidget);
     expect(find.byKey(const Key('torrent-choose-share')), findsOneWidget);
+    expect(find.byKey(const Key('torrent-drop-open')), findsOneWidget);
+    expect(find.byKey(const Key('torrent-drop-share')), findsOneWidget);
     expect(find.byKey(const Key('torrent-folder-change')), findsOneWidget);
     expect(find.textContaining('Saving to'), findsOneWidget);
     expect(find.text('Downloads'), findsOneWidget);
@@ -821,6 +825,10 @@ void main() {
     expect(find.byKey(const Key('torrent-sort')), findsOneWidget);
     expect(find.byKey(const Key('torrent-sort-reverse')), findsOneWidget);
     expect(find.text('Sort by'), findsOneWidget);
+    final listRect = tester.getRect(find.byKey(const Key('torrents-list')));
+    final sortLabelRect = tester.getRect(find.text('Sort by'));
+    expect(sortLabelRect.top, greaterThanOrEqualTo(listRect.top + 4));
+    expect(sortLabelRect.bottom, lessThanOrEqualTo(listRect.bottom));
     expect(_torrentCardOrder(tester), [
       'demo',
       'demo-update',
@@ -882,6 +890,94 @@ void main() {
       'demo-paused',
       'demo-seed',
     ]);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('torrents drop targets add files and reject invalid drops', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 2000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = AppController(demo: true);
+    await controller.boot();
+    await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byIcon(Icons.download_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final openDrop = tester.state<TorrentDropCardState>(
+      find.byKey(const Key('torrent-drop-open')),
+    );
+    final shareDrop = tester.state<TorrentDropCardState>(
+      find.byKey(const Key('torrent-drop-share')),
+    );
+
+    openDrop.debugSetHovering(true);
+    await tester.pump();
+    expect(find.byKey(const Key('torrent-drop-open-hint')), findsOneWidget);
+    expect(find.text('Drop .torrent file here'), findsOneWidget);
+    expect(find.byKey(const Key('torrent-drop-share-hint')), findsNothing);
+    openDrop.debugSetHovering(false);
+    await tester.pump();
+    expect(find.text('Drop .torrent file here'), findsNothing);
+
+    shareDrop.debugSetHovering(true);
+    await tester.pump();
+    expect(find.byKey(const Key('torrent-drop-share-hint')), findsOneWidget);
+    expect(find.text('Drop file or folder to share'), findsOneWidget);
+    expect(find.byKey(const Key('torrent-drop-open-hint')), findsNothing);
+    shareDrop.debugSetHovering(false);
+    await tester.pump();
+
+    await openDrop.debugDrop(const [DroppedPath('/tmp/notes.txt')]);
+    await tester.pump();
+    expect(
+      find.text('Drop a .torrent file. notes.txt cannot be added here.'),
+      findsOneWidget,
+    );
+
+    await openDrop.debugDrop(const [
+      DroppedPath('/tmp/folder', isDirectory: true),
+    ]);
+    await tester.pump();
+    expect(
+      find.text('Drop a .torrent file. folder cannot be added here.'),
+      findsOneWidget,
+    );
+
+    await openDrop.debugDrop(const [DroppedPath('/tmp/demo.torrent')]);
+    await tester.pump();
+    expect(find.text('Demo mode does not read torrent files'), findsOneWidget);
+
+    await shareDrop.debugDrop(const [
+      DroppedPath('/tmp/shared-drop-notes', isDirectory: true),
+    ]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('shared-drop-notes'), findsOneWidget);
+    expect(find.text('Created torrent'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('torrent-choose-file')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('torrent-path-field')), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.byKey(const Key('torrent-choose-share')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('torrent-path-field')), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));

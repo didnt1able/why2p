@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_controller.dart';
 import 'models.dart';
+import 'torrent_drop.dart';
+import 'torrent_drop_card.dart';
 import 'torrent_sort.dart';
 import 'widgets.dart';
 
@@ -71,6 +73,35 @@ class _TorrentsPageState extends State<TorrentsPage> {
     await _note(c.createI2PTorrent(path));
   }
 
+  Future<void> _dropTorrentFiles(
+    AppController c,
+    List<DroppedPath> paths,
+  ) async {
+    final decision = decideTorrentFileDrop(paths);
+    final messages = <String>[];
+    for (final path in decision.accepted) {
+      messages.add(await c.addTorrentFile(path));
+    }
+    if (decision.message != null) messages.add(decision.message!);
+    if (messages.isEmpty) return;
+    await _note(Future.value(messages.join(' ')));
+  }
+
+  Future<void> _dropSharePaths(AppController c, List<DroppedPath> paths) async {
+    final decision = decideShareDrop(paths);
+    if (!decision.hasAccepted) {
+      if (decision.message != null) {
+        await _note(Future.value(decision.message!));
+      }
+      return;
+    }
+    final messages = <String>[];
+    for (final path in decision.accepted) {
+      messages.add(await c.createI2PTorrent(path));
+    }
+    await _note(Future.value(messages.join(' ')));
+  }
+
   Future<void> _changeFolder(AppController c) async {
     final path = await _askPath(
       title: 'Download folder',
@@ -110,6 +141,8 @@ class _TorrentsPageState extends State<TorrentsPage> {
           ),
       ],
       child: ListView(
+        key: const Key('torrents-list'),
+        padding: const EdgeInsets.only(top: 12),
         children: [
           _toolbar(c),
           const SizedBox(height: 14),
@@ -243,25 +276,37 @@ class _TorrentsPageState extends State<TorrentsPage> {
               builder: (context, constraints) {
                 final wide = constraints.maxWidth >= 860;
                 final cards = [
-                  _choiceCard(
-                    icon: Icons.description_outlined,
-                    title: 'Open a .torrent file',
-                    subtitle: 'From this computer',
-                    action: OutlinedButton(
-                      key: const Key('torrent-choose-file'),
-                      onPressed: () => _chooseTorrentFile(c),
-                      child: const Text('Choose file'),
+                  TorrentDropCard(
+                    key: const Key('torrent-drop-open'),
+                    hint: 'Drop .torrent file here',
+                    hintKey: const Key('torrent-drop-open-hint'),
+                    onDropped: (paths) => _dropTorrentFiles(c, paths),
+                    child: _choiceCard(
+                      icon: Icons.description_outlined,
+                      title: 'Open a .torrent file',
+                      subtitle: 'From this computer',
+                      action: OutlinedButton(
+                        key: const Key('torrent-choose-file'),
+                        onPressed: () => _chooseTorrentFile(c),
+                        child: const Text('Choose file'),
+                      ),
                     ),
                   ),
                   _magnetCard(c),
-                  _choiceCard(
-                    icon: Icons.upload_outlined,
-                    title: 'Share a file or folder',
-                    subtitle: 'Create a torrent for others on I2P',
-                    action: OutlinedButton(
-                      key: const Key('torrent-choose-share'),
-                      onPressed: () => _chooseSharePath(c),
-                      child: const Text('Choose…'),
+                  TorrentDropCard(
+                    key: const Key('torrent-drop-share'),
+                    hint: 'Drop file or folder to share',
+                    hintKey: const Key('torrent-drop-share-hint'),
+                    onDropped: (paths) => _dropSharePaths(c, paths),
+                    child: _choiceCard(
+                      icon: Icons.upload_outlined,
+                      title: 'Share a file or folder',
+                      subtitle: 'Create a torrent for others on I2P',
+                      action: OutlinedButton(
+                        key: const Key('torrent-choose-share'),
+                        onPressed: () => _chooseSharePath(c),
+                        child: const Text('Choose…'),
+                      ),
                     ),
                   ),
                 ];
