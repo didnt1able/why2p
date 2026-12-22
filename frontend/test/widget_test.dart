@@ -95,6 +95,48 @@ void main() {
     expect(find.textContaining('10.8.0.2'), findsWidgets);
   });
 
+  testWidgets('addressbook search filters hosts while typing', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = AppController(demo: true);
+    await controller.boot();
+    await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byIcon(Icons.menu_book_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('forum.i2p'), findsOneWidget);
+    expect(find.text('reg.i2p'), findsOneWidget);
+    expect(find.text('stats.i2p'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('addressbook-search')), 'forum');
+    await tester.pump();
+    expect(find.text('forum.i2p'), findsOneWidget);
+    expect(find.text('reg.i2p'), findsNothing);
+    expect(find.text('stats.i2p'), findsNothing);
+
+    await tester.enterText(find.byKey(const Key('addressbook-search')), 'REG');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('addressbook-search-button')));
+    await tester.pump();
+    expect(find.text('reg.i2p'), findsOneWidget);
+    expect(find.text('forum.i2p'), findsNothing);
+
+    await tester.enterText(find.byKey(const Key('addressbook-search')), '');
+    await tester.pump();
+    expect(find.text('forum.i2p'), findsOneWidget);
+    expect(find.text('reg.i2p'), findsOneWidget);
+    expect(find.text('stats.i2p'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('addressbook delete confirms and removes the entry', (
     tester,
   ) async {

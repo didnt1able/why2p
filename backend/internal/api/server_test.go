@@ -131,6 +131,44 @@ func TestConfigAndTunnelsAPI(t *testing.T) {
 	}
 }
 
+func TestAddressbookSearchAPI(t *testing.T) {
+	s, dirs := testServer(t)
+	h := s.Handler()
+	if err := os.MkdirAll(dirs.AddressbookDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dirs.HostsFile(), []byte("reg.i2p=AAAA\nforum.i2p=BBBB\nstats.i2p=CCCC\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	get := func(q string) string {
+		t.Helper()
+		url := "/v1/addressbook"
+		if q != "" {
+			url += "?q=" + q
+		}
+		req := httptest.NewRequest(http.MethodGet, url, nil)
+		req.Header.Set("Authorization", "Bearer secret")
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("search %q: %d %s", q, rr.Code, rr.Body.String())
+		}
+		return rr.Body.String()
+	}
+
+	matched := get("FORUM")
+	if !strings.Contains(matched, "forum.i2p") || strings.Contains(matched, "reg.i2p") || strings.Contains(matched, "stats.i2p") {
+		t.Fatalf("forum search = %s", matched)
+	}
+	cleared := get("")
+	for _, host := range []string{"reg.i2p", "forum.i2p", "stats.i2p"} {
+		if !strings.Contains(cleared, host) {
+			t.Fatalf("cleared search missing %s: %s", host, cleared)
+		}
+	}
+}
+
 func TestAddressbookDeleteAPI(t *testing.T) {
 	s, dirs := testServer(t)
 	h := s.Handler()

@@ -460,9 +460,11 @@ func (s *Server) handleAddressbook(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if q != "" {
-			filtered := list[:0]
+			filtered := make([]addressbook.Entry, 0, len(list))
 			for _, e := range list {
-				if strings.Contains(e.Host, q) || strings.Contains(strings.ToLower(e.Destination), q) {
+				host := strings.ToLower(e.Host)
+				dest := strings.ToLower(e.Destination)
+				if strings.Contains(host, q) || strings.Contains(dest, q) {
 					filtered = append(filtered, e)
 				}
 			}

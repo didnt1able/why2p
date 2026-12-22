@@ -1437,16 +1437,19 @@ class _AddressbookPageState extends State<AddressbookPage> {
             children: [
               Expanded(
                 child: TextField(
+                  key: const Key('addressbook-search'),
                   controller: query,
                   decoration: const InputDecoration(
                     labelText: 'Search .i2p hosts',
                   ),
-                  onSubmitted: (v) => widget.controller.refreshHosts(q: v),
+                  onChanged: widget.controller.filterHosts,
+                  onSubmitted: widget.controller.filterHosts,
                 ),
               ),
               const SizedBox(width: 8),
               FilledButton(
-                onPressed: () => widget.controller.refreshHosts(q: query.text),
+                key: const Key('addressbook-search-button'),
+                onPressed: () => widget.controller.filterHosts(query.text),
                 child: const Text('Search'),
               ),
             ],

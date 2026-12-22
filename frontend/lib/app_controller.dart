@@ -18,6 +18,8 @@ class AppController extends ChangeNotifier {
   List<HostInterface> interfaces = [];
   List<TunnelEntry> tunnels = [];
   List<AddressEntry> hosts = [];
+  List<AddressEntry> _allHosts = [];
+  String hostQuery = '';
   List<BrowserInfo> browsers = [];
   List<LogLine> logs = [];
   List<Eepsite> eepsites = [];
@@ -98,6 +100,8 @@ class AppController extends ChangeNotifier {
         AddressEntry(host: 'forum.i2p', destination: 'BBBB', source: 'local'),
         AddressEntry(host: 'stats.i2p', destination: 'CCCC', source: 'hosts'),
       ];
+      _allHosts = List<AddressEntry>.of(hosts);
+      hostQuery = '';
       interfaces = [
         HostInterface(
           name: 'eth0',
@@ -701,11 +705,44 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> refreshHosts({String q = ''}) async {
+  Future<void> refreshHosts({String? q}) async {
+    if (q != null) hostQuery = q;
+    if (demo) {
+      if (_allHosts.isEmpty && hosts.isNotEmpty) {
+        _allHosts = List<AddressEntry>.of(hosts);
+      }
+      _applyHostFilter();
+      notifyListeners();
+      return;
+    }
     final client = api;
     if (client == null) return;
-    hosts = await client.addressbook(q: q);
+    try {
+      _allHosts = await client.addressbook();
+      _applyHostFilter();
+      error = null;
+    } catch (e) {
+      error = '$e';
+    }
     notifyListeners();
+  }
+
+  void filterHosts(String q) {
+    hostQuery = q;
+    _applyHostFilter();
+    notifyListeners();
+  }
+
+  void _applyHostFilter() {
+    final q = hostQuery.trim().toLowerCase();
+    if (q.isEmpty) {
+      hosts = List<AddressEntry>.of(_allHosts);
+      return;
+    }
+    hosts = _allHosts.where((entry) {
+      return entry.host.toLowerCase().contains(q) ||
+          entry.destination.toLowerCase().contains(q);
+    }).toList();
   }
 
   Future<void> refreshBrowsers() async {
@@ -845,7 +882,8 @@ class AppController extends ChangeNotifier {
 
   Future<void> deleteHost(String host) async {
     if (demo) {
-      hosts = hosts.where((e) => e.host != host).toList();
+      _allHosts = _allHosts.where((e) => e.host != host).toList();
+      _applyHostFilter();
       notifyListeners();
       return;
     }
@@ -1067,14 +1105,15 @@ class AppController extends ChangeNotifier {
       }
     }
     if (demo) {
-      hosts = [
-        ...hosts,
+      _allHosts = [
+        ..._allHosts,
         AddressEntry(
           host: site.host,
           destination: dest.isEmpty ? 'DIR${site.host}' : dest,
           source: 'local',
         ),
       ];
+      _applyHostFilter();
       notifyListeners();
       return;
     }
