@@ -266,6 +266,11 @@ curl -fsS -X DELETE -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/addressbo
 curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/addressbook?q=smoke" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert not any(e["host"]=="smoke.i2p" for e in d["entries"]), d'
 
 echo "==> Eepsite key + local server"
+# Performance presets and backup restore can restart i2pd. Record the pid
+# after those steps so the eepsite checks catch only an eepsite restart.
+STATUS="$(curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/status")"
+I2PD_PID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["process"]["pid"])' "$STATUS")"
+echo "i2pd pid before eepsites $I2PD_PID"
 KEY_JSON="$(curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"name":"smoke-site"}' "http://$ADDR/v1/keys")"
 B32="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["b32"])' "$KEY_JSON")"
 SITE_JSON="$(curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"name":"Smoke Site","mode":"static","keys":"smoke-site.dat","generateKey":false,"start":true}' "http://$ADDR/v1/eepsites")"
