@@ -36,6 +36,12 @@ Requirements: Go 1.22+, Flutter Linux desktop SDK, CMake, a C++20 compiler, Boos
 
 The script writes `dist/I2PD-Desktop-x86_64.AppImage`.
 
+## GitHub Actions
+
+Pushes to `main`, pull requests, and manual runs build the Linux x86_64 AppImage with `scripts/build_appimage.sh` and upload `I2PD-Desktop-x86_64.AppImage` as a workflow artifact. Download it from the GitHub Actions run.
+
+Version tags named `v*` also attach that AppImage to the GitHub Release for the tag.
+
 ## Test
 
 ```bash
