@@ -614,7 +614,13 @@ func (c *Collector) fillHistoryLocked(snap *Snapshot) {
 	week := samplesSince(samples, now, 7*24*time.Hour)
 	snap.BandwidthHistory1h = downsampleBandwidth(hour, sampleEvery)
 	snap.BandwidthHistory24h = downsampleBandwidth(day, 5*time.Minute)
+	if len(snap.BandwidthHistory24h) < 2 {
+		snap.BandwidthHistory24h = downsampleBandwidth(day, sampleEvery)
+	}
 	snap.BandwidthHistory7d = downsampleBandwidth(week, 30*time.Minute)
+	if len(snap.BandwidthHistory7d) < 2 {
+		snap.BandwidthHistory7d = downsampleBandwidth(week, sampleEvery)
+	}
 	if len(samples) >= 2 {
 		snap.BandwidthHistoryAvailable = true
 	} else {

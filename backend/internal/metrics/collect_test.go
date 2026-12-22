@@ -199,6 +199,9 @@ func TestHistoryPersistsBandwidthUptimeAndReachability(t *testing.T) {
 	if !snap.BandwidthHistoryAvailable || len(snap.BandwidthHistory1h) < 2 {
 		t.Fatalf("history %+v", snap.BandwidthHistory1h)
 	}
+	if len(snap.BandwidthHistory24h) < 2 || len(snap.BandwidthHistory7d) < 2 {
+		t.Fatalf("early 24h/7d charts should keep raw samples, 24h=%d 7d=%d", len(snap.BandwidthHistory24h), len(snap.BandwidthHistory7d))
+	}
 	if !snap.TrafficSplitAvailable || snap.OwnBytes != 900 || snap.TransitBytes != 80 {
 		t.Fatalf("split own=%d transit=%d available=%v reason=%s", snap.OwnBytes, snap.TransitBytes, snap.TrafficSplitAvailable, snap.TrafficSplitReason)
 	}
