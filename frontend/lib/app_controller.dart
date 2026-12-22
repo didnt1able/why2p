@@ -30,6 +30,7 @@ class AppController extends ChangeNotifier {
           entry,
     ];
   }
+
   List<BrowserInfo> browsers = [];
   List<LogLine> logs = [];
   List<Eepsite> eepsites = [];
@@ -49,6 +50,7 @@ class AppController extends ChangeNotifier {
   String reachabilityDetail = '';
   List<LiveTunnel> liveTunnels = [];
   List<Map<String, dynamic>> torrents = [];
+  final Set<String> collapsedTorrentIds = {};
   String torrentDownloadDir = '';
   bool samEnabled = false;
   bool samReady = false;
@@ -1269,6 +1271,17 @@ class AppController extends ChangeNotifier {
     await refreshTorrents();
     notifyListeners();
     return 'Created torrent';
+  }
+
+  bool torrentExpanded(String id) => !collapsedTorrentIds.contains(id);
+
+  void setTorrentExpanded(String id, bool expanded) {
+    if (expanded) {
+      collapsedTorrentIds.remove(id);
+    } else {
+      collapsedTorrentIds.add(id);
+    }
+    notifyListeners();
   }
 
   Future<void> setTorrentState(String id, String state) async {

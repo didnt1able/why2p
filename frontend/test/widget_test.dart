@@ -524,6 +524,92 @@ void main() {
     expect(find.text('Progress'), findsWidgets);
     expect(find.text('Ratio'), findsWidgets);
 
+    final demoCard = find.byKey(const Key('torrent-card-demo'));
+    expect(
+      find.descendant(of: demoCard, matching: find.text('Pause')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: demoCard, matching: find.textContaining('Tracker')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('torrent-toggle-demo')));
+    await tester.pump();
+    expect(controller.torrentExpanded('demo'), isFalse);
+    expect(
+      find.descendant(of: demoCard, matching: find.text('I2P Guide')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: demoCard, matching: find.text('downloading')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: demoCard,
+        matching: find.byType(LinearProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: demoCard, matching: find.text('42%')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: demoCard, matching: find.text('Pause')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: demoCard, matching: find.textContaining('Tracker')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: demoCard, matching: find.text('Ratio')),
+      findsNothing,
+    );
+    final collapsedFirst = tester.getRect(demoCard);
+    final collapsedSecond = tester.getRect(
+      find.byKey(const Key('torrent-card-demo-update')),
+    );
+    expect(
+      collapsedSecond.top - collapsedFirst.bottom,
+      greaterThanOrEqualTo(20),
+    );
+    expect(collapsedFirst.height, lessThan(collapsedSecond.height));
+
+    await tester.tap(find.byIcon(Icons.dashboard_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byIcon(Icons.download_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(controller.torrentExpanded('demo'), isFalse);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('torrent-card-demo')),
+        matching: find.text('Pause'),
+      ),
+      findsNothing,
+    );
+
+    await tester.tap(find.byKey(const Key('torrent-toggle-demo')));
+    await tester.pump();
+    expect(controller.torrentExpanded('demo'), isTrue);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('torrent-card-demo')),
+        matching: find.text('Pause'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('torrent-card-demo')),
+        matching: find.text('Ratio'),
+      ),
+      findsOneWidget,
+    );
+
     await tester.tap(find.byKey(const Key('torrents-tab-external')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));

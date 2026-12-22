@@ -229,88 +229,113 @@ class _TorrentsPageState extends State<TorrentsPage>
     final error = '${item['error'] ?? ''}';
     final scheme = Theme.of(context).colorScheme;
     final chip = _stateChip(scheme, state);
+    final expanded = c.torrentExpanded(id);
     return Card(
       key: Key('torrent-card-$id'),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+        padding: expanded
+            ? const EdgeInsets.fromLTRB(20, 18, 20, 18)
+            : const EdgeInsets.fromLTRB(12, 10, 14, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '${item['name'] ?? id}',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
+            InkWell(
+              key: Key('torrent-toggle-$id'),
+              onTap: () => c.setTorrentExpanded(id, !expanded),
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Icon(
+                      expanded ? Icons.expand_less : Icons.expand_more,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '${item['name'] ?? id}',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                    if (!expanded) ...[
+                      const SizedBox(width: 12),
+                      Text(
+                        '${progress.toStringAsFixed(0)}%',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ],
+                    const SizedBox(width: 12),
+                    Chip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(state.isEmpty ? 'idle' : state),
+                      labelStyle: Theme.of(context).textTheme.labelMedium
+                          ?.copyWith(color: chip.$2),
+                      side: BorderSide.none,
+                      backgroundColor: chip.$1,
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                Chip(
-                  visualDensity: VisualDensity.compact,
-                  label: Text(state.isEmpty ? 'idle' : state),
-                  labelStyle: Theme.of(context).textTheme.labelMedium
-                      ?.copyWith(color: chip.$2),
-                  side: BorderSide.none,
-                  backgroundColor: chip.$1,
-                ),
-              ],
+              ),
             ),
-            const SizedBox(height: 14),
+            SizedBox(height: expanded ? 14 : 8),
             ClipRRect(
               borderRadius: BorderRadius.circular(99),
               child: LinearProgressIndicator(
                 value: (progress / 100).clamp(0, 1),
-                minHeight: 8,
+                minHeight: expanded ? 8 : 6,
               ),
             ),
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 18,
-              runSpacing: 10,
-              children: [
-                _metric('Progress', '${progress.toStringAsFixed(0)}%'),
-                _metric('Size', _formatSize(size)),
-                _metric('Peers', '$peers'),
-                _metric('Down', formatRate(down)),
-                _metric('Up', formatRate(up)),
-                _metric('Ratio', ratio.toStringAsFixed(2)),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'Tracker ${item['tracker'] ?? ''}',
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: scheme.onSurfaceVariant),
-            ),
-            if (error.isNotEmpty) ...[
-              const SizedBox(height: 6),
+            if (expanded) ...[
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 18,
+                runSpacing: 10,
+                children: [
+                  _metric('Progress', '${progress.toStringAsFixed(0)}%'),
+                  _metric('Size', _formatSize(size)),
+                  _metric('Peers', '$peers'),
+                  _metric('Down', formatRate(down)),
+                  _metric('Up', formatRate(up)),
+                  _metric('Ratio', ratio.toStringAsFixed(2)),
+                ],
+              ),
+              const SizedBox(height: 10),
               Text(
-                error,
+                'Tracker ${item['tracker'] ?? ''}',
                 style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: scheme.error),
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
-            ],
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (state == 'paused')
-                  OutlinedButton(
-                    onPressed: () => c.setTorrentState(id, 'downloading'),
-                    child: const Text('Resume'),
-                  )
-                else
-                  OutlinedButton(
-                    onPressed: () => c.setTorrentState(id, 'paused'),
-                    child: const Text('Pause'),
-                  ),
-                OutlinedButton(
-                  onPressed: () => c.removeTorrent(id),
-                  child: const Text('Remove'),
+              if (error.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  error,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: scheme.error),
                 ),
               ],
-            ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (state == 'paused')
+                    OutlinedButton(
+                      onPressed: () => c.setTorrentState(id, 'downloading'),
+                      child: const Text('Resume'),
+                    )
+                  else
+                    OutlinedButton(
+                      onPressed: () => c.setTorrentState(id, 'paused'),
+                      child: const Text('Pause'),
+                    ),
+                  OutlinedButton(
+                    onPressed: () => c.removeTorrent(id),
+                    child: const Text('Remove'),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
