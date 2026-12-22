@@ -43,6 +43,7 @@ func (d Dirs) Ensure() error {
 		filepath.Join(d.Data, "browser-profile"),
 		filepath.Join(d.Data, "i2pd", "certificates"),
 		filepath.Join(d.Data, "eepsites"),
+		filepath.Join(d.Data, "torrents"),
 		filepath.Join(d.Config, "tunnels.d"),
 	} {
 		if err := os.MkdirAll(p, 0o700); err != nil {
@@ -68,6 +69,7 @@ func (d Dirs) AddressbookDir() string {
 	return filepath.Join(d.Data, "i2pd", "addressbook")
 }
 func (d Dirs) EepsitesDir() string  { return filepath.Join(d.Data, "eepsites") }
+func (d Dirs) TorrentsDir() string  { return filepath.Join(d.Data, "torrents") }
 func (d Dirs) EepsitesConf() string { return filepath.Join(d.Config, "eepsites.json") }
 
 func envOr(key, fallback string) string {

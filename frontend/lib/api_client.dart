@@ -302,7 +302,52 @@ class ApiClient {
   Future<void> saveDesktopSettings(DesktopSettings settings) =>
       _send('PUT', '/v1/desktop/settings', settings.toJson());
 
-  Future<Map<String, dynamic>> desktopEvents() => _get('/v1/desktop/events');
+  Future<Map<String, dynamic>> desktopEvents({bool wait = false}) =>
+      _get('/v1/desktop/events${wait ? '?wait=1' : ''}');
+
+  Future<Map<String, dynamic>> torrents() => _get('/api/torrents');
+
+  Future<Map<String, dynamic>> torrentClients() =>
+      _get('/api/torrents/clients');
+
+  Future<Map<String, dynamic>> addMagnet(String magnet) =>
+      _sendJson('POST', '/api/torrents/add', {'magnet': magnet});
+
+  Future<Map<String, dynamic>> addTorrentPath(String path) =>
+      _sendJson('POST', '/api/torrents/add', {'path': path});
+
+  Future<Map<String, dynamic>> createTorrent(Map<String, dynamic> body) =>
+      _sendJson('POST', '/api/torrents/create', body);
+
+  Future<void> torrentPause(String id) =>
+      _post('/api/torrents/pause?id=${Uri.encodeQueryComponent(id)}');
+
+  Future<void> torrentResume(String id) =>
+      _post('/api/torrents/resume?id=${Uri.encodeQueryComponent(id)}');
+
+  Future<void> torrentRemove(String id, {bool deleteFiles = false}) => _post(
+    '/api/torrents/remove?id=${Uri.encodeQueryComponent(id)}&deleteFiles=${deleteFiles ? 'true' : 'false'}',
+  );
+
+  Future<void> setTorrentFolder(String path) =>
+      _send('POST', '/api/torrents/folder', {'path': path});
+
+  Future<void> openTorrent(String id) =>
+      _post('/api/torrents/open?id=${Uri.encodeQueryComponent(id)}');
+
+  Future<Map<String, dynamic>> enableSam() =>
+      _sendJson('POST', '/api/torrents/sam/enable', {});
+
+  Future<void> applyQBittorrent() =>
+      _post('/api/torrents/clients/qbittorrent/apply');
+
+  Future<void> launchTorrentClient(String id) =>
+      _send('POST', '/api/torrents/clients/launch', {'id': id});
+
+  Future<Map<String, dynamic>> natpmpStatus() => _get('/v1/network/natpmp');
+
+  Future<Map<String, dynamic>> syncNatPMP(String gateway) =>
+      _sendJson('POST', '/v1/network/natpmp', {'gateway': gateway});
 
   Future<Map<String, dynamic>> exportBackup(
     String passphrase, {

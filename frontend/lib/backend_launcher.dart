@@ -77,7 +77,7 @@ class BackendLauncher {
     if (proc == null) return;
     proc.kill(ProcessSignal.sigterm);
     try {
-      await proc.exitCode.timeout(const Duration(seconds: 10));
+      await proc.exitCode.timeout(const Duration(seconds: 3));
     } catch (_) {
       proc.kill(ProcessSignal.sigkill);
     }

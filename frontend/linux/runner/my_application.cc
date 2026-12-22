@@ -69,7 +69,17 @@ static void window_method_cb(FlMethodChannel* channel, FlMethodCall* method_call
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else if (strcmp(method, "quit") == 0) {
     self->close_to_tray = FALSE;
-    if (self->window) gtk_window_close(self->window);
+    if (self->window) {
+      gtk_window_set_skip_taskbar_hint(self->window, TRUE);
+      gtk_widget_hide(GTK_WIDGET(self->window));
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(method, "exit") == 0) {
+    if (self->window) {
+      gtk_widget_destroy(GTK_WIDGET(self->window));
+      self->window = nullptr;
+    }
+    g_application_quit(G_APPLICATION(self));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());

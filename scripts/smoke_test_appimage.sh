@@ -223,6 +223,8 @@ curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" 
 curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/config" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert str(d.get("bandwidth"))=="256", d'
 curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/network/diagnostics" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "route" in d, d; assert d.get("netStatus") not in ("", "Unknown"), d; r=d.get("reachability") or {}; assert r.get("label") not in ("", "Unknown"), d; assert r.get("explanation"), d'
 curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/tunnels/live" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "tunnels" in d and d.get("source"), d'
+curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/api/torrents" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "torrents" in d and "downloadDir" in d, d'
+curl -fsS -H "Authorization: Bearer $TOKEN" "http://$ADDR/v1/network/natpmp" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("enabled") is False, d'
 BACKUP="$WORKDIR/smoke.i2pd-backup.enc"
 curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "{\"passphrase\":\"smoke-pass\",\"path\":\"$BACKUP\"}" "http://$ADDR/v1/backup/export" >/dev/null
 test -s "$BACKUP"

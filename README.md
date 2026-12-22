@@ -7,7 +7,10 @@ Target desktop: Bazzite / Fedora Atomic (x86_64, KDE Wayland with X11 fallback).
 ## Features
 
 - Start, stop, restart, and graceful shutdown of the bundled router
-- Live status, interactive bandwidth chart, tunnel activity view, peers, and logs
+- Live status, interactive bandwidth chart, concentric hop radar, peers, and logs
+- Quit hides the window and tray immediately, then stops the backend and i2pd within a few seconds
+- I2P-only torrents over SAMv3, plus qBittorrent and BiglyBT setup help
+- Optional NAT-PMP auto-sync for VPN port forwarding, off unless you turn it on
 - System tray with minimize-to-tray, desktop notifications, and start-on-login
 - Accent colors and Light/Dark/System themes
 - Network interface picker, performance presets, VPN route diagnostics, and NAT reachability

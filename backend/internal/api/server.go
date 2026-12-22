@@ -23,9 +23,11 @@ import (
 	"i2pd-desktop/backend/internal/iniconf"
 	"i2pd-desktop/backend/internal/interfaces"
 	"i2pd-desktop/backend/internal/logs"
+	"i2pd-desktop/backend/internal/natpmp"
 	"i2pd-desktop/backend/internal/process"
 	"i2pd-desktop/backend/internal/proxy"
 	"i2pd-desktop/backend/internal/reachability"
+	"i2pd-desktop/backend/internal/torrents"
 	"i2pd-desktop/backend/internal/tunnels"
 	"i2pd-desktop/backend/internal/webtunnels"
 	"i2pd-desktop/backend/internal/xdg"
@@ -39,6 +41,8 @@ type Server struct {
 	PACPort   int
 	Eepsites  *eepsite.Manager
 	Tray      *desktop.Tray
+	Torrents  *torrents.Manager
+	PortMap   *natpmp.Runner
 	readySent bool
 
 	mu         sync.Mutex

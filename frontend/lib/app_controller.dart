@@ -36,6 +36,14 @@ class AppController extends ChangeNotifier {
   String reachabilityExplanation = '';
   String reachabilityDetail = '';
   List<LiveTunnel> liveTunnels = [];
+  List<Map<String, dynamic>> torrents = [];
+  String torrentDownloadDir = '';
+  bool samEnabled = false;
+  bool samReady = false;
+  String samAddress = '127.0.0.1:7656';
+  String httpProxyAddress = '127.0.0.1:4444';
+  List<Map<String, dynamic>> torrentClients = [];
+  Map<String, dynamic> natpmp = {};
   bool routeChecking = false;
   DateTime? routeCheckedAt;
   bool trayAvailable = false;
@@ -45,7 +53,7 @@ class AppController extends ChangeNotifier {
   String accent = 'teal';
   bool ephemeralBrowser = false;
   Timer? _poll;
-  Timer? _trayPoll;
+  bool _quitting = false;
 
   Future<void> boot() async {
     if (demo) {
@@ -386,6 +394,47 @@ class AppController extends ChangeNotifier {
         ),
       ];
       status.config.ifname = 'wg0';
+      torrents = [
+        {
+          'id': 'demo',
+          'name': 'I2P Guide',
+          'size': 1048576,
+          'progress': 42,
+          'downSpeed': 12000,
+          'upSpeed': 4000,
+          'ratio': 0.2,
+          'peers': 3,
+          'tracker': 'tracker2.postman.i2p',
+          'state': 'downloading',
+        },
+      ];
+      torrentDownloadDir = '/home/demo/Downloads/I2P-Torrents';
+      samEnabled = true;
+      samReady = true;
+      torrentClients = [
+        {
+          'id': 'qbittorrent',
+          'name': 'qBittorrent',
+          'installed': false,
+          'summary': 'Apply I2P-only settings, then restart qBittorrent.',
+        },
+        {
+          'id': 'biglybt',
+          'name': 'BiglyBT',
+          'installed': false,
+          'summary': 'Point the I2P plugin at SAMv3 and the HTTP proxy.',
+        },
+      ];
+      natpmp = {
+        'enabled': false,
+        'gateway': '',
+        'externalIp': '',
+        'tcpPort': 0,
+        'udpPort': 0,
+        'error': '',
+        'gatewayUsed': '',
+        'lastSync': '',
+      };
       diagnosticsStatus = 'OK';
       reachabilityLabel = 'OK';
       reachabilityExplanation =
@@ -407,10 +456,7 @@ class AppController extends ChangeNotifier {
         const Duration(milliseconds: 1500),
         (_) => refreshStatus(),
       );
-      _trayPoll = Timer.periodic(
-        const Duration(milliseconds: 800),
-        (_) => pollTray(),
-      );
+      unawaited(_trayLoop());
     } catch (e) {
       connecting = false;
       error = '$e';
@@ -535,17 +581,25 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> pollTray() async {
+    if (_quitting) return;
     final client = api;
-    if (client == null) return;
+    if (client == null) {
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      return;
+    }
     try {
-      final json = await client.desktopEvents();
+      final json = await client.desktopEvents(wait: true);
+      if (_quitting) return;
       trayAvailable = json['trayAvailable'] == true;
       final actions = (json['actions'] as List? ?? []).map((e) => '$e');
       for (final action in actions) {
         pendingTrayAction = action;
         notifyListeners();
       }
-    } catch (_) {}
+    } catch (_) {
+      if (_quitting) return;
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    }
   }
 
   String? pendingTrayAction;
@@ -573,10 +627,57 @@ class AppController extends ChangeNotifier {
         diagnosticsStatus = 'Checking';
       }
       error = null;
+      await refreshTorrents();
+      await refreshNatPMP();
     } catch (e) {
       error = '$e';
     }
     notifyListeners();
+  }
+
+  Future<void> _trayLoop() async {
+    while (!_quitting) {
+      await pollTray();
+    }
+  }
+
+  Future<void> refreshTorrents() async {
+    final client = api;
+    if (client == null || demo) return;
+    try {
+      final json = await client.torrents();
+      torrents = (json['torrents'] as List? ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      torrentDownloadDir = '${json['downloadDir'] ?? torrentDownloadDir}';
+      final sam = json['sam'];
+      if (sam is Map) {
+        samEnabled = sam['enabled'] == true;
+        samReady = sam['ready'] == true;
+        samAddress = '${sam['address'] ?? samAddress}';
+        httpProxyAddress = '${sam['proxy'] ?? httpProxyAddress}';
+      }
+      final clients = await client.torrentClients();
+      torrentClients = (clients['clients'] as List? ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    } catch (e) {
+      error = '$e';
+    }
+  }
+
+  Future<void> refreshNatPMP() async {
+    final client = api;
+    if (client == null || demo) return;
+    try {
+      natpmp = await client.natpmpStatus();
+      settings.natpmp = natpmp['enabled'] == true;
+      settings.natpmpGateway = '${natpmp['gateway'] ?? ''}';
+    } catch (e) {
+      error = '$e';
+    }
   }
 
   Future<void> refreshInterfaces() async {
@@ -978,16 +1079,202 @@ class AppController extends ChangeNotifier {
     await run((api) => api.addHost(site.host, dest));
   }
 
+  Future<void> setNatPMP(bool enabled, String gateway) async {
+    settings.natpmp = enabled;
+    settings.natpmpGateway = gateway;
+    natpmp = {
+      ...natpmp,
+      'enabled': enabled,
+      'gateway': gateway,
+      if (!enabled) 'error': '',
+      if (!enabled) 'running': false,
+    };
+    notifyListeners();
+    if (demo) return;
+    await persistSettings();
+    await refreshNatPMP();
+    notifyListeners();
+  }
+
+  Future<void> syncNatPMP(String gateway) async {
+    if (demo) {
+      final used = gateway.trim().isEmpty ? '10.2.0.1' : gateway.trim();
+      settings.natpmp = true;
+      settings.natpmpGateway = gateway.trim();
+      natpmp = {
+        'enabled': true,
+        'gateway': gateway.trim(),
+        'gatewayUsed': used,
+        'externalIp': '203.0.113.8',
+        'tcpPort': 18888,
+        'udpPort': 18888,
+        'error': '',
+        'lastSync': DateTime.now().toIso8601String(),
+      };
+      status.config.host = '203.0.113.8';
+      status.config.port = '18888';
+      status.config.nat = false;
+      notifyListeners();
+      return;
+    }
+    final client = api;
+    if (client == null) return;
+    natpmp = await client.syncNatPMP(gateway);
+    settings.natpmp = natpmp['enabled'] == true;
+    final ip = '${natpmp['externalIp'] ?? ''}';
+    if (ip.isNotEmpty) status.config.host = ip;
+    final tcp = int.tryParse('${natpmp['tcpPort'] ?? ''}') ?? 0;
+    if (tcp > 0) {
+      status.config.port = '$tcp';
+      status.config.nat = false;
+    }
+    notifyListeners();
+  }
+
+  Future<String> addTorrentMagnet(String magnet) async {
+    final value = magnet.trim();
+    if (value.isEmpty) return 'Magnet is empty';
+    if (demo) {
+      torrents = [
+        ...torrents,
+        {
+          'id': 'mag${torrents.length}',
+          'name': 'Magnet',
+          'size': 0,
+          'progress': 0,
+          'downSpeed': 0,
+          'upSpeed': 0,
+          'peers': 0,
+          'tracker': 'tracker2.postman.i2p',
+          'state': 'checking',
+        },
+      ];
+      notifyListeners();
+      return 'Added magnet';
+    }
+    await api!.addMagnet(value);
+    await refreshTorrents();
+    notifyListeners();
+    return 'Added magnet';
+  }
+
+  Future<String> addTorrentFile(String path) async {
+    if (path.trim().isEmpty) return 'Choose a .torrent file';
+    if (demo) return 'Demo mode does not read torrent files';
+    await api!.addTorrentPath(path.trim());
+    await refreshTorrents();
+    notifyListeners();
+    return 'Added torrent';
+  }
+
+  Future<String> createI2PTorrent(String path) async {
+    if (path.trim().isEmpty) return 'Choose a file or folder';
+    if (demo) {
+      torrents = [
+        ...torrents,
+        {
+          'id': 'seed${torrents.length}',
+          'name': path.trim().split('/').last,
+          'size': 0,
+          'progress': 100,
+          'downSpeed': 0,
+          'upSpeed': 0,
+          'peers': 0,
+          'tracker': 'tracker2.postman.i2p',
+          'state': 'seeding',
+        },
+      ];
+      notifyListeners();
+      return 'Created torrent';
+    }
+    await api!.createTorrent({
+      'path': path.trim(),
+      'start': true,
+      'trackers': [
+        'http://tracker2.postman.i2p/announce.php',
+        'http://w7tpbzncbcocrqtwwm3nezhnnsw4ozadvi2hmvzdhrqzfxfum7wa.b32.i2p/a',
+      ],
+    });
+    await refreshTorrents();
+    notifyListeners();
+    return 'Created torrent';
+  }
+
+  Future<void> setTorrentState(String id, String state) async {
+    if (demo) {
+      torrents = [
+        for (final item in torrents)
+          if (item['id'] == id) {...item, 'state': state} else item,
+      ];
+      notifyListeners();
+      return;
+    }
+    if (state == 'paused') {
+      await api!.torrentPause(id);
+    } else {
+      await api!.torrentResume(id);
+    }
+    await refreshTorrents();
+    notifyListeners();
+  }
+
+  Future<void> removeTorrent(String id) async {
+    if (demo) {
+      torrents = [
+        for (final item in torrents)
+          if (item['id'] != id) item,
+      ];
+      notifyListeners();
+      return;
+    }
+    await api!.torrentRemove(id);
+    await refreshTorrents();
+    notifyListeners();
+  }
+
+  Future<void> setTorrentDownloadDir(String path) async {
+    if (path.trim().isEmpty) return;
+    torrentDownloadDir = path.trim();
+    notifyListeners();
+    if (demo) return;
+    await api!.setTorrentFolder(path.trim());
+    await refreshTorrents();
+    notifyListeners();
+  }
+
+  Future<void> enableSam() async {
+    samEnabled = true;
+    notifyListeners();
+    if (demo) return;
+    final json = await api!.enableSam();
+    samEnabled = json['enabled'] == true;
+    samReady = json['ready'] == true;
+    samAddress = '${json['address'] ?? samAddress}';
+    httpProxyAddress = '${json['proxy'] ?? httpProxyAddress}';
+    notifyListeners();
+  }
+
+  Future<String> applyQBittorrent() async {
+    if (demo) return 'qBittorrent is not installed in this demo';
+    await api!.applyQBittorrent();
+    return 'Applied qBittorrent I2P-only config';
+  }
+
+  Future<void> launchTorrentClient(String id) async {
+    if (demo) return;
+    await api!.launchTorrentClient(id);
+  }
+
   Future<void> shutdown() async {
+    _quitting = true;
     _poll?.cancel();
-    _trayPoll?.cancel();
     await _launcher.stop();
   }
 
   @override
   void dispose() {
+    _quitting = true;
     _poll?.cancel();
-    _trayPoll?.cancel();
     super.dispose();
   }
 }

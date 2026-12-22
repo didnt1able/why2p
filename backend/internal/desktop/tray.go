@@ -14,6 +14,7 @@ import (
 type Tray struct {
 	mu        sync.Mutex
 	conn      *dbus.Conn
+	name      string
 	available bool
 	status    string
 	actions   chan string
@@ -106,18 +107,26 @@ func (t *Tray) Start() {
 	}
 	t.mu.Lock()
 	t.conn = conn
+	t.name = name
 	t.available = true
 	t.mu.Unlock()
 }
 
 func (t *Tray) Close() {
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.conn != nil {
-		_ = t.conn.Close()
-		t.conn = nil
-	}
+	conn := t.conn
+	name := t.name
+	t.conn = nil
+	t.name = ""
 	t.available = false
+	t.mu.Unlock()
+	if conn == nil {
+		return
+	}
+	if name != "" {
+		_, _ = conn.ReleaseName(name)
+	}
+	_ = conn.Close()
 }
 
 type sni struct{ tray *Tray }
@@ -171,6 +180,7 @@ func (m *dbusMenu) Event(id int32, eventId string, data dbus.Variant, timestamp 
 		m.tray.Push("browser")
 	case 7:
 		m.tray.Push("quit")
+		go m.tray.Close()
 	}
 	return nil
 }

@@ -20,6 +20,9 @@ const (
 	StateCrashed  State = "crashed"
 )
 
+// QuitTimeout is the longest a quit may wait after SIGTERM before SIGKILL.
+const QuitTimeout = 2 * time.Second
+
 type Snapshot struct {
 	State     State     `json:"state"`
 	PID       int       `json:"pid"`
@@ -264,7 +267,7 @@ func (m *Manager) Stop(timeout time.Duration) error {
 		}
 		select {
 		case <-done:
-		case <-time.After(2 * time.Second):
+		case <-time.After(400 * time.Millisecond):
 		}
 		return nil
 	}

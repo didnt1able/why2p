@@ -4,6 +4,36 @@ import 'package:i2pd_desktop/app_controller.dart';
 import 'package:i2pd_desktop/main.dart';
 import 'package:i2pd_desktop/models.dart';
 
+Finder networkScroller(WidgetTester tester) {
+  final nodes = find
+      .descendant(
+        of: find.byKey(const Key('network-list')),
+        matching: find.byType(Scrollable),
+      )
+      .evaluate();
+  Element? tallest;
+  var height = 0.0;
+  for (final element in nodes) {
+    final box = element.renderObject;
+    if (box is RenderBox && box.hasSize && box.size.height > height) {
+      height = box.size.height;
+      tallest = element;
+    }
+  }
+  expect(tallest, isNotNull);
+  return find.byElementPredicate((element) => identical(element, tallest));
+}
+
+Future<void> reveal(WidgetTester tester, Key key) async {
+  final target = find.byKey(key);
+  for (var step = 0; step < 20; step++) {
+    if (target.hitTestable().evaluate().isNotEmpty) return;
+    await tester.drag(networkScroller(tester), const Offset(0, -420));
+    await tester.pump(const Duration(milliseconds: 40));
+  }
+  expect(target.hitTestable(), findsOneWidget);
+}
+
 void main() {
   test('formats rates and uptime', () {
     expect(formatRate(2048), '2.0 KB/s');
@@ -55,6 +85,7 @@ void main() {
     expect(find.text('Checking route'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.byKey(const Key('route-warning')), findsOneWidget);
+    await reveal(tester, const Key('route-summary'));
     expect(find.byKey(const Key('route-summary')), findsOneWidget);
     expect(find.textContaining('Checked'), findsWidgets);
     expect(find.textContaining('dev '), findsWidgets);
@@ -305,17 +336,31 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('In this state for 2m'), findsOneWidget);
+    expect(find.byKey(const Key('hop-radar')), findsOneWidget);
+    expect(find.text('Live Tunnel Breakdown'), findsOneWidget);
+    expect(find.text('HOP 1'), findsOneWidget);
+    expect(find.textContaining('GATEWAY / ENDPOINT'), findsOneWidget);
     expect(find.byKey(const Key('lane-inbound')), findsOneWidget);
     expect(find.byKey(const Key('lane-outbound')), findsOneWidget);
     expect(find.byKey(const Key('lane-transit')), findsOneWidget);
-    expect(find.text('Gateway → Hop → You'), findsOneWidget);
-    expect(find.text('abcd'), findsOneWidget);
+    expect(find.textContaining('abcd'), findsWidgets);
+    expect(find.textContaining('IN  abcd → efgh → YOU'), findsOneWidget);
+    expect(find.textContaining('OUT  YOU → ijkl → mnop'), findsOneWidget);
+    expect(find.textContaining('TR  Peer → YOU → qrst'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('radar-hit-4102')));
+    await tester.tap(find.byKey(const Key('radar-hit-4102')));
+    await tester.pump();
+    expect(find.byKey(const Key('radar-selected-4102')), findsOneWidget);
+    expect(find.byKey(const Key('route-detail-4102')), findsOneWidget);
 
     final route = find.byKey(const Key('route-8821'));
     await tester.ensureVisible(route);
     await tester.tap(route);
     await tester.pump();
     expect(find.byKey(const Key('route-detail-8821')), findsOneWidget);
+    expect(find.byKey(const Key('radar-selected-8821')), findsOneWidget);
+    expect(find.byKey(const Key('route-detail-4102')), findsNothing);
     expect(find.textContaining('mnop'), findsWidgets);
     expect(find.textContaining('4.00 KiB'), findsWidgets);
     expect(find.textContaining('8821'), findsWidgets);
@@ -349,6 +394,7 @@ void main() {
     expect(find.text('Applied Fast'), findsOneWidget);
     expect(find.byKey(const Key('perf-active-fast')), findsOneWidget);
     expect(find.byKey(const Key('perf-active-balanced')), findsNothing);
+    await reveal(tester, const Key('bandwidth-field'));
     expect(
       tester
           .widget<TextField>(find.byKey(const Key('bandwidth-field')))
@@ -362,6 +408,8 @@ void main() {
     controller.status.config.bandwidth = 'P';
     controller.notifyListeners();
     await tester.pump();
+    tester.state<ScrollableState>(networkScroller(tester)).position.jumpTo(0);
+    await tester.pump();
     final presets = find.text('Performance presets', skipOffstage: false);
     await tester.ensureVisible(presets);
     await tester.pump();
@@ -370,6 +418,85 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const Key('perf-active-fast')), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('torrents tab shows built-in and external clients', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 1100);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = AppController(demo: true);
+    await controller.boot();
+    await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byIcon(Icons.download_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Torrents'), findsWidgets);
+    expect(find.byKey(const Key('torrents-tab-builtin')), findsOneWidget);
+    expect(find.byKey(const Key('torrent-card-demo')), findsOneWidget);
+    expect(find.byKey(const Key('sam-badge')), findsOneWidget);
+    expect(find.textContaining('I2P Guide'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('torrents-tab-external')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining(r'Session\I2P\Enabled=true'), findsOneWidget);
+    expect(find.textContaining('127.0.0.1:7656'), findsWidgets);
+    expect(find.textContaining('127.0.0.1:4444'), findsWidgets);
+    expect(find.textContaining('BiglyBT'), findsWidgets);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('nat-pmp toggle and gateway stay off until enabled', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = AppController(demo: true);
+    await controller.boot();
+    await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byIcon(Icons.lan_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final toggle = find.byKey(const Key('natpmp-toggle'));
+    await tester.ensureVisible(toggle);
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+    expect(find.byKey(const Key('natpmp-gateway')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('router-host')));
+    expect(find.byKey(const Key('router-host')), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('router-host')), '203.0.113.9');
+    await tester.pump();
+    expect(find.byKey(const Key('host-manual-hint')), findsOneWidget);
+
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(controller.settings.natpmp, isTrue);
+    expect(find.byKey(const Key('host-manual-hint')), findsNothing);
+
+    await tester.ensureVisible(find.byKey(const Key('natpmp-sync')));
+    await tester.tap(find.byKey(const Key('natpmp-sync')));
+    await tester.pump();
+    expect(find.textContaining('203.0.113.8'), findsWidgets);
+    expect(find.textContaining('10.2.0.1'), findsWidgets);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));

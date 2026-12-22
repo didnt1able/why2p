@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"i2pd-desktop/backend/internal/backup"
 	"i2pd-desktop/backend/internal/catalog"
@@ -24,6 +25,9 @@ func (s *Server) registerHub(mux *http.ServeMux) {
 	mux.HandleFunc("/v1/presets/tunnels", s.auth(s.handleTunnelPresets))
 	mux.HandleFunc("/v1/presets/performance", s.auth(s.handlePerfPresets))
 	mux.HandleFunc("/v1/network/diagnostics", s.auth(s.handleDiagnostics))
+	mux.HandleFunc("/v1/network/natpmp", s.auth(s.handleNatPMP))
+	mux.HandleFunc("/api/torrents", s.auth(s.handleTorrents))
+	mux.HandleFunc("/api/torrents/", s.auth(s.handleTorrents))
 	mux.HandleFunc("/v1/backup/export", s.auth(s.handleBackupExport))
 	mux.HandleFunc("/v1/backup/restore", s.auth(s.handleBackupRestore))
 	mux.HandleFunc("/v1/eepsites/studio", s.auth(s.handleEepsiteStudio))
@@ -70,6 +74,7 @@ func (s *Server) handleDesktopSettings(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		s.syncPortMap()
 		writeJSON(w, http.StatusOK, st)
 	default:
 		writeErr(w, http.StatusMethodNotAllowed, "GET or PUT required")
@@ -78,18 +83,34 @@ func (s *Server) handleDesktopSettings(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDesktopEvents(w http.ResponseWriter, r *http.Request) {
 	actions := []string{}
-	if s.Tray != nil {
+	if s.Tray == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"actions": actions, "trayAvailable": false})
+		return
+	}
+	drain := func() {
 		for {
 			select {
 			case a := <-s.Tray.Actions():
 				actions = append(actions, a)
 			default:
-				writeJSON(w, http.StatusOK, map[string]any{"actions": actions, "trayAvailable": s.Tray.Available()})
 				return
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"actions": actions, "trayAvailable": false})
+	drain()
+	if len(actions) == 0 && r.URL.Query().Get("wait") == "1" {
+		timer := time.NewTimer(20 * time.Second)
+		defer timer.Stop()
+		select {
+		case a := <-s.Tray.Actions():
+			actions = append(actions, a)
+			drain()
+		case <-timer.C:
+		case <-r.Context().Done():
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"actions": actions, "trayAvailable": s.Tray.Available()})
 }
 
 func (s *Server) handleDesktopTray(w http.ResponseWriter, r *http.Request) {

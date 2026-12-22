@@ -17,9 +17,12 @@ import (
 	"i2pd-desktop/backend/internal/config"
 	"i2pd-desktop/backend/internal/desktop"
 	"i2pd-desktop/backend/internal/eepsite"
+	"i2pd-desktop/backend/internal/iniconf"
 	"i2pd-desktop/backend/internal/instance"
 	"i2pd-desktop/backend/internal/logs"
+	"i2pd-desktop/backend/internal/natpmp"
 	"i2pd-desktop/backend/internal/process"
+	"i2pd-desktop/backend/internal/torrents"
 	"i2pd-desktop/backend/internal/xdg"
 )
 
@@ -94,6 +97,63 @@ func main() {
 	tray := desktop.NewTray()
 	tray.Start()
 
+	tm := torrents.New(dirs.TorrentsDir(), torrents.Options{
+		Endpoints: func() torrents.Endpoints {
+			f, err := iniconf.Load(dirs.I2PDConf())
+			if err != nil {
+				return torrents.Endpoints{}
+			}
+			cfg := config.FromINI(f)
+			samPort := cfg.SAM.Port
+			if samPort == 0 {
+				samPort = 7656
+			}
+			proxyPort := cfg.HTTPProxy.Port
+			if proxyPort == 0 {
+				proxyPort = 4444
+			}
+			return torrents.Endpoints{
+				SAM:          fmt.Sprintf("127.0.0.1:%d", samPort),
+				Proxy:        fmt.Sprintf("http://127.0.0.1:%d", proxyPort),
+				SAMEnabled:   cfg.SAM.Enabled,
+				ProxyEnabled: cfg.HTTPProxy.Enabled,
+			}
+		},
+	})
+	if err := tm.Load(); err != nil {
+		fmt.Fprintf(os.Stderr, "torrents: %v\n", err)
+	}
+	tm.Start()
+
+	runner := natpmp.NewRunner(func(ctx context.Context, gateway, local string, internal uint16) (natpmp.Mapping, error) {
+		if internal == 0 {
+			return natpmp.Mapping{}, fmt.Errorf("set a fixed router port before NAT-PMP sync")
+		}
+		if gateway == "" {
+			return natpmp.Mapping{}, fmt.Errorf("could not determine the NAT-PMP gateway")
+		}
+		client := &natpmp.Client{Gateway: gateway, LocalIP: local, Timeout: 3 * time.Second}
+		return client.Sync(ctx, internal, natpmp.DefaultLifetime)
+	}, func(m natpmp.Mapping) (bool, error) {
+		if m.ExternalIP == nil {
+			return false, fmt.Errorf("NAT-PMP returned no external address")
+		}
+		port := int(m.TCPPort)
+		if port == 0 {
+			port = int(m.UDPPort)
+		}
+		changed, err := natpmp.ApplyFile(dirs.I2PDConf(), m.ExternalIP.String(), port)
+		if err != nil || !changed {
+			return changed, err
+		}
+		if proc.Running() {
+			if err := proc.Restart(); err != nil {
+				return true, err
+			}
+		}
+		return true, nil
+	})
+
 	srv := &api.Server{
 		Dirs:     dirs,
 		Token:    token,
@@ -102,7 +162,10 @@ func main() {
 		PACPort:  atoi(portStr),
 		Eepsites: sites,
 		Tray:     tray,
+		Torrents: tm,
+		PortMap:  runner,
 	}
+	srv.SyncPortMap()
 	httpSrv := &http.Server{Handler: srv.Handler()}
 
 	if *autostart {
@@ -139,12 +202,14 @@ func main() {
 	case <-stop:
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	tray.Close()
+	tm.Stop()
+	runner.Configure(false, "", "", 0)
+	sites.StopAll()
+	_ = proc.Stop(process.QuitTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	_ = httpSrv.Shutdown(ctx)
-	sites.StopAll()
-	tray.Close()
-	_ = proc.Stop(8 * time.Second)
 }
 
 func watchParent(pid int, stop chan struct{}) {

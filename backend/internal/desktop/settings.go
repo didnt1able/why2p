@@ -13,6 +13,8 @@ type Settings struct {
 	StartOnLogin   bool   `json:"startOnLogin"`
 	Accent         string `json:"accent"`
 	ThemeMode      string `json:"themeMode"`
+	NatPMP         bool   `json:"natpmp"`
+	NatPMPGateway  string `json:"natpmpGateway"`
 }
 
 func DefaultSettings() Settings {

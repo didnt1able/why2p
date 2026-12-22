@@ -7,6 +7,7 @@ import 'eepsites_page.dart';
 import 'main.dart';
 import 'models.dart';
 import 'settings_page.dart';
+import 'torrents_page.dart';
 import 'widgets.dart';
 
 class AppShell extends StatefulWidget {
@@ -25,6 +26,7 @@ class _AppShellState extends State<AppShell> {
     (Icons.dashboard_outlined, Icons.dashboard, 'Dashboard'),
     (Icons.lan_outlined, Icons.lan, 'Network'),
     (Icons.alt_route_outlined, Icons.alt_route, 'Tunnels'),
+    (Icons.download_outlined, Icons.download, 'Torrents'),
     (Icons.menu_book_outlined, Icons.menu_book, 'Addressbook'),
     (Icons.explore_outlined, Icons.explore, 'Directory'),
     (Icons.language_outlined, Icons.language, 'Eepsites'),
@@ -160,9 +162,12 @@ class _AppShellState extends State<AppShell> {
         case 'status':
           if (mounted) setState(() => index = 0);
         case 'quit':
-          await c.shutdown();
           try {
             await windowChannel.invokeMethod('quit');
+          } catch (_) {}
+          await c.shutdown();
+          try {
+            await windowChannel.invokeMethod('exit');
           } catch (_) {}
       }
     } finally {
@@ -179,18 +184,20 @@ class _AppShellState extends State<AppShell> {
       case 2:
         return TunnelsPage(controller: c);
       case 3:
-        return AddressbookPage(controller: c);
+        return TorrentsPage(controller: c);
       case 4:
-        return DirectoryPage(controller: c);
+        return AddressbookPage(controller: c);
       case 5:
-        return EepsitesPage(controller: c);
+        return DirectoryPage(controller: c);
       case 6:
-        return ServicesPage(controller: c);
+        return EepsitesPage(controller: c);
       case 7:
-        return BrowserPage(controller: c);
+        return ServicesPage(controller: c);
       case 8:
-        return RouterPage(controller: c);
+        return BrowserPage(controller: c);
       case 9:
+        return RouterPage(controller: c);
+      case 10:
         return LogsPage(controller: c);
       default:
         return SettingsPage(controller: c);
@@ -421,6 +428,8 @@ class NetworkPage extends StatefulWidget {
 class _NetworkPageState extends State<NetworkPage> {
   late AppRouterConfig cfg;
   final port = TextEditingController();
+  final host = TextEditingController();
+  final natGateway = TextEditingController();
   final address4 = TextEditingController();
   final address6 = TextEditingController();
   final bandwidth = TextEditingController();
@@ -442,6 +451,8 @@ class _NetworkPageState extends State<NetworkPage> {
   void _sync() {
     cfg = widget.controller.status.config;
     port.text = cfg.port;
+    host.text = cfg.host;
+    natGateway.text = widget.controller.settings.natpmpGateway;
     address4.text = cfg.address4;
     address6.text = cfg.address6;
     bandwidth.text = cfg.bandwidth;
@@ -521,6 +532,7 @@ class _NetworkPageState extends State<NetworkPage> {
         FilledButton(
           onPressed: () async {
             cfg.port = port.text.trim();
+            cfg.host = host.text.trim();
             cfg.address4 = address4.text.trim();
             cfg.address6 = address6.text.trim();
             cfg.bandwidth = bandwidth.text.trim();
@@ -536,6 +548,7 @@ class _NetworkPageState extends State<NetworkPage> {
         ),
       ],
       child: ListView(
+        key: const Key('network-list'),
         children: [
           Row(
             children: [
@@ -633,6 +646,81 @@ class _NetworkPageState extends State<NetworkPage> {
                   Text(
                     'UPnP: ${widget.controller.diagnosticsUpnp ? 'enabled' : 'disabled'}',
                   ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('router-host'),
+                    controller: host,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'External host',
+                      hintText: 'Optional public IPv4 (host in i2pd.conf)',
+                    ),
+                  ),
+                  if (!widget.controller.settings.natpmp &&
+                      host.text.trim().isNotEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text(
+                        'External host is set manually. Auto-sync is off, so host, port, and nat stay as you saved them.',
+                        key: Key('host-manual-hint'),
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    key: const Key('natpmp-toggle'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('VPN Port Forwarding (NAT-PMP)'),
+                    subtitle: const Text(
+                      'Auto-sync the public address from a NAT-PMP VPN. Off by default.',
+                    ),
+                    value: widget.controller.settings.natpmp,
+                    onChanged: (value) async {
+                      await widget.controller.setNatPMP(
+                        value,
+                        natGateway.text.trim(),
+                      );
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                  TextField(
+                    key: const Key('natpmp-gateway'),
+                    controller: natGateway,
+                    decoration: const InputDecoration(
+                      labelText: 'NAT-PMP gateway',
+                      hintText: 'Blank uses the VPN gateway, such as 10.2.0.1',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilledButton.tonal(
+                      key: const Key('natpmp-sync'),
+                      onPressed: widget.controller.settings.natpmp
+                          ? () async {
+                              await widget.controller.syncNatPMP(
+                                natGateway.text.trim(),
+                              );
+                              if (mounted) setState(_sync);
+                            }
+                          : null,
+                      child: const Text('Sync now'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'External IP: ${'${widget.controller.natpmp['externalIp'] ?? ''}'.isEmpty ? '—' : widget.controller.natpmp['externalIp']}',
+                  ),
+                  Text(
+                    'Mapped TCP/UDP: ${widget.controller.natpmp['tcpPort'] ?? 0} / ${widget.controller.natpmp['udpPort'] ?? 0}',
+                  ),
+                  Text(
+                    'Gateway: ${'${widget.controller.natpmp['gatewayUsed'] ?? ''}'.isEmpty ? '—' : widget.controller.natpmp['gatewayUsed']}',
+                  ),
+                  Text(
+                    'Last sync: ${'${widget.controller.natpmp['lastSync'] ?? ''}'.isEmpty ? '—' : widget.controller.natpmp['lastSync']}',
+                  ),
+                  if ('${widget.controller.natpmp['error'] ?? ''}'.isNotEmpty)
+                    Text('${widget.controller.natpmp['error']}'),
                   if (firewalled) ...[
                     const SizedBox(height: 8),
                     const Text(

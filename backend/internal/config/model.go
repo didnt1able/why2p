@@ -8,36 +8,37 @@ import (
 )
 
 type RouterConfig struct {
-	IfName      string `json:"ifname"`
-	IfName4     string `json:"ifname4"`
-	IfName6     string `json:"ifname6"`
-	Address4    string `json:"address4"`
-	Address6    string `json:"address6"`
-	Port        string `json:"port"`
-	IPv4        bool   `json:"ipv4"`
-	IPv6        bool   `json:"ipv6"`
-	NAT         bool   `json:"nat"`
-	NoTransit   bool   `json:"notransit"`
-	Floodfill   bool   `json:"floodfill"`
-	Bandwidth   string `json:"bandwidth"`
-	Share       int    `json:"share"`
-	UPNP        bool   `json:"upnp"`
-	LogLevel    string `json:"loglevel"`
-	HTTPProxy   ServiceConfig `json:"httpproxy"`
-	SOCKSProxy  ServiceConfig `json:"socksproxy"`
-	SAM         ServiceConfig `json:"sam"`
-	I2CP        ServiceConfig `json:"i2cp"`
-	BOB         ServiceConfig `json:"bob"`
-	I2PControl  ServiceConfig `json:"i2pcontrol"`
-	WebConsole  ServiceConfig `json:"webconsole"`
-	HTTPOutproxy string `json:"httpOutproxy"`
-	SOCKSOutproxy string `json:"socksOutproxy"`
-	SOCKSOutproxyEnabled bool `json:"socksOutproxyEnabled"`
-	ReseedURLs  string `json:"reseedUrls"`
-	ReseedVerify bool  `json:"reseedVerify"`
-	AddressbookEnabled bool `json:"addressbookEnabled"`
-	AddressbookDefaultURL string `json:"addressbookDefaultUrl"`
-	AddressbookSubscriptions string `json:"addressbookSubscriptions"`
+	IfName                   string        `json:"ifname"`
+	IfName4                  string        `json:"ifname4"`
+	IfName6                  string        `json:"ifname6"`
+	Address4                 string        `json:"address4"`
+	Address6                 string        `json:"address6"`
+	Port                     string        `json:"port"`
+	Host                     string        `json:"host"`
+	IPv4                     bool          `json:"ipv4"`
+	IPv6                     bool          `json:"ipv6"`
+	NAT                      bool          `json:"nat"`
+	NoTransit                bool          `json:"notransit"`
+	Floodfill                bool          `json:"floodfill"`
+	Bandwidth                string        `json:"bandwidth"`
+	Share                    int           `json:"share"`
+	UPNP                     bool          `json:"upnp"`
+	LogLevel                 string        `json:"loglevel"`
+	HTTPProxy                ServiceConfig `json:"httpproxy"`
+	SOCKSProxy               ServiceConfig `json:"socksproxy"`
+	SAM                      ServiceConfig `json:"sam"`
+	I2CP                     ServiceConfig `json:"i2cp"`
+	BOB                      ServiceConfig `json:"bob"`
+	I2PControl               ServiceConfig `json:"i2pcontrol"`
+	WebConsole               ServiceConfig `json:"webconsole"`
+	HTTPOutproxy             string        `json:"httpOutproxy"`
+	SOCKSOutproxy            string        `json:"socksOutproxy"`
+	SOCKSOutproxyEnabled     bool          `json:"socksOutproxyEnabled"`
+	ReseedURLs               string        `json:"reseedUrls"`
+	ReseedVerify             bool          `json:"reseedVerify"`
+	AddressbookEnabled       bool          `json:"addressbookEnabled"`
+	AddressbookDefaultURL    string        `json:"addressbookDefaultUrl"`
+	AddressbookSubscriptions string        `json:"addressbookSubscriptions"`
 }
 
 type ServiceConfig struct {
@@ -49,35 +50,36 @@ type ServiceConfig struct {
 func FromINI(f *iniconf.File) RouterConfig {
 	share, _ := strconv.Atoi(f.GetDefault("", "share", "100"))
 	return RouterConfig{
-		IfName:    f.Get("", "ifname"),
-		IfName4:   f.Get("", "ifname4"),
-		IfName6:   f.Get("", "ifname6"),
-		Address4:  f.Get("", "address4"),
-		Address6:  f.Get("", "address6"),
-		Port:      f.Get("", "port"),
-		IPv4:      f.Bool("", "ipv4", true),
-		IPv6:      f.Bool("", "ipv6", false),
-		NAT:       f.Bool("", "nat", true),
-		NoTransit: f.Bool("", "notransit", false),
-		Floodfill: f.Bool("", "floodfill", false),
-		Bandwidth: f.GetDefault("", "bandwidth", "L"),
-		Share:     share,
-		UPNP:      f.Bool("upnp", "enabled", true),
-		LogLevel:  f.GetDefault("", "loglevel", "info"),
-		HTTPProxy: serviceFrom(f, "httpproxy", true, DefaultHTTPProxyPort),
-		SOCKSProxy: serviceFrom(f, "socksproxy", true, DefaultSOCKSPort),
-		SAM:       serviceFrom(f, "sam", true, DefaultSAMPort),
-		I2CP:      serviceFrom(f, "i2cp", false, DefaultI2CPPort),
-		BOB:       serviceFrom(f, "bob", false, DefaultBOBPort),
-		I2PControl: serviceFrom(f, "i2pcontrol", true, DefaultI2PControlPort),
-		WebConsole: serviceFrom(f, "http", true, DefaultWebConsolePort),
-		HTTPOutproxy: f.Get("httpproxy", "outproxy"),
-		SOCKSOutproxy: f.Get("socksproxy", "outproxy"),
-		SOCKSOutproxyEnabled: f.Bool("socksproxy", "outproxy.enabled", false),
-		ReseedURLs: f.Get("reseed", "urls"),
-		ReseedVerify: f.Bool("reseed", "verify", true),
-		AddressbookEnabled: f.Bool("addressbook", "enabled", true),
-		AddressbookDefaultURL: f.GetDefault("addressbook", "defaulturl", DefaultAddressbookURL),
+		IfName:                   f.Get("", "ifname"),
+		IfName4:                  f.Get("", "ifname4"),
+		IfName6:                  f.Get("", "ifname6"),
+		Address4:                 f.Get("", "address4"),
+		Address6:                 f.Get("", "address6"),
+		Port:                     f.Get("", "port"),
+		Host:                     f.Get("", "host"),
+		IPv4:                     f.Bool("", "ipv4", true),
+		IPv6:                     f.Bool("", "ipv6", false),
+		NAT:                      f.Bool("", "nat", true),
+		NoTransit:                f.Bool("", "notransit", false),
+		Floodfill:                f.Bool("", "floodfill", false),
+		Bandwidth:                f.GetDefault("", "bandwidth", "L"),
+		Share:                    share,
+		UPNP:                     f.Bool("upnp", "enabled", true),
+		LogLevel:                 f.GetDefault("", "loglevel", "info"),
+		HTTPProxy:                serviceFrom(f, "httpproxy", true, DefaultHTTPProxyPort),
+		SOCKSProxy:               serviceFrom(f, "socksproxy", true, DefaultSOCKSPort),
+		SAM:                      serviceFrom(f, "sam", true, DefaultSAMPort),
+		I2CP:                     serviceFrom(f, "i2cp", false, DefaultI2CPPort),
+		BOB:                      serviceFrom(f, "bob", false, DefaultBOBPort),
+		I2PControl:               serviceFrom(f, "i2pcontrol", true, DefaultI2PControlPort),
+		WebConsole:               serviceFrom(f, "http", true, DefaultWebConsolePort),
+		HTTPOutproxy:             f.Get("httpproxy", "outproxy"),
+		SOCKSOutproxy:            f.Get("socksproxy", "outproxy"),
+		SOCKSOutproxyEnabled:     f.Bool("socksproxy", "outproxy.enabled", false),
+		ReseedURLs:               f.Get("reseed", "urls"),
+		ReseedVerify:             f.Bool("reseed", "verify", true),
+		AddressbookEnabled:       f.Bool("addressbook", "enabled", true),
+		AddressbookDefaultURL:    f.GetDefault("addressbook", "defaulturl", DefaultAddressbookURL),
 		AddressbookSubscriptions: f.GetDefault("addressbook", "subscriptions", DefaultSubscriptions),
 	}
 }
@@ -89,6 +91,7 @@ func Apply(f *iniconf.File, cfg RouterConfig) {
 	setOrDelete(f, "", "address4", cfg.Address4)
 	setOrDelete(f, "", "address6", cfg.Address6)
 	setOrDelete(f, "", "port", cfg.Port)
+	setOrDelete(f, "", "host", cfg.Host)
 	f.Set("", "ipv4", iniconf.FormatBool(cfg.IPv4))
 	f.Set("", "ipv6", iniconf.FormatBool(cfg.IPv6))
 	f.Set("", "nat", iniconf.FormatBool(cfg.NAT))

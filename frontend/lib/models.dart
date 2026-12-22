@@ -125,6 +125,7 @@ class AppRouterConfig {
   String address4 = '';
   String address6 = '';
   String port = '';
+  String host = '';
   bool ipv4 = true;
   bool ipv6 = false;
   bool nat = true;
@@ -159,6 +160,7 @@ class AppRouterConfig {
     c.address4 = '${json['address4'] ?? ''}';
     c.address6 = '${json['address6'] ?? ''}';
     c.port = '${json['port'] ?? ''}';
+    c.host = '${json['host'] ?? ''}';
     c.ipv4 = json['ipv4'] != false;
     c.ipv6 = json['ipv6'] == true;
     c.nat = json['nat'] != false;
@@ -201,6 +203,7 @@ class AppRouterConfig {
     'address4': address4,
     'address6': address6,
     'port': port,
+    'host': host,
     'ipv4': ipv4,
     'ipv6': ipv6,
     'nat': nat,
@@ -496,12 +499,16 @@ class DesktopSettings {
     this.startOnLogin = false,
     this.accent = 'teal',
     this.themeMode = 'system',
+    this.natpmp = false,
+    this.natpmpGateway = '',
   });
   bool minimizeToTray;
   bool notifications;
   bool startOnLogin;
   String accent;
   String themeMode;
+  bool natpmp;
+  String natpmpGateway;
   factory DesktopSettings.fromJson(Map<String, dynamic>? json) {
     json ??= {};
     return DesktopSettings(
@@ -510,6 +517,8 @@ class DesktopSettings {
       startOnLogin: json['startOnLogin'] == true,
       accent: '${json['accent'] ?? 'teal'}',
       themeMode: '${json['themeMode'] ?? 'system'}',
+      natpmp: json['natpmp'] == true,
+      natpmpGateway: '${json['natpmpGateway'] ?? ''}',
     );
   }
   Map<String, dynamic> toJson() => {
@@ -518,6 +527,8 @@ class DesktopSettings {
     'startOnLogin': startOnLogin,
     'accent': accent,
     'themeMode': themeMode,
+    'natpmp': natpmp,
+    'natpmpGateway': natpmpGateway,
   };
 }
 
