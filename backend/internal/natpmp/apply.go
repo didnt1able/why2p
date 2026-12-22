@@ -10,7 +10,7 @@ import (
 
 var errNoGateway = errors.New("could not determine the NAT-PMP gateway")
 
-// ApplyFile writes host, port, and nat=false when any of them differ.
+// ApplyFile writes host, port, and nat=true when any of them differ.
 // An unchanged file is left untouched and changed is false.
 func ApplyFile(path, host string, port int) (bool, error) {
 	host = strings.TrimSpace(host)
@@ -25,12 +25,13 @@ func ApplyFile(path, host string, port int) (bool, error) {
 		return false, err
 	}
 	portText := strconv.Itoa(port)
-	if f.Get("", "host") == host && f.Get("", "port") == portText && strings.EqualFold(f.Get("", "nat"), "false") {
+	natOn := strings.EqualFold(strings.TrimSpace(f.Get("", "nat")), "true")
+	if f.Get("", "host") == host && f.Get("", "port") == portText && natOn {
 		return false, nil
 	}
 	f.Set("", "host", host)
 	f.Set("", "port", portText)
-	f.Set("", "nat", "false")
+	f.Set("", "nat", "true")
 	if err := f.Save(path); err != nil {
 		return false, err
 	}

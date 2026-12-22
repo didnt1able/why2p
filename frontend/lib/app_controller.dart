@@ -76,9 +76,12 @@ class AppController extends ChangeNotifier {
           tunnelSuccessRate: 74,
         ),
         history: [
-          BandwidthSample(t: now - 240, inboundBps: 8000, outboundBps: 4000),
-          BandwidthSample(t: now - 120, inboundBps: 16000, outboundBps: 9000),
-          BandwidthSample(t: now, inboundBps: 24000, outboundBps: 12000),
+          for (var i = 12; i >= 0; i--)
+            BandwidthSample(
+              t: now - i * 5,
+              inboundBps: 24000 - i * 1200,
+              outboundBps: 12000 - i * 600,
+            ),
         ],
         proxies: {
           'http': '127.0.0.1:4444',
@@ -1113,7 +1116,7 @@ class AppController extends ChangeNotifier {
       };
       status.config.host = '203.0.113.8';
       status.config.port = '18888';
-      status.config.nat = false;
+      status.config.nat = true;
       notifyListeners();
       return;
     }
@@ -1126,7 +1129,7 @@ class AppController extends ChangeNotifier {
     final tcp = int.tryParse('${natpmp['tcpPort'] ?? ''}') ?? 0;
     if (tcp > 0) {
       status.config.port = '$tcp';
-      status.config.nat = false;
+      status.config.nat = true;
     }
     notifyListeners();
   }

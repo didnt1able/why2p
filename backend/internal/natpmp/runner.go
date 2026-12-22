@@ -29,6 +29,7 @@ type Runner struct {
 	lifetime uint32
 	syncFn   func(ctx context.Context, gateway, local string, internal uint16) (Mapping, error)
 	apply    func(Mapping) (bool, error)
+	refresh  func() (gateway, local string, internal uint16)
 	kick     chan struct{}
 }
 
@@ -46,6 +47,13 @@ func (r *Runner) SetInterval(d time.Duration) {
 	if d > 0 {
 		r.interval = d
 	}
+}
+
+// SetRefresh re-reads the gateway, bind address, and router port before each renewal.
+func (r *Runner) SetRefresh(fn func() (gateway, local string, internal uint16)) {
+	r.mu.Lock()
+	r.refresh = fn
+	r.mu.Unlock()
 }
 
 func (r *Runner) Status() Status {
@@ -142,6 +150,22 @@ func (r *Runner) round(ctx context.Context, gateway, local string, internal uint
 	if ctx.Err() != nil {
 		return
 	}
+	r.mu.Lock()
+	refresh := r.refresh
+	r.mu.Unlock()
+	if refresh != nil {
+		gateway, local, internal = refresh()
+	}
+	r.mu.Lock()
+	if r.status.Enabled && ctx.Err() == nil {
+		if gateway != "" {
+			r.status.Gateway = gateway
+		}
+		if local != "" {
+			r.status.LocalIP = local
+		}
+	}
+	r.mu.Unlock()
 	callCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	mapping, err := r.syncFn(callCtx, gateway, local, internal)
 	cancel()

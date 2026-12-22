@@ -23,6 +23,38 @@ func TestSubnetAndRouteGateway(t *testing.T) {
 	}
 }
 
+func TestBindIPv4FallsBackToConfiguredAddress(t *testing.T) {
+	if got := BindIPv4("", "", "10.2.0.2"); got != "10.2.0.2" {
+		t.Fatalf("bind address = %s", got)
+	}
+	if got := MapInterface("proton0", "eth0"); got != "proton0" {
+		t.Fatalf("map interface = %s", got)
+	}
+}
+
+func TestPointToPointGatewayUsesDotOne(t *testing.T) {
+	if got := SubnetGateway("10.2.0.2", 32); got == "10.2.0.1" {
+		t.Fatal("a /32 subnet gateway must not be treated as the VPN peer")
+	}
+	if got := FallbackGateway("10.2.0.2", 32); got != "10.2.0.1" {
+		t.Fatalf("/32 fallback = %s", got)
+	}
+	if got := DotOneGateway("10.2.0.2"); got != "10.2.0.1" {
+		t.Fatalf("dot-one gateway = %s", got)
+	}
+	link := "default dev proton0 scope link\n10.2.0.2 dev proton0 proto kernel scope link src 10.2.0.2\n"
+	if got := ChooseGateway([]string{link}, "10.2.0.2", 32); got != "10.2.0.1" {
+		t.Fatalf("wireguard gateway = %s", got)
+	}
+	mixed := "default via 192.168.1.1 dev eth0\ndefault dev proton0 scope link table 100\n"
+	if got := ChooseGateway([]string{RoutesForDev(mixed, "proton0")}, "10.2.0.2", 32); got != "10.2.0.1" {
+		t.Fatalf("policy route gateway = %s", got)
+	}
+	if got := ChooseGateway([]string{"default via 10.8.0.1 dev wg0\n"}, "10.8.0.2", 32); got != "10.8.0.1" {
+		t.Fatalf("via gateway = %s", got)
+	}
+}
+
 func TestMockServerMapsExternalIPAndPorts(t *testing.T) {
 	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
@@ -57,10 +89,10 @@ func TestMockServerMapsExternalIPAndPorts(t *testing.T) {
 func TestApplyFileUpdatesOnce(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "i2pd.conf")
-	if err := os.WriteFile(path, []byte("ipv4 = true\nnat = true\nport = 12345\nbandwidth = L\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("ipv4 = true\nnat = false\nport = 38660\nhost = 151.243.141.9\nbandwidth = L\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	changed, err := ApplyFile(path, "203.0.113.8", 18888)
+	changed, err := ApplyFile(path, "203.0.113.8", 59821)
 	if err != nil || !changed {
 		t.Fatalf("changed=%v err=%v", changed, err)
 	}
@@ -69,14 +101,28 @@ func TestApplyFileUpdatesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(raw)
-	for _, want := range []string{"host = 203.0.113.8", "port = 18888", "nat = false", "bandwidth = L"} {
+	for _, want := range []string{"host = 203.0.113.8", "port = 59821", "nat = true", "bandwidth = L"} {
 		if !containsLine(text, want) {
 			t.Fatalf("missing %q in\n%s", want, text)
 		}
 	}
-	changed, err = ApplyFile(path, "203.0.113.8", 18888)
+	changed, err = ApplyFile(path, "203.0.113.8", 59821)
 	if err != nil || changed {
 		t.Fatalf("second apply changed=%v err=%v", changed, err)
+	}
+	if err := os.WriteFile(path, []byte("host = 203.0.113.8\nport = 59821\nnat = false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	changed, err = ApplyFile(path, "203.0.113.8", 59821)
+	if err != nil || !changed {
+		t.Fatalf("nat=false should sync, changed=%v err=%v", changed, err)
+	}
+	raw, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !containsLine(string(raw), "nat = true") {
+		t.Fatalf("nat stayed false:\n%s", raw)
 	}
 }
 

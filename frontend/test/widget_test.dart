@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:i2pd_desktop/app_controller.dart';
 import 'package:i2pd_desktop/main.dart';
+import 'package:i2pd_desktop/hop_radar.dart';
 import 'package:i2pd_desktop/models.dart';
 
 Finder networkScroller(WidgetTester tester) {
@@ -336,34 +337,45 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('In this state for 2m'), findsOneWidget);
-    expect(find.byKey(const Key('hop-radar')), findsOneWidget);
-    expect(find.text('Live Tunnel Breakdown'), findsOneWidget);
-    expect(find.text('HOP 1'), findsOneWidget);
-    expect(find.textContaining('GATEWAY / ENDPOINT'), findsOneWidget);
+    expect(find.byKey(const Key('tunnel-hud')), findsOneWidget);
+    expect(find.byKey(const Key('hud-gauges')), findsOneWidget);
+    expect(find.byKey(const Key('hud-sparkline')), findsOneWidget);
+    expect(find.text('ACTIVE TUNNELS'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('hud-active-count'))).data,
+      '3',
+    );
+    expect(find.text('74% success'), findsOneWidget);
+    expect(find.text('THROUGHPUT (LAST 60s)'), findsOneWidget);
     expect(find.byKey(const Key('lane-inbound')), findsOneWidget);
     expect(find.byKey(const Key('lane-outbound')), findsOneWidget);
     expect(find.byKey(const Key('lane-transit')), findsOneWidget);
-    expect(find.textContaining('abcd'), findsWidgets);
-    expect(find.textContaining('IN  abcd → efgh → YOU'), findsOneWidget);
-    expect(find.textContaining('OUT  YOU → ijkl → mnop'), findsOneWidget);
-    expect(find.textContaining('TR  Peer → YOU → qrst'), findsOneWidget);
+    expect(find.text('Inbound 1'), findsOneWidget);
+    expect(find.text('Outbound 1'), findsOneWidget);
+    expect(find.text('Transit 1'), findsOneWidget);
+    expect(find.byKey(const Key('pool-established')), findsOneWidget);
+    expect(find.byKey(const Key('pool-building')), findsOneWidget);
+    expect(find.byKey(const Key('pool-expiring')), findsOneWidget);
+    expect(find.textContaining('Click a ring to filter'), findsOneWidget);
+    expect(find.textContaining('Top 8821'), findsOneWidget);
 
-    await tester.ensureVisible(find.byKey(const Key('radar-hit-4102')));
-    await tester.tap(find.byKey(const Key('radar-hit-4102')));
+    await tester.ensureVisible(find.byKey(const Key('lane-inbound')));
+    await tester.tap(find.byKey(const Key('lane-inbound')));
     await tester.pump();
-    expect(find.byKey(const Key('radar-selected-4102')), findsOneWidget);
-    expect(find.byKey(const Key('route-detail-4102')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const Key('hud-filter-list')), findsOneWidget);
+    expect(find.byKey(const Key('route-4102')), findsOneWidget);
+    expect(find.textContaining('1.25 KiB'), findsWidgets);
+    expect(find.byKey(const Key('route-8821')), findsNothing);
 
-    final route = find.byKey(const Key('route-8821'));
-    await tester.ensureVisible(route);
-    await tester.tap(route);
+    await tester.tap(find.byKey(const Key('lane-outbound')));
     await tester.pump();
+    expect(find.byKey(const Key('route-8821')), findsOneWidget);
     expect(find.byKey(const Key('route-detail-8821')), findsOneWidget);
-    expect(find.byKey(const Key('radar-selected-8821')), findsOneWidget);
-    expect(find.byKey(const Key('route-detail-4102')), findsNothing);
-    expect(find.textContaining('mnop'), findsWidgets);
+    expect(find.byKey(const Key('route-4102')), findsNothing);
     expect(find.textContaining('4.00 KiB'), findsWidgets);
     expect(find.textContaining('8821'), findsWidgets);
+    expect(find.textContaining('Showing outbound'), findsOneWidget);
 
     controller.reachabilityLabel = 'Testing';
     controller.reachabilityExplanation = 'Testing inbound reachability (checking if peers can reach port 12345 directly; outbound tunnels already work if active).';
@@ -495,10 +507,45 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('natpmp-sync')));
     await tester.tap(find.byKey(const Key('natpmp-sync')));
     await tester.pump();
+    expect(find.byKey(const Key('natpmp-resolved-gateway')), findsOneWidget);
     expect(find.textContaining('203.0.113.8'), findsWidgets);
     expect(find.textContaining('10.2.0.1'), findsWidgets);
+    expect(find.textContaining('18888'), findsWidgets);
+    expect(find.byKey(const Key('natpmp-renewed')), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('tunnel hud idles after the stats transition', (tester) async {
+    tester.view.physicalSize = const Size(980, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: TunnelVisualizer(
+              tunnels: [
+                LiveTunnel(direction: 'inbound', id: '1', state: 'established'),
+              ],
+              history: [
+                BandwidthSample(t: 100, inboundBps: 1000, outboundBps: 500),
+                BandwidthSample(t: 140, inboundBps: 2000, outboundBps: 800),
+              ],
+              inboundBps: 2000,
+              outboundBps: 800,
+              successRate: 96,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('96% success'), findsOneWidget);
+    expect(find.text('ACTIVE TUNNELS'), findsOneWidget);
+    expect(tester.binding.hasScheduledFrame, isFalse);
   });
 }

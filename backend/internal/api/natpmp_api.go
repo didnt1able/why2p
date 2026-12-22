@@ -2,10 +2,10 @@ package api
 
 import (
 	"encoding/json"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"i2pd-desktop/backend/internal/desktop"
 	"i2pd-desktop/backend/internal/natpmp"
@@ -64,14 +64,18 @@ func (s *Server) SyncPortMap() { s.syncPortMap() }
 func (s *Server) natpmpStatus() map[string]any {
 	st := desktop.LoadSettings(s.Dirs.AppSettings())
 	cfg := s.loadConfig()
+	gw, local, internal := s.PortMapTarget()
 	out := map[string]any{
 		"enabled":      st.NatPMP,
 		"gateway":      st.NatPMPGateway,
+		"gatewayUsed":  gw,
 		"host":         cfg.Host,
 		"port":         cfg.Port,
 		"nat":          cfg.NAT,
-		"internalPort": routerPort(cfg.Port),
-		"localIp":      cfg.Address4,
+		"internalPort": int(internal),
+		"localIp":      local,
+		"lastSync":     "",
+		"error":        "",
 	}
 	if s.PortMap != nil {
 		live := s.PortMap.Status()
@@ -79,8 +83,10 @@ func (s *Server) natpmpStatus() map[string]any {
 		out["externalIp"] = live.ExternalIP
 		out["tcpPort"] = live.TCPPort
 		out["udpPort"] = live.UDPPort
-		out["lastSync"] = live.LastSync
 		out["error"] = live.Error
+		if !live.LastSync.IsZero() {
+			out["lastSync"] = live.LastSync.UTC().Format(time.RFC3339)
+		}
 		if live.Gateway != "" {
 			out["gatewayUsed"] = live.Gateway
 		}
@@ -89,6 +95,21 @@ func (s *Server) natpmpStatus() map[string]any {
 		}
 	}
 	return out
+}
+
+// PortMapTarget resolves the NAT-PMP gateway, the VPN bind address, and the router port.
+func (s *Server) PortMapTarget() (string, string, uint16) {
+	st := desktop.LoadSettings(s.Dirs.AppSettings())
+	cfg := s.loadConfig()
+	local := natpmp.BindIPv4(cfg.IfName4, cfg.IfName, cfg.Address4)
+	gw := strings.TrimSpace(st.NatPMPGateway)
+	if gw == "" {
+		detected, err := natpmp.DetectGateway(natpmp.MapInterface(cfg.IfName4, cfg.IfName), local)
+		if err == nil {
+			gw = detected
+		}
+	}
+	return gw, local, uint16(routerPort(cfg.Port))
 }
 
 func (s *Server) syncPortMap() {
@@ -100,19 +121,8 @@ func (s *Server) syncPortMap() {
 		s.PortMap.Configure(false, "", "", 0)
 		return
 	}
-	cfg := s.loadConfig()
-	local := cfg.Address4
-	if local == "" {
-		local = interfaceIPv4(cfg.IfName)
-	}
-	gw := st.NatPMPGateway
-	if gw == "" {
-		detected, err := natpmp.DetectGateway(cfg.IfName, local)
-		if err == nil {
-			gw = detected
-		}
-	}
-	s.PortMap.Configure(true, gw, local, uint16(routerPort(cfg.Port)))
+	gw, local, internal := s.PortMapTarget()
+	s.PortMap.Configure(true, gw, local, internal)
 }
 
 func routerPort(raw string) int {
@@ -121,28 +131,4 @@ func routerPort(raw string) int {
 		return 0
 	}
 	return n
-}
-
-func interfaceIPv4(ifname string) string {
-	if ifname == "" {
-		return ""
-	}
-	iface, err := net.InterfaceByName(ifname)
-	if err != nil {
-		return ""
-	}
-	addrs, err := iface.Addrs()
-	if err != nil {
-		return ""
-	}
-	for _, addr := range addrs {
-		ipnet, ok := addr.(*net.IPNet)
-		if !ok {
-			continue
-		}
-		if v4 := ipnet.IP.To4(); v4 != nil {
-			return v4.String()
-		}
-	}
-	return ""
 }

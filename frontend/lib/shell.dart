@@ -205,6 +205,18 @@ class _AppShellState extends State<AppShell> {
   }
 }
 
+String _natValue(dynamic raw) {
+  final text = '${raw ?? ''}'.trim();
+  if (text.isEmpty || text == 'null') return '—';
+  return text;
+}
+
+String _natStamp(dynamic raw) {
+  final text = _natValue(raw);
+  if (text == '—' || text.startsWith('0001-')) return '—';
+  return text;
+}
+
 String _shortVersion(String raw) {
   final line = raw.split('\n').first.trim();
   return line.isEmpty ? 'i2pd' : line;
@@ -361,7 +373,13 @@ class DashboardPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
-          TunnelVisualizer(tunnels: controller.liveTunnels),
+          TunnelVisualizer(
+            tunnels: controller.liveTunnels,
+            history: controller.status.history,
+            inboundBps: controller.status.router.inboundBps,
+            outboundBps: controller.status.router.outboundBps,
+            successRate: controller.status.router.tunnelSuccessRate,
+          ),
           const SizedBox(height: 16),
           GridView.count(
             crossAxisCount: MediaQuery.sizeOf(context).width > 1100 ? 4 : 2,
@@ -708,19 +726,30 @@ class _NetworkPageState extends State<NetworkPage> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'External IP: ${'${widget.controller.natpmp['externalIp'] ?? ''}'.isEmpty ? '—' : widget.controller.natpmp['externalIp']}',
+                    'Resolved gateway: ${_natValue(widget.controller.natpmp['gatewayUsed'])}',
+                    key: const Key('natpmp-resolved-gateway'),
                   ),
                   Text(
-                    'Mapped TCP/UDP: ${widget.controller.natpmp['tcpPort'] ?? 0} / ${widget.controller.natpmp['udpPort'] ?? 0}',
+                    'Bound address: ${_natValue(widget.controller.natpmp['localIp'])}',
+                    key: const Key('natpmp-bound'),
                   ),
                   Text(
-                    'Gateway: ${'${widget.controller.natpmp['gatewayUsed'] ?? ''}'.isEmpty ? '—' : widget.controller.natpmp['gatewayUsed']}',
+                    'External IP: ${_natValue(widget.controller.natpmp['externalIp'])}',
+                    key: const Key('natpmp-external'),
                   ),
                   Text(
-                    'Last sync: ${'${widget.controller.natpmp['lastSync'] ?? ''}'.isEmpty ? '—' : widget.controller.natpmp['lastSync']}',
+                    'Mapped port: TCP ${widget.controller.natpmp['tcpPort'] ?? 0} / UDP ${widget.controller.natpmp['udpPort'] ?? 0}',
+                    key: const Key('natpmp-mapped'),
+                  ),
+                  Text(
+                    'Last renewal: ${_natStamp(widget.controller.natpmp['lastSync'])}',
+                    key: const Key('natpmp-renewed'),
                   ),
                   if ('${widget.controller.natpmp['error'] ?? ''}'.isNotEmpty)
-                    Text('${widget.controller.natpmp['error']}'),
+                    Text(
+                      '${widget.controller.natpmp['error']}',
+                      key: const Key('natpmp-error'),
+                    ),
                   if (firewalled) ...[
                     const SizedBox(height: 8),
                     const Text(

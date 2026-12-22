@@ -165,6 +165,7 @@ func main() {
 		Torrents: tm,
 		PortMap:  runner,
 	}
+	runner.SetRefresh(srv.PortMapTarget)
 	srv.SyncPortMap()
 	httpSrv := &http.Server{Handler: srv.Handler()}
 

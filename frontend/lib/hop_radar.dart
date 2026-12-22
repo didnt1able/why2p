@@ -7,83 +7,96 @@ import 'models.dart';
 const _inboundColor = Color(0xFF2DD4BF);
 const _outboundColor = Color(0xFF818CF8);
 const _transitColor = Color(0xFFF59E0B);
+const _hudBg = Color(0xFF0B1220);
+const _hudPanel = Color(0xFF111827);
+const _hudTrack = Color(0xFF1F2937);
+const _hudText = Color(0xFFE5E7EB);
+const _hudMuted = Color(0xFF94A3B8);
 
 class TunnelVisualizer extends StatefulWidget {
-  const TunnelVisualizer({super.key, required this.tunnels});
+  const TunnelVisualizer({
+    super.key,
+    required this.tunnels,
+    this.history = const [],
+    this.inboundBps = 0,
+    this.outboundBps = 0,
+    this.successRate = 0,
+  });
+
   final List<LiveTunnel> tunnels;
+  final List<BandwidthSample> history;
+  final double inboundBps;
+  final double outboundBps;
+  final int successRate;
 
   @override
   State<TunnelVisualizer> createState() => _TunnelVisualizerState();
 }
 
-class _TunnelVisualizerState extends State<TunnelVisualizer>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  String? selected;
-  String? hovered;
+class _TunnelVisualizerState extends State<TunnelVisualizer> {
+  String? filter;
 
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2800),
-    )..repeat();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _select(String id) {
-    setState(() => selected = selected == id ? null : id);
+  void _toggle(String direction) {
+    setState(() => filter = filter == direction ? null : direction);
   }
 
   @override
   Widget build(BuildContext context) {
-    final inbound = _of('inbound');
-    final outbound = _of('outbound');
-    final transit = _of('transit');
+    final inbound = _count('inbound');
+    final outbound = _count('outbound');
+    final transit = _count('transit');
+    final total = widget.tunnels.length;
+    final samples = _lastMinute(widget.history);
     return Card(
+      color: _hudBg,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            const Text(
               'Tunnel activity',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Concentric hop radar  ·  Inbound ${inbound.length}   Outbound ${outbound.length}   Transit ${transit.length}',
-              style: Theme.of(context).textTheme.bodySmall,
+              style: TextStyle(
+                color: _hudText,
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+              ),
             ),
             const SizedBox(height: 12),
-            AnimatedBuilder(
-              animation: _controller,
-              builder: (context, _) {
-                return LayoutBuilder(
-                  builder: (context, constraints) {
-                    final radar = _radar();
-                    final panel = _breakdown(inbound, outbound, transit);
-                    if (constraints.maxWidth < 860) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [radar, const SizedBox(height: 12), panel],
-                      );
-                    }
-                    return Row(
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final gauges = _gauges(inbound, outbound, transit, total);
+                final side = _side(samples);
+                if (constraints.maxWidth < 860) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      gauges,
+                      const SizedBox(height: 16),
+                      side,
+                      if (filter != null) ...[
+                        const SizedBox(height: 10),
+                        _filterStrip(),
+                      ],
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(flex: 3, child: radar),
+                        Expanded(child: gauges),
                         const SizedBox(width: 16),
-                        Expanded(flex: 2, child: panel),
+                        Expanded(child: side),
                       ],
-                    );
-                  },
+                    ),
+                    if (filter != null) ...[
+                      const SizedBox(height: 10),
+                      _filterStrip(),
+                    ],
+                  ],
                 );
               },
             ),
@@ -93,274 +106,631 @@ class _TunnelVisualizerState extends State<TunnelVisualizer>
     );
   }
 
-  List<LiveTunnel> _of(String direction) =>
-      widget.tunnels.where((t) => t.direction == direction).toList();
+  int _count(String direction) =>
+      widget.tunnels.where((tunnel) => tunnel.direction == direction).length;
 
-  Widget _radar() {
-    LiveTunnel? current;
-    for (final tunnel in widget.tunnels) {
-      if (tunnel.id == selected) current = tunnel;
-    }
+  Widget _gauges(int inbound, int outbound, int transit, int total) {
+    final denom = total == 0 ? 1 : total;
     return Column(
-      key: const Key('hop-radar'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+      key: const Key('tunnel-hud'),
       children: [
         SizedBox(
-          height: 400,
-          width: double.infinity,
+          height: 260,
           child: LayoutBuilder(
             builder: (context, constraints) {
               final size = Size(constraints.maxWidth, constraints.maxHeight);
-              final layout = _layoutRadar(size, widget.tunnels);
-              final scheme = Theme.of(context).colorScheme;
-              return Stack(
-                children: [
-                  Positioned.fill(
-                    child: CustomPaint(
-                      painter: _GarlicRadarPainter(
-                        layout: layout,
-                        t: _controller.value,
-                        selected: selected,
-                        hovered: hovered,
-                        core: scheme.primary,
-                        onCore: scheme.onPrimary,
-                        label: scheme.onSurface,
+              return GestureDetector(
+                key: const Key('hud-gauges'),
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (details) {
+                  final hit = _ringAt(details.localPosition, size);
+                  if (hit != null) _toggle(hit);
+                },
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    RepaintBoundary(
+                      child: _AnimatedArcs(
+                        inbound: inbound / denom,
+                        outbound: outbound / denom,
+                        transit: transit / denom,
+                        selected: filter,
                       ),
                     ),
-                  ),
-                  for (var hop = 1; hop <= layout.rings; hop++)
-                    Positioned(
-                      left: layout.center.dx - 96,
-                      top: layout.center.dy - layout.radius(hop) - 18,
-                      width: 192,
-                      child: IgnorePointer(
-                        child: Text(
-                          hop == layout.rings
-                              ? 'HOP $hop (GATEWAY / ENDPOINT)'
-                              : 'HOP $hop',
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: hop == layout.rings ? 10 : 11,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.4,
-                            color: scheme.onSurface.withValues(alpha: 0.72),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '$total',
+                          key: const Key('hud-active-count'),
+                          style: const TextStyle(
+                            color: _hudText,
+                            fontSize: 36,
+                            fontWeight: FontWeight.w800,
+                            height: 1,
                           ),
                         ),
-                      ),
-                    ),
-                  for (final chain in layout.chains)
-                    Positioned(
-                      left: (chain.hit.dx - 18)
-                          .clamp(0.0, math.max(0.0, size.width - 36))
-                          .toDouble(),
-                      top: (chain.hit.dy - 18)
-                          .clamp(0.0, math.max(0.0, size.height - 36))
-                          .toDouble(),
-                      child: MouseRegion(
-                        onEnter: (_) => setState(() => hovered = chain.id),
-                        onExit: (_) {
-                          if (hovered == chain.id) {
-                            setState(() => hovered = null);
-                          }
-                        },
-                        child: GestureDetector(
-                          key: Key('radar-hit-${chain.id}'),
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _select(chain.id),
-                          child: const SizedBox(width: 36, height: 36),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'ACTIVE TUNNELS',
+                          style: TextStyle(
+                            color: _hudMuted,
+                            fontSize: 11,
+                            letterSpacing: 1.1,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _successLabel(),
+                          key: const Key('hud-success'),
+                          style: const TextStyle(
+                            color: Color(0xFF4ADE80),
+                            fontFamily: 'monospace',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
-                ],
+                  ],
+                ),
               );
             },
           ),
         ),
-        if (current != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              '${current.id} · ${current.state} · ${current.bytes.isEmpty ? 'no byte count' : current.bytes}',
-              key: Key('radar-selected-${current.id}'),
-            ),
-          ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
+          children: [
+            _pill('inbound', 'Inbound', inbound, _inboundColor),
+            _pill('outbound', 'Outbound', outbound, _outboundColor),
+            _pill('transit', 'Transit', transit, _transitColor),
+          ],
+        ),
       ],
     );
   }
 
-  Widget _breakdown(
-    List<LiveTunnel> inbound,
-    List<LiveTunnel> outbound,
-    List<LiveTunnel> transit,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Live Tunnel Breakdown',
-          style: Theme.of(context).textTheme.titleSmall,
+  Widget _pill(String direction, String label, int count, Color color) {
+    final on = filter == direction;
+    return InkWell(
+      key: Key('lane-$direction'),
+      borderRadius: BorderRadius.circular(999),
+      onTap: () => _toggle(direction),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: on ? 0.22 : 0.08),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: color.withValues(alpha: on ? 0.95 : 0.35)),
         ),
-        const SizedBox(height: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              '$label $count',
+              style: const TextStyle(
+                color: _hudText,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _filterStrip() {
+    final matches = widget.tunnels
+        .where((tunnel) => tunnel.direction == filter)
+        .toList();
+    return Container(
+      key: const Key('hud-filter-list'),
+      constraints: const BoxConstraints(maxHeight: 148),
+      decoration: BoxDecoration(
+        color: _hudPanel,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: matches.isEmpty
+          ? const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text(
+                'No tunnels in this direction',
+                style: TextStyle(color: _hudMuted),
+              ),
+            )
+          : ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              children: [
+                for (final tunnel in matches)
+                  Padding(
+                    key: Key('route-${tunnel.id}'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 52,
+                          child: Text(
+                            tunnel.id,
+                            style: const TextStyle(
+                              color: _hudText,
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        _badge(tunnel.state),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${tunnel.hops.length} hops  ·  ${tunnel.bytes.isEmpty ? 'no byte count' : tunnel.bytes}',
+                            key: Key('route-detail-${tunnel.id}'),
+                            style: const TextStyle(
+                              color: _hudMuted,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
+
+  Widget _badge(String state) {
+    final color = switch (state.toLowerCase()) {
+      'building' => _outboundColor,
+      'expiring' => _transitColor,
+      'failed' => const Color(0xFFF87171),
+      _ => const Color(0xFF4ADE80),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        state.isEmpty ? 'established' : state,
+        style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+
+  Widget _side(List<BandwidthSample> samples) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: _hudPanel,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'THROUGHPUT (LAST 60s)',
+                      style: TextStyle(
+                        color: _hudMuted,
+                        fontSize: 11,
+                        letterSpacing: 0.8,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    'IN ${formatRate(widget.inboundBps)}',
+                    style: const TextStyle(
+                      color: _inboundColor,
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'OUT ${formatRate(widget.outboundBps)}',
+                    style: const TextStyle(
+                      color: _outboundColor,
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              RepaintBoundary(
+                child: SizedBox(
+                  key: const Key('hud-sparkline'),
+                  height: 92,
+                  width: double.infinity,
+                  child: CustomPaint(
+                    painter: _SparkPainter(
+                      inbound: [for (final sample in samples) sample.inboundBps],
+                      outbound: [
+                        for (final sample in samples) sample.outboundBps,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
         Row(
           children: [
-            _stat(
-              keyName: 'lane-inbound',
-              title: 'INBOUND',
-              count: inbound.length,
-              footnote: _avgHops(inbound),
-              color: _inboundColor,
+            _health(
+              keyName: 'pool-established',
+              label: 'ESTABLISHED',
+              count: _stateCount('established'),
+              subtitle: 'Healthy tunnel pools',
+              color: const Color(0xFF4ADE80),
             ),
             const SizedBox(width: 8),
-            _stat(
-              keyName: 'lane-outbound',
-              title: 'OUTBOUND',
-              count: outbound.length,
-              footnote: _avgHops(outbound),
+            _health(
+              keyName: 'pool-building',
+              label: 'BUILDING',
+              count: _stateCount('building'),
+              subtitle: 'Negotiating hops',
               color: _outboundColor,
             ),
             const SizedBox(width: 8),
-            _stat(
-              keyName: 'lane-transit',
-              title: 'TRANSIT',
-              count: transit.length,
-              footnote: transit.isEmpty ? 'idle' : 'relaying',
+            _health(
+              keyName: 'pool-expiring',
+              label: 'EXPIRING',
+              count: _stateCount('expiring'),
+              subtitle: 'Rotating < 2m',
               color: _transitColor,
             ),
           ],
         ),
         const SizedBox(height: 10),
-        Text('Active Chains', style: Theme.of(context).textTheme.labelLarge),
-        const SizedBox(height: 6),
-        SizedBox(
-          height: 240,
-          child: widget.tunnels.isEmpty
-              ? const Align(
-                  alignment: Alignment.topLeft,
-                  child: Text('No live tunnels'),
-                )
-              : ListView(
-                  children: [
-                    for (final tunnel in widget.tunnels) _chainRow(tunnel),
-                  ],
-                ),
+        Container(
+          key: const Key('hud-status'),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: _hudPanel,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            _statusLine(),
+            style: const TextStyle(color: _hudMuted, fontSize: 12),
+          ),
         ),
       ],
     );
   }
 
-  Widget _stat({
+  Widget _health({
     required String keyName,
-    required String title,
+    required String label,
     required int count,
-    required String footnote,
+    required String subtitle,
     required Color color,
   }) {
     return Expanded(
-      child: Card(
+      child: Container(
         key: Key(keyName),
-        color: color.withValues(alpha: 0.14),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.6,
-                ),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: _hudPanel,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                color: color,
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.6,
               ),
-              Text('$count', style: Theme.of(context).textTheme.titleLarge),
-              Text(footnote, style: Theme.of(context).textTheme.bodySmall),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _chainRow(LiveTunnel tunnel) {
-    final open = selected == tunnel.id;
-    final color = _directionColor(tunnel.direction);
-    return MouseRegion(
-      onEnter: (_) => setState(() => hovered = tunnel.id),
-      onExit: (_) {
-        if (hovered == tunnel.id) setState(() => hovered = null);
-      },
-      child: InkWell(
-        key: Key('route-${tunnel.id}'),
-        onTap: () => _select(tunnel.id),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          margin: const EdgeInsets.only(bottom: 6),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            color: open
-                ? color.withValues(alpha: 0.16)
-                : color.withValues(alpha: 0.05),
-            border: Border.all(
-              color: color.withValues(alpha: open ? 0.9 : 0.25),
             ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(_chainLine(tunnel)),
-              if (open)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    '${tunnel.id} · ${tunnel.state} · ${tunnel.bytes.isEmpty ? 'no byte count' : tunnel.bytes}',
-                    key: Key('route-detail-${tunnel.id}'),
-                  ),
-                ),
-            ],
-          ),
+            const SizedBox(height: 4),
+            Text(
+              '$count',
+              style: const TextStyle(
+                color: _hudText,
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            Text(
+              subtitle,
+              style: const TextStyle(color: _hudMuted, fontSize: 11),
+            ),
+          ],
         ),
       ),
     );
   }
+
+  int _stateCount(String state) => widget.tunnels
+      .where((tunnel) => tunnel.state.toLowerCase() == state)
+      .length;
+
+  String _successLabel() {
+    if (widget.successRate > 0) return '${widget.successRate}% success';
+    if (widget.tunnels.isEmpty) return '—';
+    final ok = widget.tunnels.where((tunnel) {
+      final state = tunnel.state.toLowerCase();
+      return state != 'building' && state != 'failed';
+    }).length;
+    return '${((ok / widget.tunnels.length) * 100).round()}% success';
+  }
+
+  String _statusLine() {
+    if (filter != null) {
+      final n = _count(filter!);
+      return 'Showing $filter  ·  $n tunnel${n == 1 ? '' : 's'}';
+    }
+    final top = _topTunnel();
+    final share = _transitShare();
+    final topText = top == null
+        ? 'No active tunnel'
+        : 'Top ${top.id}  ·  ${top.bytes.isEmpty ? top.state : top.bytes}';
+    return '$topText    Transit share $share    Click a ring to filter';
+  }
+
+  LiveTunnel? _topTunnel() {
+    LiveTunnel? best;
+    var bestBytes = -1.0;
+    for (final tunnel in widget.tunnels) {
+      final bytes = _parseBytes(tunnel.bytes);
+      if (bytes > bestBytes) {
+        bestBytes = bytes;
+        best = tunnel;
+      }
+    }
+    return best;
+  }
+
+  String _transitShare() {
+    var total = 0.0;
+    var transit = 0.0;
+    for (final tunnel in widget.tunnels) {
+      final bytes = _parseBytes(tunnel.bytes);
+      total += bytes;
+      if (tunnel.direction == 'transit') transit += bytes;
+    }
+    if (total <= 0) return '—';
+    return '${((transit / total) * 100).round()}%';
+  }
+
+  String? _ringAt(Offset local, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final dist = (local - center).distance;
+    final outer = math.min(size.width, size.height) / 2 - 10;
+    const bands = [
+      ('inbound', 0.0),
+      ('outbound', 22.0),
+      ('transit', 44.0),
+    ];
+    for (final band in bands) {
+      if ((dist - (outer - band.$2)).abs() <= 12) return band.$1;
+    }
+    return null;
+  }
 }
 
-String _avgHops(List<LiveTunnel> tunnels) {
-  if (tunnels.isEmpty) return 'avg —';
-  final total = tunnels.fold<int>(0, (sum, tunnel) => sum + tunnel.hops.length);
-  final avg = total / tunnels.length;
-  final shown = avg == avg.roundToDouble()
-      ? avg.toStringAsFixed(0)
-      : avg.toStringAsFixed(1);
-  return 'avg $shown hops';
+class _AnimatedArcs extends StatelessWidget {
+  const _AnimatedArcs({
+    required this.inbound,
+    required this.outbound,
+    required this.transit,
+    required this.selected,
+  });
+
+  final double inbound;
+  final double outbound;
+  final double transit;
+  final String? selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: inbound),
+      duration: const Duration(milliseconds: 360),
+      curve: Curves.easeOutCubic,
+      builder: (context, inValue, _) {
+        return TweenAnimationBuilder<double>(
+          tween: Tween<double>(end: outbound),
+          duration: const Duration(milliseconds: 360),
+          curve: Curves.easeOutCubic,
+          builder: (context, outValue, _) {
+            return TweenAnimationBuilder<double>(
+              tween: Tween<double>(end: transit),
+              duration: const Duration(milliseconds: 360),
+              curve: Curves.easeOutCubic,
+              builder: (context, transitValue, _) {
+                return CustomPaint(
+                  size: Size.infinite,
+                  painter: _ArcPainter(
+                    inbound: inValue,
+                    outbound: outValue,
+                    transit: transitValue,
+                    selected: selected,
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
 }
 
-String _chainLine(LiveTunnel tunnel) {
-  final prefix = switch (tunnel.direction) {
-    'inbound' => 'IN',
-    'outbound' => 'OUT',
-    'transit' => 'TR',
-    _ => tunnel.direction.toUpperCase(),
-  };
-  final hops = tunnel.hops
-      .map((hop) => hop.label == 'You' ? 'YOU' : hop.label)
-      .join(' → ');
-  return '$prefix  $hops';
+class _ArcPainter extends CustomPainter {
+  _ArcPainter({
+    required this.inbound,
+    required this.outbound,
+    required this.transit,
+    required this.selected,
+  });
+
+  final double inbound;
+  final double outbound;
+  final double transit;
+  final String? selected;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final outer = math.min(size.width, size.height) / 2 - 10;
+    _ring(canvas, center, outer, inbound, _inboundColor, 'inbound');
+    _ring(canvas, center, outer - 22, outbound, _outboundColor, 'outbound');
+    _ring(canvas, center, outer - 44, transit, _transitColor, 'transit');
+  }
+
+  void _ring(
+    Canvas canvas,
+    Offset center,
+    double radius,
+    double ratio,
+    Color color,
+    String direction,
+  ) {
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    final lit = selected == null || selected == direction;
+    final track = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 13
+      ..strokeCap = StrokeCap.round
+      ..color = _hudTrack;
+    canvas.drawArc(rect, 0, math.pi * 2, false, track);
+    final sweep = (math.pi * 2 * ratio).clamp(0.0, math.pi * 2);
+    if (sweep <= 0) return;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 13
+      ..strokeCap = StrokeCap.round
+      ..color = color.withValues(alpha: lit ? 1 : 0.32);
+    canvas.drawArc(rect, -math.pi / 2, sweep, false, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ArcPainter oldDelegate) {
+    return oldDelegate.inbound != inbound ||
+        oldDelegate.outbound != outbound ||
+        oldDelegate.transit != transit ||
+        oldDelegate.selected != selected;
+  }
 }
 
-Color _directionColor(String direction) {
-  return switch (direction) {
-    'inbound' => _inboundColor,
-    'outbound' => _outboundColor,
-    'transit' => _transitColor,
-    _ => const Color(0xFF94A3B8),
-  };
+class _SparkPainter extends CustomPainter {
+  _SparkPainter({required this.inbound, required this.outbound});
+
+  final List<double> inbound;
+  final List<double> outbound;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final grid = Paint()
+      ..color = const Color(0xFF334155)
+      ..strokeWidth = 1;
+    for (var i = 1; i <= 3; i++) {
+      final y = size.height * i / 4;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
+    }
+    var peak = 1.0;
+    for (final value in inbound) {
+      if (value > peak) peak = value;
+    }
+    for (final value in outbound) {
+      if (value > peak) peak = value;
+    }
+    _line(canvas, size, inbound, peak, _inboundColor);
+    _line(canvas, size, outbound, peak, _outboundColor);
+  }
+
+  void _line(
+    Canvas canvas,
+    Size size,
+    List<double> values,
+    double peak,
+    Color color,
+  ) {
+    if (values.isEmpty) return;
+    final path = Path();
+    Offset? last;
+    for (var i = 0; i < values.length; i++) {
+      final x = values.length == 1
+          ? size.width
+          : size.width * i / (values.length - 1);
+      final y = size.height - (values[i] / peak) * (size.height - 8) - 4;
+      final point = Offset(x, y);
+      if (i == 0) {
+        path.moveTo(point.dx, point.dy);
+      } else {
+        path.lineTo(point.dx, point.dy);
+      }
+      last = point;
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeJoin = StrokeJoin.round
+        ..strokeCap = StrokeCap.round
+        ..color = color,
+    );
+    if (last != null) {
+      canvas.drawCircle(last, 3.5, Paint()..color = color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SparkPainter oldDelegate) {
+    return !_same(oldDelegate.inbound, inbound) ||
+        !_same(oldDelegate.outbound, outbound);
+  }
+
+  bool _same(List<double> a, List<double> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 }
 
-double _byteWeight(String raw) {
+List<BandwidthSample> _lastMinute(List<BandwidthSample> history) {
+  if (history.isEmpty) return const [];
+  final end = history.last.t;
+  return [
+    for (final sample in history)
+      if (sample.t >= end - 60) sample,
+  ];
+}
+
+double _parseBytes(String raw) {
   final match = RegExp(
     r'([0-9]*\.?[0-9]+)\s*([KMGT]i?B|B)?',
     caseSensitive: false,
@@ -378,394 +748,4 @@ double _byteWeight(String raw) {
     'GIB': 1073741824.0,
   };
   return value * (scale[unit] ?? 1);
-}
-
-class _RadarLayout {
-  _RadarLayout({
-    required this.center,
-    required this.rings,
-    required this.maxR,
-    required this.chains,
-  });
-
-  final Offset center;
-  final int rings;
-  final double maxR;
-  final List<_ChainGeom> chains;
-
-  double radius(int hop) => rings == 0 ? 0 : maxR * hop / rings;
-}
-
-class _ChainGeom {
-  _ChainGeom({
-    required this.id,
-    required this.direction,
-    required this.state,
-    required this.bytes,
-    required this.points,
-    required this.labels,
-    required this.hit,
-    required this.color,
-    required this.bend,
-  });
-
-  final String id;
-  final String direction;
-  final String state;
-  final String bytes;
-  final List<Offset> points;
-  final List<String> labels;
-  final Offset hit;
-  final Color color;
-  final double bend;
-}
-
-int _ringCount(List<LiveTunnel> tunnels) {
-  var remote = 0;
-  for (final tunnel in tunnels) {
-    final count = tunnel.hops.where((hop) => hop.label != 'You').length;
-    if (count > remote) remote = count;
-  }
-  if (remote <= 3) return 3;
-  return 4;
-}
-
-_RadarLayout _layoutRadar(Size size, List<LiveTunnel> tunnels) {
-  final center = Offset(size.width / 2, size.height / 2 + 8);
-  final maxR = math.min(size.width, size.height) * 0.36;
-  final rings = _ringCount(tunnels);
-  final layout = _RadarLayout(
-    center: center,
-    rings: rings,
-    maxR: maxR,
-    chains: const [],
-  );
-  final grouped = <String, List<LiveTunnel>>{
-    'inbound': [],
-    'outbound': [],
-    'transit': [],
-  };
-  for (final tunnel in tunnels) {
-    grouped.putIfAbsent(tunnel.direction, () => []).add(tunnel);
-  }
-  final chains = <_ChainGeom>[];
-  for (final entry in grouped.entries) {
-    final items = entry.value;
-    for (var i = 0; i < items.length; i++) {
-      final angle = _fanAngle(entry.key, i, items.length);
-      final placed = _pointsFor(layout, items[i], angle);
-      chains.add(placed);
-    }
-  }
-  return _RadarLayout(center: center, rings: rings, maxR: maxR, chains: chains);
-}
-
-double _fanAngle(String direction, int index, int count) {
-  final base = switch (direction) {
-    'inbound' => math.pi,
-    'outbound' => 0.0,
-    _ => math.pi / 2,
-  };
-  const span = 1.05;
-  if (count <= 1) return base;
-  final step = span / (count - 1);
-  return base - span / 2 + step * index;
-}
-
-_ChainGeom _pointsFor(_RadarLayout layout, LiveTunnel tunnel, double angle) {
-  Offset at(int ring, double ang) {
-    final r = layout.radius(ring.clamp(1, layout.rings));
-    return Offset(
-      layout.center.dx + math.cos(ang) * r,
-      layout.center.dy + math.sin(ang) * r,
-    );
-  }
-
-  final hops = tunnel.hops;
-  final you = hops.indexWhere((hop) => hop.label == 'You');
-  final points = <Offset>[];
-  final labels = <String>[];
-  void addHop(Offset point, String label) {
-    points.add(point);
-    labels.add(label == 'You' ? 'YOU' : label);
-  }
-
-  if (tunnel.direction == 'outbound') {
-    addHop(layout.center, 'YOU');
-    var ring = 1;
-    final start = you < 0 ? 0 : you + 1;
-    for (var i = start; i < hops.length; i++, ring++) {
-      addHop(at(ring, angle), hops[i].label);
-    }
-  } else if (tunnel.direction == 'transit') {
-    final before = you < 0 ? hops : hops.sublist(0, you);
-    final after = you < 0 ? const <LiveHop>[] : hops.sublist(you + 1);
-    for (var i = 0; i < before.length; i++) {
-      final ring = before.length - i;
-      addHop(at(ring, angle - 0.42), before[i].label);
-    }
-    addHop(layout.center, 'YOU');
-    for (var i = 0; i < after.length; i++) {
-      addHop(at(i + 1, angle + 0.42), after[i].label);
-    }
-  } else {
-    final before = you < 0 ? hops : hops.sublist(0, you);
-    for (var i = 0; i < before.length; i++) {
-      final ring = before.length - i;
-      addHop(at(ring, angle), before[i].label);
-    }
-    addHop(layout.center, 'YOU');
-  }
-  if (points.isEmpty) addHop(layout.center, 'YOU');
-  final hit = tunnel.direction == 'outbound' ? points.last : points.first;
-  return _ChainGeom(
-    id: tunnel.id,
-    direction: tunnel.direction,
-    state: tunnel.state,
-    bytes: tunnel.bytes,
-    points: points,
-    labels: labels,
-    hit: hit,
-    color: _directionColor(tunnel.direction),
-    bend: switch (tunnel.direction) {
-      'inbound' => 22,
-      'outbound' => -22,
-      _ => 14,
-    },
-  );
-}
-
-class _GarlicRadarPainter extends CustomPainter {
-  _GarlicRadarPainter({
-    required this.layout,
-    required this.t,
-    required this.selected,
-    required this.hovered,
-    required this.core,
-    required this.onCore,
-    required this.label,
-  });
-
-  final _RadarLayout layout;
-  final double t;
-  final String? selected;
-  final String? hovered;
-  final Color core;
-  final Color onCore;
-  final Color label;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = layout.center;
-    final breathe = 1 + 0.05 * math.sin(t * math.pi * 2);
-    final halo = Paint()
-      ..color = core.withValues(alpha: 0.16)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22);
-    canvas.drawCircle(center, 46 * breathe, halo);
-
-    final ringPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
-      ..color = label.withValues(alpha: 0.28);
-    for (var hop = 1; hop <= layout.rings; hop++) {
-      _dashedCircle(canvas, center, layout.radius(hop), ringPaint);
-    }
-
-    final sweep = t * math.pi * 2;
-    canvas.save();
-    final clip = Path()
-      ..moveTo(center.dx, center.dy)
-      ..arcTo(
-        Rect.fromCircle(center: center, radius: layout.maxR),
-        sweep,
-        0.62,
-        false,
-      )
-      ..close();
-    canvas.clipPath(clip);
-    canvas.drawCircle(
-      center,
-      layout.maxR,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [core.withValues(alpha: 0.02), core.withValues(alpha: 0.20)],
-        ).createShader(Rect.fromCircle(center: center, radius: layout.maxR)),
-    );
-    canvas.restore();
-
-    final focusOn = selected != null || hovered != null;
-    for (final chain in layout.chains) {
-      final hot = chain.id == selected || chain.id == hovered;
-      final dim = focusOn && !hot;
-      final expiring = chain.state.toLowerCase().contains('expir');
-      final building = chain.state.toLowerCase().contains('build');
-      var alpha = hot ? 1.0 : (dim ? 0.16 : 0.82);
-      if (expiring) alpha *= 0.45;
-      final color = chain.color.withValues(alpha: alpha);
-      final path = _curve(chain.points, chain.bend);
-      if (hot) {
-        canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 8
-            ..strokeCap = StrokeCap.round
-            ..color = color.withValues(alpha: 0.35)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
-        );
-      }
-      final stroke = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = hot ? 2.8 : 1.8
-        ..strokeCap = StrokeCap.round
-        ..color = color;
-      if (building) {
-        _dashedPath(canvas, path, stroke, t * 36);
-      } else {
-        canvas.drawPath(path, stroke);
-      }
-      for (var i = 0; i < chain.points.length; i++) {
-        if (chain.labels[i] == 'YOU') continue;
-        canvas.drawCircle(
-          chain.points[i],
-          hot ? 5 : 3.5,
-          Paint()..color = color,
-        );
-        _paintLabel(canvas, chain.points[i], center, chain.labels[i], color);
-      }
-      final cadence = _cadence(chain.bytes);
-      _pulse(canvas, path, (t * cadence) % 1, color);
-      _pulse(
-        canvas,
-        path,
-        (t * cadence + 0.5) % 1,
-        color.withValues(alpha: alpha * 0.7),
-      );
-    }
-
-    final coreRadius = 26 * breathe;
-    canvas.drawCircle(
-      center,
-      coreRadius,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [core.withValues(alpha: 0.95), core.withValues(alpha: 0.55)],
-        ).createShader(Rect.fromCircle(center: center, radius: coreRadius)),
-    );
-    canvas.drawCircle(
-      center,
-      coreRadius,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
-        ..color = onCore.withValues(alpha: 0.85),
-    );
-    final you = TextPainter(
-      text: TextSpan(
-        text: 'YOU',
-        style: TextStyle(
-          color: onCore,
-          fontWeight: FontWeight.w800,
-          fontSize: 12,
-          letterSpacing: 1.1,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    you.paint(canvas, center - Offset(you.width / 2, you.height / 2));
-  }
-
-  double _cadence(String bytes) {
-    final weight = _byteWeight(bytes);
-    if (weight <= 0) return 0.75;
-    return (0.55 + math.log(weight + 1) / 9).clamp(0.55, 1.7);
-  }
-
-  @override
-  bool shouldRepaint(covariant _GarlicRadarPainter oldDelegate) => true;
-}
-
-Path _curve(List<Offset> points, double bend) {
-  final path = Path();
-  if (points.isEmpty) return path;
-  path.moveTo(points.first.dx, points.first.dy);
-  for (var i = 0; i < points.length - 1; i++) {
-    final a = points[i];
-    final b = points[i + 1];
-    final dx = b.dx - a.dx;
-    final dy = b.dy - a.dy;
-    final len = math.sqrt(dx * dx + dy * dy);
-    final nx = len == 0 ? 0.0 : -dy / len * bend;
-    final ny = len == 0 ? 0.0 : dx / len * bend;
-    final mid = Offset((a.dx + b.dx) / 2 + nx, (a.dy + b.dy) / 2 + ny);
-    path.quadraticBezierTo(mid.dx, mid.dy, b.dx, b.dy);
-  }
-  return path;
-}
-
-void _dashedCircle(Canvas canvas, Offset center, double radius, Paint paint) {
-  final path = Path()..addOval(Rect.fromCircle(center: center, radius: radius));
-  for (final metric in path.computeMetrics()) {
-    var dist = 0.0;
-    while (dist < metric.length) {
-      canvas.drawPath(
-        metric.extractPath(dist, math.min(dist + 8, metric.length)),
-        paint,
-      );
-      dist += 14;
-    }
-  }
-}
-
-void _dashedPath(Canvas canvas, Path path, Paint paint, double offset) {
-  for (final metric in path.computeMetrics()) {
-    var dist = offset % 18;
-    while (dist < metric.length) {
-      canvas.drawPath(
-        metric.extractPath(dist, math.min(dist + 9, metric.length)),
-        paint,
-      );
-      dist += 18;
-    }
-  }
-}
-
-void _pulse(Canvas canvas, Path path, double phase, Color color) {
-  for (final metric in path.computeMetrics()) {
-    final head = phase * metric.length;
-    for (var i = 0; i < 5; i++) {
-      final dist = head - i * 11;
-      if (dist < 0) continue;
-      final tangent = metric.getTangentForOffset(dist);
-      if (tangent == null) continue;
-      canvas.drawCircle(
-        tangent.position,
-        4.5 - i * 0.45,
-        Paint()
-          ..color = color.withValues(alpha: (1 - i / 5) * 0.95)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5),
-      );
-    }
-  }
-}
-
-void _paintLabel(
-  Canvas canvas,
-  Offset at,
-  Offset center,
-  String text,
-  Color color,
-) {
-  final painter = TextPainter(
-    text: TextSpan(
-      text: text,
-      style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700),
-    ),
-    textDirection: TextDirection.ltr,
-  )..layout();
-  final delta = at - center;
-  final len = delta.distance;
-  final outward = len == 0 ? const Offset(0, -1) : delta / len;
-  final pos = at + outward * 16 - Offset(painter.width / 2, painter.height / 2);
-  painter.paint(canvas, pos);
 }
