@@ -1023,6 +1023,7 @@ class AppController extends ChangeNotifier {
       final msg = await client.applyTunnelPreset('${preset['id']}');
       error = null;
       await refreshTunnels();
+      await refreshKeys();
       return msg;
     } catch (e) {
       error = '$e';
@@ -1143,6 +1144,7 @@ class AppController extends ChangeNotifier {
       final msg = await client.applyTunnelState(tunnel);
       error = null;
       await refreshTunnels();
+      await refreshKeys();
       return msg;
     } catch (e) {
       error = '$e';

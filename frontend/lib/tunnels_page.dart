@@ -69,7 +69,9 @@ class _TunnelsPageState extends State<TunnelsPage> {
     ]) {
       field.addListener(_markDirty);
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await controller.reloadTunnelInspector();
       if (!mounted) return;
       _ensureSelection();
     });
@@ -338,6 +340,13 @@ class _TunnelsPageState extends State<TunnelsPage> {
       _loadEditor(saved.first, creating: false);
     }
     _showFeedback(msg);
+    if (!controller.demo) {
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      if (!mounted) return;
+      await controller.reloadTunnelInspector();
+      if (!mounted) return;
+      _ensureSelection();
+    }
   }
 
   Future<void> _applyEnabled() async {
@@ -474,6 +483,15 @@ class _TunnelsPageState extends State<TunnelsPage> {
                       if (match.isNotEmpty) _selectTunnel(match.first);
                     }
                     _showFeedback(msg);
+                    if (!controller.demo) {
+                      await Future<void>.delayed(
+                        const Duration(milliseconds: 800),
+                      );
+                      if (!mounted) return;
+                      await controller.reloadTunnelInspector();
+                      if (!mounted) return;
+                      _ensureSelection();
+                    }
                   },
                   onPrefillPreset: _prefill,
                   onAddTunnel: () => _startDraft(),
