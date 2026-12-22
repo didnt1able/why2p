@@ -6,6 +6,9 @@ if [[ -z "$APPIMAGE" || ! -f "$APPIMAGE" ]]; then
   echo "usage: $0 path/to/I2PD-Desktop-x86_64.AppImage" >&2
   exit 1
 fi
+# Resolve before changing directories. Extraction runs from a temp workdir,
+# so a relative path such as dist/I2PD-Desktop-x86_64.AppImage would miss.
+APPIMAGE="$(readlink -f "$APPIMAGE")"
 
 WORKDIR="$(mktemp -d)"
 cleanup() {

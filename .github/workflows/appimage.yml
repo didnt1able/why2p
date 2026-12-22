@@ -85,7 +85,7 @@ jobs:
       - name: Smoke-test AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: ./scripts/smoke_test_appimage.sh dist/I2PD-Desktop-x86_64.AppImage
+        run: ./scripts/smoke_test_appimage.sh "$GITHUB_WORKSPACE/dist/I2PD-Desktop-x86_64.AppImage"
 
       - name: Upload AppImage artifact
         uses: actions/upload-artifact@v7
