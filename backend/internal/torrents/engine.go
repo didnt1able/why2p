@@ -109,8 +109,6 @@ func (sw *swarm) bootstrap() {
 		return
 	}
 	path := it.TorrentFile
-	save := it.SavePath
-	have := append([]bool(nil), it.Have...)
 	sw.m.mu.Unlock()
 	if path == "" {
 		return
@@ -129,11 +127,33 @@ func (sw *swarm) bootstrap() {
 		sw.m.setError(sw.id, err.Error())
 		return
 	}
-	sw.install(meta, info, save, have, true)
+	sw.m.mu.Lock()
+	it = sw.m.byID(sw.id)
+	if it == nil {
+		sw.m.mu.Unlock()
+		return
+	}
+	save := it.SavePath
+	have := append([]bool(nil), it.Have...)
+	seedOnly := it.SeedOnly
+	sw.m.mu.Unlock()
+	sw.install(meta, info, save, have, !seedOnly)
 }
 
 func (sw *swarm) install(meta *Meta, info []byte, save string, have []bool, create bool) {
-	store, err := openStorage(meta, save, create)
+	seedOnly := false
+	sw.m.mu.Lock()
+	if it := sw.m.byID(sw.id); it != nil {
+		seedOnly = it.SeedOnly
+		if seedOnly {
+			save = it.SavePath
+			if allHave(it.Have) {
+				have = append([]bool(nil), it.Have...)
+			}
+		}
+	}
+	sw.m.mu.Unlock()
+	store, err := openStorage(meta, save, create && !seedOnly, seedOnly)
 	if err != nil {
 		sw.m.setError(sw.id, err.Error())
 		return
