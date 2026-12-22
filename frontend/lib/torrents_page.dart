@@ -12,28 +12,14 @@ class TorrentsPage extends StatefulWidget {
   State<TorrentsPage> createState() => _TorrentsPageState();
 }
 
-class _TorrentsPageState extends State<TorrentsPage>
-    with SingleTickerProviderStateMixin {
-  late final TabController tabs;
+class _TorrentsPageState extends State<TorrentsPage> {
   final magnet = TextEditingController();
-  final torrentPath = TextEditingController();
-  final createPath = TextEditingController();
-  final folder = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    tabs = TabController(length: 2, vsync: this);
-    folder.text = widget.controller.torrentDownloadDir;
-  }
+  final search = TextEditingController();
 
   @override
   void dispose() {
-    tabs.dispose();
     magnet.dispose();
-    torrentPath.dispose();
-    createPath.dispose();
-    folder.dispose();
+    search.dispose();
     super.dispose();
   }
 
@@ -45,176 +31,384 @@ class _TorrentsPageState extends State<TorrentsPage>
     messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<String?> _askPath({
+    required String title,
+    required String label,
+    required String confirm,
+    String initial = '',
+  }) {
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => _PathDialog(
+        title: title,
+        label: label,
+        confirm: confirm,
+        initial: initial,
+      ),
+    );
+  }
+
+  Future<void> _chooseTorrentFile(AppController c) async {
+    final path = await _askPath(
+      title: 'Open a .torrent file',
+      label: '.torrent path',
+      confirm: 'Add torrent',
+    );
+    if (path == null) return;
+    await _note(c.addTorrentFile(path));
+  }
+
+  Future<void> _chooseSharePath(AppController c) async {
+    final path = await _askPath(
+      title: 'Share a file or folder',
+      label: 'File or folder to share',
+      confirm: 'Create torrent',
+    );
+    if (path == null) return;
+    await _note(c.createI2PTorrent(path));
+  }
+
+  Future<void> _changeFolder(AppController c) async {
+    final path = await _askPath(
+      title: 'Download folder',
+      label: 'Download folder',
+      confirm: 'Use folder',
+      initial: c.torrentDownloadDir,
+    );
+    if (path == null) return;
+    await c.setTorrentDownloadDir(path);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
+    final scheme = Theme.of(context).colorScheme;
     return PageFrame(
       title: 'Torrents',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      actions: [
+        Chip(
+          key: const Key('sam-badge'),
+          avatar: Icon(
+            Icons.circle,
+            size: 12,
+            color: c.samReady ? Colors.green : Colors.orange,
+          ),
+          label: Text(
+            c.samReady
+                ? 'SAM ready · peers stay on .i2p'
+                : 'SAMv3 ${c.samEnabled ? 'starting' : 'off'}',
+          ),
+        ),
+        if (!c.samReady)
+          TextButton(
+            key: const Key('sam-enable'),
+            onPressed: () => c.enableSam(),
+            child: const Text('Enable SAMv3'),
+          ),
+      ],
+      child: ListView(
         children: [
-          TabBar(
-            controller: tabs,
-            tabs: const [
-              Tab(
-                key: Key('torrents-tab-builtin'),
-                text: 'Built-in I2P Torrents',
-              ),
-              Tab(key: Key('torrents-tab-external'), text: 'External Clients'),
-            ],
-          ),
+          _toolbar(c),
+          const SizedBox(height: 14),
+          _addPanel(c),
+          const SizedBox(height: 22),
+          _downloadsHeader(c),
           const SizedBox(height: 12),
-          Expanded(
-            child: TabBarView(
-              controller: tabs,
-              children: [_builtin(c), _external(c)],
-            ),
-          ),
+          ..._torrentList(c, scheme),
+          const SizedBox(height: 8),
         ],
       ),
     );
   }
 
-  Widget _builtin(AppController c) {
-    return ListView(
+  Widget _toolbar(AppController c) {
+    final scheme = Theme.of(context).colorScheme;
+    final folder = c.torrentDownloadDir.isEmpty
+        ? 'Download folder not set'
+        : c.torrentDownloadDir;
+    return Wrap(
+      spacing: 12,
+      runSpacing: 10,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
+        SizedBox(
+          width: 320,
+          child: TextField(
+            key: const Key('torrent-search'),
+            controller: search,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              hintText: 'Search torrents',
+              prefixIcon: Icon(Icons.search),
+              isDense: true,
+            ),
+          ),
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Chip(
-              key: const Key('sam-badge'),
-              avatar: Icon(
-                Icons.circle,
-                size: 12,
-                color: c.samReady ? Colors.green : Colors.orange,
-              ),
-              label: Text(
-                c.samReady
-                    ? 'SAMv3 ready ${c.samAddress}'
-                    : 'SAMv3 ${c.samEnabled ? 'starting' : 'off'}',
+            Icon(
+              Icons.folder_outlined,
+              size: 18,
+              color: scheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: Text(
+                'Saving to $folder',
+                key: const Key('torrent-folder-label'),
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
             ),
-            if (!c.samReady)
-              TextButton(
-                key: const Key('sam-enable'),
-                onPressed: () => c.enableSam(),
-                child: const Text('Enable SAMv3'),
-              ),
-            Text('HTTP proxy ${c.httpProxyAddress}'),
+            TextButton(
+              key: const Key('torrent-folder-change'),
+              onPressed: () => _changeFolder(c),
+              child: const Text('Change'),
+            ),
           ],
         ),
-        const SizedBox(height: 8),
-        Text(
-          'Peers and trackers stay on .i2p. Clearnet addresses are rejected.',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      ],
+    );
+  }
+
+  Widget _addPanel(AppController c) {
+    return Card(
+      key: const Key('torrent-add-panel'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
                   'Add a torrent',
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: folder,
-                        decoration: const InputDecoration(
-                          labelText: 'Download folder',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton(
-                      onPressed: () => c.setTorrentDownloadDir(folder.text),
-                      child: const Text('Use folder'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: torrentPath,
-                        decoration: const InputDecoration(
-                          labelText: '.torrent path',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: () =>
-                          _note(c.addTorrentFile(torrentPath.text)),
-                      child: const Text('Add .torrent'),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton(
-                      onPressed: () =>
-                          _note(c.createI2PTorrent(createPath.text)),
-                      child: const Text('Create .torrent'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: createPath,
-                  decoration: const InputDecoration(
-                    labelText: 'File or folder to share',
+                Text(
+                  'Choose one of these ways to add it',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: magnet,
-                        decoration: const InputDecoration(
-                          labelText: 'I2P magnet',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton(
-                      onPressed: () => _note(c.addTorrentMagnet(magnet.text)),
-                      child: const Text('Add Magnet'),
-                    ),
-                  ],
                 ),
               ],
             ),
-          ),
-        ),
-        const SizedBox(height: 22),
-        Row(
-          children: [
-            Text('Downloads', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(width: 10),
-            Chip(
-              visualDensity: VisualDensity.compact,
-              label: Text('${c.torrents.length}'),
+            const SizedBox(height: 14),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 860;
+                final cards = [
+                  _choiceCard(
+                    icon: Icons.description_outlined,
+                    title: 'Open a .torrent file',
+                    subtitle: 'From this computer',
+                    action: OutlinedButton(
+                      key: const Key('torrent-choose-file'),
+                      onPressed: () => _chooseTorrentFile(c),
+                      child: const Text('Choose file'),
+                    ),
+                  ),
+                  _magnetCard(c),
+                  _choiceCard(
+                    icon: Icons.upload_outlined,
+                    title: 'Share a file or folder',
+                    subtitle: 'Create a torrent for others on I2P',
+                    action: OutlinedButton(
+                      key: const Key('torrent-choose-share'),
+                      onPressed: () => _chooseSharePath(c),
+                      child: const Text('Choose…'),
+                    ),
+                  ),
+                ];
+                if (!wide) {
+                  return Column(
+                    children: [
+                      for (var i = 0; i < cards.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 10),
+                        cards[i],
+                      ],
+                    ],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: cards[0]),
+                    const SizedBox(width: 10),
+                    Expanded(flex: 2, child: cards[1]),
+                    const SizedBox(width: 10),
+                    Expanded(child: cards[2]),
+                  ],
+                );
+              },
             ),
           ],
         ),
-        const SizedBox(height: 14),
-        if (c.torrents.isEmpty)
-          const Text('No I2P torrents yet.')
-        else
-          for (var i = 0; i < c.torrents.length; i++) ...[
-            if (i > 0) const SizedBox(height: 20),
-            _card(c, c.torrents[i]),
+      ),
+    );
+  }
+
+  Widget _choiceCard({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required Widget action,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, color: scheme.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      Text(
+                        subtitle,
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Align(alignment: Alignment.centerLeft, child: action),
           ],
-        const SizedBox(height: 8),
+        ),
+      ),
+    );
+  }
+
+  Widget _magnetCard(AppController c) {
+    final scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.link, color: scheme.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Paste an I2P magnet link',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      Text(
+                        'Starts with magnet:?',
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const Key('torrent-magnet-field'),
+                    controller: magnet,
+                    decoration: const InputDecoration(
+                      hintText: 'magnet:?xt=urn:btih:…',
+                      isDense: true,
+                    ),
+                    onSubmitted: (_) => _note(c.addTorrentMagnet(magnet.text)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  key: const Key('torrent-add-magnet'),
+                  onPressed: () => _note(c.addTorrentMagnet(magnet.text)),
+                  child: const Text('Add magnet'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _downloadsHeader(AppController c) {
+    final visible = _visibleTorrents(c);
+    return Row(
+      children: [
+        Text('Downloads', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(width: 8),
+        Text(
+          '· ${visible.length}',
+          style: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
+        const Spacer(),
+        Text(
+          'Click a torrent to expand or collapse it',
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
       ],
     );
+  }
+
+  List<Map<String, dynamic>> _visibleTorrents(AppController c) {
+    final query = search.text.trim().toLowerCase();
+    if (query.isEmpty) return c.torrents;
+    return [
+      for (final item in c.torrents)
+        if ('${item['name'] ?? ''}'.toLowerCase().contains(query)) item,
+    ];
+  }
+
+  List<Widget> _torrentList(AppController c, ColorScheme scheme) {
+    final visible = _visibleTorrents(c);
+    if (c.torrents.isEmpty) {
+      return [const Text('No I2P torrents yet.')];
+    }
+    if (visible.isEmpty) {
+      return [const Text('No torrents match that name.')];
+    }
+    return [
+      for (var i = 0; i < visible.length; i++) ...[
+        if (i > 0) const SizedBox(height: 10),
+        _card(c, visible[i]),
+      ],
+    ];
   }
 
   Widget _card(AppController c, Map<String, dynamic> item) {
@@ -230,109 +424,144 @@ class _TorrentsPageState extends State<TorrentsPage>
     final scheme = Theme.of(context).colorScheme;
     final chip = _stateChip(scheme, state);
     final expanded = c.torrentExpanded(id);
+    final paused = state == 'paused';
     return Card(
       key: Key('torrent-card-$id'),
       child: Padding(
         padding: expanded
-            ? const EdgeInsets.fromLTRB(20, 18, 20, 18)
-            : const EdgeInsets.fromLTRB(12, 10, 14, 12),
+            ? const EdgeInsets.fromLTRB(16, 12, 14, 14)
+            : const EdgeInsets.fromLTRB(12, 8, 12, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            InkWell(
-              key: Key('torrent-toggle-$id'),
-              onTap: () => c.setTorrentExpanded(id, !expanded),
-              borderRadius: BorderRadius.circular(12),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(
-                  children: [
-                    Icon(
-                      expanded ? Icons.expand_less : Icons.expand_more,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        '${item['name'] ?? id}',
-                        style: Theme.of(context).textTheme.titleMedium,
+            Row(
+              children: [
+                Expanded(
+                  child: InkWell(
+                    key: Key('torrent-toggle-$id'),
+                    onTap: () => c.setTorrentExpanded(id, !expanded),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          Icon(
+                            expanded ? Icons.expand_less : Icons.expand_more,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '${item['name'] ?? id}',
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          SizedBox(
+                            width: 148,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(99),
+                              child: LinearProgressIndicator(
+                                value: (progress / 100).clamp(0, 1),
+                                minHeight: 7,
+                                color: _progressColor(scheme, state),
+                                backgroundColor: scheme.surfaceContainerHighest,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          SizedBox(
+                            width: 42,
+                            child: Text(
+                              '${progress.toStringAsFixed(0)}%',
+                              textAlign: TextAlign.right,
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Chip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(_stateLabel(state)),
+                            labelStyle: Theme.of(context).textTheme.labelMedium
+                                ?.copyWith(color: chip.$2),
+                            side: BorderSide.none,
+                            backgroundColor: chip.$1,
+                          ),
+                        ],
                       ),
                     ),
-                    if (!expanded) ...[
-                      const SizedBox(width: 12),
-                      Text(
-                        '${progress.toStringAsFixed(0)}%',
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                    ],
-                    const SizedBox(width: 12),
-                    Chip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text(state.isEmpty ? 'idle' : state),
-                      labelStyle: Theme.of(context).textTheme.labelMedium
-                          ?.copyWith(color: chip.$2),
-                      side: BorderSide.none,
-                      backgroundColor: chip.$1,
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-            SizedBox(height: expanded ? 14 : 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(99),
-              child: LinearProgressIndicator(
-                value: (progress / 100).clamp(0, 1),
-                minHeight: expanded ? 8 : 6,
-              ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  key: Key('torrent-pause-$id'),
+                  onPressed: () =>
+                      c.setTorrentState(id, paused ? 'downloading' : 'paused'),
+                  icon: Icon(paused ? Icons.play_arrow : Icons.pause, size: 18),
+                  label: Text(paused ? 'Resume' : 'Pause'),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  key: Key('torrent-remove-$id'),
+                  onPressed: () => c.removeTorrent(id),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: scheme.error,
+                    side: BorderSide(
+                      color: scheme.error.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: const Text('Remove'),
+                ),
+              ],
             ),
             if (expanded) ...[
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 18,
-                runSpacing: 10,
+              const SizedBox(height: 12),
+              Row(
                 children: [
-                  _metric('Progress', '${progress.toStringAsFixed(0)}%'),
-                  _metric('Size', _formatSize(size)),
-                  _metric('Peers', '$peers'),
-                  _metric('Down', formatRate(down)),
-                  _metric('Up', formatRate(up)),
-                  _metric('Ratio', ratio.toStringAsFixed(2)),
+                  Expanded(
+                    child: _metric(
+                      'Progress',
+                      '${progress.toStringAsFixed(0)}%',
+                    ),
+                  ),
+                  Expanded(child: _metric('Size', _formatSize(size))),
+                  Expanded(child: _metric('Peers', '$peers')),
+                  Expanded(child: _metric('Download', formatRate(down))),
+                  Expanded(child: _metric('Upload', formatRate(up))),
+                  Expanded(child: _metric('Ratio', ratio.toStringAsFixed(2))),
                 ],
               ),
               const SizedBox(height: 10),
-              Text(
-                'Tracker ${item['tracker'] ?? ''}',
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: scheme.onSurfaceVariant),
-              ),
-              if (error.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  error,
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: scheme.error),
-                ),
-              ],
-              const SizedBox(height: 14),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 12,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  if (state == 'paused')
-                    OutlinedButton(
-                      onPressed: () => c.setTorrentState(id, 'downloading'),
-                      child: const Text('Resume'),
-                    )
-                  else
-                    OutlinedButton(
-                      onPressed: () => c.setTorrentState(id, 'paused'),
-                      child: const Text('Pause'),
-                    ),
-                  OutlinedButton(
-                    onPressed: () => c.removeTorrent(id),
-                    child: const Text('Remove'),
+                  Text(
+                    'Tracker  ${item['tracker'] ?? ''}',
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: scheme.onSurfaceVariant),
                   ),
+                  if (error.isNotEmpty)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.warning_amber_rounded,
+                          size: 16,
+                          color: scheme.tertiary,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          error,
+                          key: Key('torrent-error-$id'),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
                 ],
               ),
             ],
@@ -356,22 +585,39 @@ class _TorrentsPageState extends State<TorrentsPage>
     }
   }
 
+  Color _progressColor(ColorScheme scheme, String state) {
+    switch (state) {
+      case 'seeding':
+        return scheme.tertiary;
+      case 'paused':
+        return scheme.outline;
+      default:
+        return scheme.primary;
+    }
+  }
+
+  String _stateLabel(String state) {
+    if (state.isEmpty) return 'Idle';
+    return '${state[0].toUpperCase()}${state.substring(1)}';
+  }
+
   Widget _metric(String label, String value) {
     final scheme = Theme.of(context).colorScheme;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minWidth: 72),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelSmall
-                ?.copyWith(color: scheme.onSurfaceVariant),
-          ),
-          const SizedBox(height: 2),
-          Text(value, style: Theme.of(context).textTheme.bodyMedium),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: Theme.of(context).textTheme.labelSmall
+              ?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+      ],
     );
   }
 
@@ -383,103 +629,62 @@ class _TorrentsPageState extends State<TorrentsPage>
     if (bytes >= 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
     return '${bytes.toStringAsFixed(0)} B';
   }
+}
 
-  Widget _external(AppController c) {
-    const summary =
-        'Session\\I2P\\Enabled=true\n'
-        'Session\\I2P\\Address=127.0.0.1\n'
-        'Session\\I2P\\Port=7656\n'
-        'Session\\I2P\\MixedMode=false\n'
-        'Session\\AnonymousModeEnabled=true\n'
-        'Session\\DHTEnabled=false\n'
-        'Session\\PeXEnabled=false\n'
-        'Session\\LSDEnabled=false';
-    return ListView(
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('SAMv3 127.0.0.1:7656'),
-                Text('HTTP proxy ${c.httpProxyAddress}'),
-                if (!c.samReady)
-                  TextButton(
-                    onPressed: () => c.enableSam(),
-                    child: const Text('Enable SAMv3'),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        for (final client in c.torrentClients) ...[
-          _clientCard(c, client, summary),
-          const SizedBox(height: 16),
-        ],
-        if (c.torrentClients.isEmpty) ...[
-          _clientCard(c, {
-            'id': 'qbittorrent',
-            'name': 'qBittorrent',
-            'installed': false,
-            'summary': 'Apply I2P-only settings, then restart qBittorrent.',
-          }, summary),
-          const SizedBox(height: 16),
-          _clientCard(c, {
-            'id': 'biglybt',
-            'name': 'BiglyBT',
-            'installed': false,
-            'summary': 'Point the I2P plugin at SAMv3 and the HTTP proxy.',
-          }, summary),
-        ],
-      ],
-    );
+class _PathDialog extends StatefulWidget {
+  const _PathDialog({
+    required this.title,
+    required this.label,
+    required this.confirm,
+    required this.initial,
+  });
+
+  final String title;
+  final String label;
+  final String confirm;
+  final String initial;
+
+  @override
+  State<_PathDialog> createState() => _PathDialogState();
+}
+
+class _PathDialogState extends State<_PathDialog> {
+  late final TextEditingController field;
+
+  @override
+  void initState() {
+    super.initState();
+    field = TextEditingController(text: widget.initial);
   }
 
-  Widget _clientCard(
-    AppController c,
-    Map<String, dynamic> client,
-    String summary,
-  ) {
-    final id = '${client['id']}';
-    final installed = client['installed'] == true;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${client['name']}',
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-            Text(installed ? 'Installed' : 'Not installed'),
-            Text('${client['summary'] ?? ''}'),
-            const SizedBox(height: 8),
-            if (id == 'qbittorrent') ...[
-              SelectableText(summary),
-              const SizedBox(height: 8),
-              FilledButton(
-                onPressed: () => _note(c.applyQBittorrent()),
-                child: const Text('Apply I2P-Only Config'),
-              ),
-            ] else ...[
-              const SelectableText(
-                '1. Open BiglyBT and install the I2P plugin.\n'
-                '2. Set the SAMv3 router to 127.0.0.1:7656.\n'
-                '3. Set the HTTP proxy to 127.0.0.1:4444.\n'
-                '4. Disable mixed mode, DHT, PEX, and LSD.',
-              ),
-            ],
-            if (installed)
-              OutlinedButton(
-                onPressed: () => c.launchTorrentClient(id),
-                child: const Text('Launch'),
-              ),
-          ],
-        ),
+  @override
+  void dispose() {
+    field.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        key: const Key('torrent-path-field'),
+        controller: field,
+        autofocus: true,
+        decoration: InputDecoration(labelText: widget.label),
+        onSubmitted: (value) => Navigator.pop(context, value),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('torrent-path-confirm'),
+          onPressed: () => Navigator.pop(context, field.text),
+          child: Text(widget.confirm),
+        ),
+      ],
     );
   }
 }
