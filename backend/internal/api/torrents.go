@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"i2pd-desktop/backend/internal/extclients"
+	"i2pd-desktop/backend/internal/listenport"
 	"i2pd-desktop/backend/internal/torrents"
 )
 
@@ -284,12 +285,18 @@ func (s *Server) samStatus() map[string]any {
 }
 
 func tcpReady(addr string) bool {
-	conn, err := net.DialTimeout("tcp", addr, 400*time.Millisecond)
+	_, portText, err := net.SplitHostPort(addr)
 	if err != nil {
 		return false
 	}
-	conn.Close()
-	return true
+	port := 0
+	for _, c := range portText {
+		if c < '0' || c > '9' {
+			return false
+		}
+		port = port*10 + int(c-'0')
+	}
+	return listenport.PortListening(port)
 }
 
 func pickPath(kind string) (string, error) {

@@ -1843,6 +1843,47 @@ class LogsPage extends StatefulWidget {
 class _LogsPageState extends State<LogsPage> {
   final query = TextEditingController();
   String level = 'all';
+  String _lastLogs = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _lastLogs = _logText();
+    widget.controller.addListener(_onLogs);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onLogs);
+    query.dispose();
+    super.dispose();
+  }
+
+  String _logText() =>
+      widget.controller.logs.map((line) => line.raw).join('\n');
+
+  void _onLogs() {
+    final next = _logText();
+    if (next == _lastLogs || !mounted) return;
+    _lastLogs = next;
+    setState(() {});
+  }
+
+  Future<void> _copyLogs() async {
+    var text = _logText();
+    final api = widget.controller.api;
+    if (api != null) {
+      try {
+        final exported = await api.exportLogs();
+        if (exported.trim().isNotEmpty) text = exported;
+      } catch (_) {}
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Logs copied')),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1850,12 +1891,8 @@ class _LogsPageState extends State<LogsPage> {
       title: 'Logs & Raw Config',
       actions: [
         OutlinedButton(
-          onPressed: () async {
-            final api = widget.controller.api;
-            if (api == null) return;
-            final text = await api.exportLogs();
-            await Clipboard.setData(ClipboardData(text: text));
-          },
+          key: const Key('log-export'),
+          onPressed: _copyLogs,
           child: const Text('Export / copy'),
         ),
         const SizedBox(width: 8),
@@ -1901,26 +1938,29 @@ class _LogsPageState extends State<LogsPage> {
           const SizedBox(height: 12),
           Expanded(
             child: Card(
-              child: ListView.builder(
-                padding: const EdgeInsets.all(12),
-                itemCount: widget.controller.logs.length,
-                itemBuilder: (context, i) {
-                  final line = widget.controller.logs[i];
-                  final color = switch (line.level) {
-                    'error' => Colors.redAccent,
-                    'warn' => Colors.orange,
-                    'debug' => Colors.blueGrey,
-                    _ => Theme.of(context).colorScheme.onSurface,
-                  };
-                  return Text(
-                    line.raw,
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      color: color,
-                      fontSize: 12,
-                    ),
-                  );
-                },
+              child: SelectionArea(
+                key: const Key('log-selection'),
+                child: ListView.builder(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: widget.controller.logs.length,
+                  itemBuilder: (context, i) {
+                    final line = widget.controller.logs[i];
+                    final color = switch (line.level) {
+                      'error' => Colors.redAccent,
+                      'warn' => Colors.orange,
+                      'debug' => Colors.blueGrey,
+                      _ => Theme.of(context).colorScheme.onSurface,
+                    };
+                    return Text(
+                      line.raw,
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        color: color,
+                        fontSize: 12,
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
           ),

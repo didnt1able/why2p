@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"i2pd-desktop/backend/internal/iniconf"
+	"i2pd-desktop/backend/internal/listenport"
 )
 
 func readPIDFile(path string) int {
@@ -130,10 +131,12 @@ func (m *Manager) portConflict() error {
 		if port == "" || port == "0" {
 			continue
 		}
-		addr := net.JoinHostPort("127.0.0.1", port)
-		conn, err := net.DialTimeout("tcp", addr, 150*time.Millisecond)
-		if err == nil {
-			_ = conn.Close()
+		portNum, err := strconv.Atoi(port)
+		if err != nil {
+			continue
+		}
+		if listenport.PortListening(portNum) {
+			addr := net.JoinHostPort("127.0.0.1", port)
 			return fmt.Errorf("i2pd port %s is already in use; another router may be running", addr)
 		}
 	}

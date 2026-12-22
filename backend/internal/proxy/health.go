@@ -2,11 +2,8 @@ package proxy
 
 import (
 	"fmt"
-	"io"
-	"net"
-	"net/http"
-	"net/url"
-	"time"
+
+	"i2pd-desktop/backend/internal/listenport"
 )
 
 type Health struct {
@@ -18,32 +15,15 @@ type Health struct {
 
 func Check(httpPort, socksPort int) Health {
 	h := Health{}
-	h.HTTPProxyOK = tcpOpen("127.0.0.1", httpPort)
-	h.SOCKSProxyOK = tcpOpen("127.0.0.1", socksPort)
-	if h.HTTPProxyOK {
-		proxyURL, _ := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", httpPort))
-		client := &http.Client{
-			Timeout: 8 * time.Second,
-			Transport: &http.Transport{
-				Proxy: http.ProxyURL(proxyURL),
-			},
-		}
-		resp, err := client.Get("http://proxy.i2p/?i2pd_desktop_health=1")
-		if err == nil {
-			io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
-			h.HTTPI2POK = resp.StatusCode > 0
-		}
-	}
+	h.HTTPProxyOK = listenport.PortListening(httpPort)
+	h.SOCKSProxyOK = listenport.PortListening(socksPort)
 	switch {
-	case h.HTTPProxyOK && h.SOCKSProxyOK && h.HTTPI2POK:
-		h.Message = "HTTP and SOCKS proxies are listening; I2P HTTP proxy responded."
 	case h.HTTPProxyOK && h.SOCKSProxyOK:
-		h.Message = "Proxies are listening. I2P name resolution may still be warming up."
+		h.Message = "HTTP and SOCKS proxies are listening."
 	case h.HTTPProxyOK || h.SOCKSProxyOK:
-		h.Message = "Only one proxy port is reachable."
+		h.Message = "Only one proxy port is listening."
 	default:
-		h.Message = "HTTP and SOCKS proxy ports are not reachable. Start the router first."
+		h.Message = "HTTP and SOCKS proxy ports are not listening. Start the router first."
 	}
 	return h
 }
@@ -56,13 +36,4 @@ func PAC(httpPort int) string {
   return "DIRECT";
 }
 `, httpPort)
-}
-
-func tcpOpen(host string, port int) bool {
-	conn, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", host, port), 800*time.Millisecond)
-	if err != nil {
-		return false
-	}
-	_ = conn.Close()
-	return true
 }

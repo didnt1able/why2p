@@ -447,6 +447,10 @@ class AppController extends ChangeNotifier {
           ? 'auto'
           : status.config.port;
       diagnosticsUpnp = status.config.upnp;
+      logs = [
+        LogLine(raw: 'WARN SAM bridge ready on 127.0.0.1:7656', level: 'warn'),
+        LogLine(raw: 'INFO Router ready', level: 'info'),
+      ];
       notifyListeners();
       return;
     }
