@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_controller.dart';
 import 'models.dart';
+import 'torrent_sort.dart';
 import 'widgets.dart';
 
 class TorrentsPage extends StatefulWidget {
@@ -15,6 +16,8 @@ class TorrentsPage extends StatefulWidget {
 class _TorrentsPageState extends State<TorrentsPage> {
   final magnet = TextEditingController();
   final search = TextEditingController();
+  TorrentSortField sort = TorrentSortField.added;
+  bool reverseSort = false;
 
   @override
   void dispose() {
@@ -143,6 +146,42 @@ class _TorrentsPageState extends State<TorrentsPage> {
               isDense: true,
             ),
           ),
+        ),
+        SizedBox(
+          width: 196,
+          child: DropdownButtonFormField<TorrentSortField>(
+            key: const Key('torrent-sort'),
+            initialValue: sort,
+            isDense: true,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Sort by',
+              isDense: true,
+            ),
+            items: [
+              for (final field in torrentSortChoices)
+                DropdownMenuItem(
+                  key: Key('torrent-sort-${torrentSortKey(field)}'),
+                  value: field,
+                  child: Text(torrentSortLabel(field)),
+                ),
+            ],
+            onChanged: (value) {
+              if (value == null) return;
+              setState(() {
+                sort = value;
+                reverseSort = false;
+              });
+            },
+          ),
+        ),
+        IconButton.outlined(
+          key: const Key('torrent-sort-reverse'),
+          tooltip: reverseSort
+              ? 'Reverse sort (${torrentSortDirectionHint(sort, true)})'
+              : 'Reverse sort (${torrentSortDirectionHint(sort, false)})',
+          onPressed: () => setState(() => reverseSort = !reverseSort),
+          icon: Icon(reverseSort ? Icons.arrow_upward : Icons.arrow_downward),
         ),
         Row(
           mainAxisSize: MainAxisSize.min,
@@ -387,12 +426,12 @@ class _TorrentsPageState extends State<TorrentsPage> {
   }
 
   List<Map<String, dynamic>> _visibleTorrents(AppController c) {
-    final query = search.text.trim().toLowerCase();
-    if (query.isEmpty) return c.torrents;
-    return [
-      for (final item in c.torrents)
-        if ('${item['name'] ?? ''}'.toLowerCase().contains(query)) item,
-    ];
+    return filterAndSortTorrents(
+      torrents: c.torrents,
+      query: search.text,
+      sort: sort,
+      reverse: reverseSort,
+    );
   }
 
   List<Widget> _torrentList(AppController c, ColorScheme scheme) {
