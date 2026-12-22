@@ -36,7 +36,11 @@ type Client struct {
 	Timeout time.Duration
 }
 
-func (c *Client) Sync(ctx context.Context, internal uint16, lifetime uint32) (Mapping, error) {
+// Sync requests the gateway's current UDP and TCP mapping.
+// Proton VPN and natpmpc -a 1 0 assign the forwarded port only when both the
+// internal and external ports in the request are 0. The returned public port is
+// the mapping i2pd must advertise.
+func (c *Client) Sync(ctx context.Context, lifetime uint32) (Mapping, error) {
 	if lifetime == 0 {
 		lifetime = DefaultLifetime
 	}
@@ -75,11 +79,11 @@ func (c *Client) Sync(ctx context.Context, internal uint16, lifetime uint32) (Ma
 	if err != nil {
 		return Mapping{}, err
 	}
-	udp, udpLife, err := mapPort(conn, opUDP, internal, internal, lifetime)
+	udp, udpLife, err := mapPort(conn, opUDP, lifetime)
 	if err != nil {
 		return Mapping{}, fmt.Errorf("udp map: %w", err)
 	}
-	tcp, tcpLife, err := mapPort(conn, opTCP, internal, internal, lifetime)
+	tcp, tcpLife, err := mapPort(conn, opTCP, lifetime)
 	if err != nil {
 		return Mapping{}, fmt.Errorf("tcp map: %w", err)
 	}
@@ -115,12 +119,11 @@ func externalAddress(conn *net.UDPConn) (net.IP, error) {
 	return net.IPv4(buf[8], buf[9], buf[10], buf[11]), nil
 }
 
-func mapPort(conn *net.UDPConn, opcode byte, internal, external uint16, lifetime uint32) (uint16, uint32, error) {
+func mapPort(conn *net.UDPConn, opcode byte, lifetime uint32) (uint16, uint32, error) {
 	req := make([]byte, 12)
 	req[0] = 0
 	req[1] = opcode
-	binary.BigEndian.PutUint16(req[4:6], internal)
-	binary.BigEndian.PutUint16(req[6:8], external)
+	// Bytes 4-7 stay 0: internal port 0 and external port 0.
 	binary.BigEndian.PutUint32(req[8:12], lifetime)
 	if _, err := conn.Write(req); err != nil {
 		return 0, 0, err
@@ -136,7 +139,15 @@ func mapPort(conn *net.UDPConn, opcode byte, internal, external uint16, lifetime
 	if err := checkReply(buf[:n], opcode); err != nil {
 		return 0, 0, err
 	}
-	mapped := binary.BigEndian.Uint16(buf[10:12])
+	priv := binary.BigEndian.Uint16(buf[8:10])
+	pub := binary.BigEndian.Uint16(buf[10:12])
+	mapped := pub
+	if mapped == 0 {
+		mapped = priv
+	}
+	if mapped == 0 {
+		return 0, 0, fmt.Errorf("NAT-PMP returned no mapped port")
+	}
 	life := binary.BigEndian.Uint32(buf[12:16])
 	return mapped, life, nil
 }

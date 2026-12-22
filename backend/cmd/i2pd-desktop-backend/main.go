@@ -126,14 +126,11 @@ func main() {
 	tm.Start()
 
 	runner := natpmp.NewRunner(func(ctx context.Context, gateway, local string, internal uint16) (natpmp.Mapping, error) {
-		if internal == 0 {
-			return natpmp.Mapping{}, fmt.Errorf("set a fixed router port before NAT-PMP sync")
-		}
 		if gateway == "" {
 			return natpmp.Mapping{}, fmt.Errorf("could not determine the NAT-PMP gateway")
 		}
 		client := &natpmp.Client{Gateway: gateway, LocalIP: local, Timeout: 3 * time.Second}
-		return client.Sync(ctx, internal, natpmp.DefaultLifetime)
+		return client.Sync(ctx, natpmp.DefaultLifetime)
 	}, func(m natpmp.Mapping) (bool, error) {
 		if m.ExternalIP == nil {
 			return false, fmt.Errorf("NAT-PMP returned no external address")

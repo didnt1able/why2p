@@ -71,7 +71,7 @@ func TestMockServerMapsExternalIPAndPorts(t *testing.T) {
 		p = p*10 + int(c-'0')
 	}
 	client := &Client{Gateway: "127.0.0.1", LocalIP: "127.0.0.1", Port: p, Timeout: 2 * time.Second}
-	got, err := client.Sync(context.Background(), 12345, 60)
+	got, err := client.Sync(context.Background(), 60)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,6 +83,62 @@ func TestMockServerMapsExternalIPAndPorts(t *testing.T) {
 	}
 	if got.LocalIP != "127.0.0.1" {
 		t.Fatalf("local = %s", got.LocalIP)
+	}
+}
+
+func TestMappedPortUsesPublicPort(t *testing.T) {
+	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	go func() {
+		buf := make([]byte, 64)
+		for {
+			n, addr, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			if n < 2 {
+				continue
+			}
+			switch buf[1] {
+			case opExternal:
+				resp := make([]byte, 12)
+				resp[1] = 128
+				copy(resp[8:12], net.IPv4(151, 243, 141, 9).To4())
+				_, _ = pc.WriteTo(resp, addr)
+			case opUDP, opTCP:
+				if binary.BigEndian.Uint16(buf[4:6]) != 0 || binary.BigEndian.Uint16(buf[6:8]) != 0 {
+					t.Errorf("request ports were not 0/0")
+				}
+				resp := make([]byte, 16)
+				resp[1] = buf[1] + 128
+				binary.BigEndian.PutUint16(resp[8:10], 38660)
+				binary.BigEndian.PutUint16(resp[10:12], 38660)
+				binary.BigEndian.PutUint32(resp[12:16], 60)
+				_, _ = pc.WriteTo(resp, addr)
+			}
+		}
+	}()
+	_, port, err := net.SplitHostPort(pc.LocalAddr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p int
+	for _, c := range port {
+		p = p*10 + int(c-'0')
+	}
+	client := &Client{Gateway: "127.0.0.1", LocalIP: "127.0.0.1", Port: p, Timeout: 2 * time.Second}
+	got, err := client.Sync(context.Background(), 60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TCPPort != 38660 || got.UDPPort != 38660 {
+		t.Fatalf("mapped ports udp=%d tcp=%d", got.UDPPort, got.TCPPort)
+	}
+	if got.ExternalIP.String() != "151.243.141.9" {
+		t.Fatalf("external = %s", got.ExternalIP)
 	}
 }
 
@@ -180,13 +236,22 @@ func serveMock(t *testing.T, pc net.PacketConn, public net.IP, mapped uint16) {
 			copy(resp[8:12], public.To4())
 			_, _ = pc.WriteTo(resp, addr)
 		case opUDP, opTCP:
+			if n < 12 {
+				t.Errorf("short map request (%d)", n)
+				continue
+			}
+			priv := binary.BigEndian.Uint16(buf[4:6])
+			pub := binary.BigEndian.Uint16(buf[6:8])
+			if priv != 0 || pub != 0 {
+				t.Errorf("map request ports priv=%d pub=%d, want 0/0", priv, pub)
+			}
 			if binary.BigEndian.Uint32(buf[8:12]) != 60 {
 				t.Errorf("lifetime = %d", binary.BigEndian.Uint32(buf[8:12]))
 			}
 			resp := make([]byte, 16)
 			resp[1] = buf[1] + 128
 			binary.BigEndian.PutUint32(resp[4:8], 1)
-			copy(resp[8:10], buf[4:6])
+			binary.BigEndian.PutUint16(resp[8:10], mapped)
 			binary.BigEndian.PutUint16(resp[10:12], mapped)
 			binary.BigEndian.PutUint32(resp[12:16], 60)
 			_, _ = pc.WriteTo(resp, addr)
