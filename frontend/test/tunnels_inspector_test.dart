@@ -41,6 +41,11 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('SAM / qBittorrent helper'), findsOneWidget);
+      expect(find.byKey(const Key('preset-state-sam')), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('preset-state-sam'))).data,
+        'Enabled',
+      );
 
       await tester.tap(find.byKey(const Key('tunnel-row-website')));
       await tester.pump();

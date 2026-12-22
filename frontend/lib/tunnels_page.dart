@@ -228,7 +228,7 @@ class _TunnelsPageState extends State<TunnelsPage> {
 
   void _prefill(Map<String, dynamic> preset) {
     final raw = preset['tunnel'];
-    if (raw is! Map) return;
+    if (raw is! Map || '${raw['name'] ?? ''}'.isEmpty) return;
     final entry = TunnelEntry.fromJson(Map<String, dynamic>.from(raw));
     final existing = controller.tunnels.where((t) => t.name == entry.name);
     setState(() {
@@ -414,10 +414,10 @@ class _TunnelsPageState extends State<TunnelsPage> {
 
   String _presetState(Map<String, dynamic> preset) {
     final raw = preset['tunnel'];
-    if (raw is! Map) {
+    final name = raw is Map ? '${raw['name'] ?? ''}' : '';
+    if (raw is! Map || name.isEmpty) {
       return controller.status.config.sam.enabled ? 'Enabled' : 'Disabled';
     }
-    final name = '${raw['name'] ?? ''}';
     for (final tunnel in controller.tunnels) {
       if (tunnel.name == name) {
         return tunnel.enabled ? 'Enabled' : 'Disabled';
@@ -524,7 +524,7 @@ class _TunnelsPageState extends State<TunnelsPage> {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SizedBox(width: 380, child: master),
+                    SizedBox(width: 420, child: master),
                     const SizedBox(width: 16),
                     Expanded(child: detail),
                   ],
@@ -779,7 +779,10 @@ class _MasterPane extends StatelessWidget {
                           preset: preset,
                           state: presetState(preset),
                           onApply: () => onApplyPreset(preset),
-                          onPrefill: preset['tunnel'] is Map
+                          onPrefill:
+                              preset['tunnel'] is Map &&
+                                  '${(preset['tunnel'] as Map)['name'] ?? ''}'
+                                      .isNotEmpty
                               ? () => onPrefillPreset(preset)
                               : null,
                         ),
