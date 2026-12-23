@@ -243,39 +243,47 @@ class _PeerQualitySummaryCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
               children: [
-                Expanded(
-                  child: Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    children: [
-                      Text(
-                        'Peer Quality',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      Text(
-                        empty
-                            ? 'From i2pd peer profiles'
-                            : 'From i2pd peer profiles · ${formatCount(summary.profiledPeers)} profiled peers · ${formatCount(summary.activeSessions)} active sessions',
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [
+                    Text(
+                      'Peer Quality',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    Text(
+                      empty
+                          ? 'From i2pd peer profiles'
+                          : 'From i2pd peer profiles · ${formatCount(summary.profiledPeers)} profiled peers · ${formatCount(summary.activeSessions)} active sessions',
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ],
                 ),
-                TextButton.icon(
-                  key: const Key('peer-quality-refresh'),
-                  onPressed: onRefresh,
-                  icon: const Icon(Icons.refresh, size: 18),
-                  label: const Text('Refresh'),
-                ),
-                const SizedBox(width: 4),
-                OutlinedButton.icon(
-                  key: const Key('peer-quality-clear-stale'),
-                  onPressed: clearing ? null : onClearStale,
-                  icon: const Icon(Icons.bolt, size: 18),
-                  label: const Text('Clear stale profiles'),
+                Wrap(
+                  spacing: 4,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    TextButton.icon(
+                      key: const Key('peer-quality-refresh'),
+                      onPressed: onRefresh,
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: const Text('Refresh'),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('peer-quality-clear-stale'),
+                      onPressed: clearing ? null : onClearStale,
+                      icon: const Icon(Icons.bolt, size: 18),
+                      label: const Text('Clear stale profiles'),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -290,7 +298,7 @@ class _PeerQualitySummaryCard extends StatelessWidget {
             else
               LayoutBuilder(
                 builder: (context, constraints) {
-                  final stacked = constraints.maxWidth < 920;
+                  final stacked = constraints.maxWidth < 760;
                   final rating = _PoolRating(summary: summary);
                   final tiers = _QualityTiers(summary: summary);
                   final tunnels = _TunnelAcceptance(summary: summary);

@@ -223,15 +223,26 @@ class _AddressbookPageState extends State<AddressbookPage> {
     final selected = _selected;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final stacked = constraints.maxWidth < 980;
+        final stacked = constraints.maxWidth < 920;
         final table = _table(context, rows);
         final rail = _rail(context, selected);
         if (stacked) {
+          const railHeight = 200.0;
+          const minTable = 420.0;
+          if (constraints.maxHeight < minTable + railHeight + 12) {
+            return ListView(
+              children: [
+                SizedBox(height: minTable, child: table),
+                const SizedBox(height: 12),
+                SizedBox(height: railHeight, child: rail),
+              ],
+            );
+          }
           return Column(
             children: [
-              Expanded(flex: 3, child: table),
+              Expanded(child: table),
               const SizedBox(height: 12),
-              Expanded(flex: 2, child: rail),
+              SizedBox(height: railHeight, child: rail),
             ],
           );
         }
@@ -277,28 +288,23 @@ class _AddressbookPageState extends State<AddressbookPage> {
               ],
             ),
             const SizedBox(height: 10),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final chip in const [
-                        ('all', 'All'),
-                        ('subscriptions', 'Subscriptions'),
-                        ('local', 'Local'),
-                        ('manual', 'Manual'),
-                      ])
-                        FilterChip(
-                          key: Key('addressbook-source-${chip.$1}'),
-                          label: Text(chip.$2),
-                          selected: source == chip.$1,
-                          onSelected: (_) => setState(() => source = chip.$1),
-                        ),
-                    ],
+                for (final chip in const [
+                  ('all', 'All'),
+                  ('subscriptions', 'Subscriptions'),
+                  ('local', 'Local'),
+                  ('manual', 'Manual'),
+                ])
+                  FilterChip(
+                    key: Key('addressbook-source-${chip.$1}'),
+                    label: Text(chip.$2),
+                    selected: source == chip.$1,
+                    onSelected: (_) => setState(() => source = chip.$1),
                   ),
-                ),
                 DropdownButton<String>(
                   key: const Key('addressbook-sort'),
                   value: sort,
@@ -311,22 +317,41 @@ class _AddressbookPageState extends State<AddressbookPage> {
               ],
             ),
             const SizedBox(height: 8),
-            _headerRow(),
-            const Divider(height: 1),
             Expanded(
-              child: rows.isEmpty
-                  ? Center(
-                      child: Text(
-                        widget.controller.hosts.isEmpty
-                            ? 'No addressbook entries yet. Add a host on the right.'
-                            : 'No hosts match this search.',
-                        key: const Key('addressbook-empty'),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final table = Column(
+                    children: [
+                      _headerRow(),
+                      const Divider(height: 1),
+                      Expanded(
+                        child: rows.isEmpty
+                            ? Center(
+                                child: Text(
+                                  widget.controller.hosts.isEmpty
+                                      ? 'No addressbook entries yet. Add a host on the right.'
+                                      : 'No hosts match this search.',
+                                  key: const Key('addressbook-empty'),
+                                ),
+                              )
+                            : ListView.builder(
+                                itemCount: rows.length,
+                                itemBuilder: (context, i) => _row(rows[i]),
+                              ),
                       ),
-                    )
-                  : ListView.builder(
-                      itemCount: rows.length,
-                      itemBuilder: (context, i) => _row(rows[i]),
+                    ],
+                  );
+                  if (constraints.maxWidth >= 560) return table;
+                  return SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SizedBox(
+                      width: 560,
+                      height: constraints.maxHeight,
+                      child: table,
                     ),
+                  );
+                },
+              ),
             ),
             const Divider(height: 1),
             Padding(
@@ -465,7 +490,10 @@ class _AddressbookPageState extends State<AddressbookPage> {
                   alignment: Alignment.centerLeft,
                   child: Chip(
                     visualDensity: VisualDensity.compact,
-                    label: Text(_sourceLabel(entry.source)),
+                    label: Text(
+                      _sourceLabel(entry.source),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
               ),

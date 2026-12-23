@@ -1382,8 +1382,9 @@ void main() {
     expect(find.text('Uploaded'), findsOneWidget);
     expect(find.text('Bandwidth'), findsOneWidget);
     expect(find.text('Lifetime peers'), findsOneWidget);
-    expect(find.text('Unavailable'), findsNWidgets(5));
-    expect(find.text('Peer pool quality'), findsOneWidget);
+    expect(find.text('Unavailable'), findsNWidgets(4));
+    expect(find.text('Peer pool quality'), findsNothing);
+    expect(find.text('Peer Quality'), findsOneWidget);
     expect(find.byKey(const Key('peer-quality-empty')), findsOneWidget);
     expect(find.text('Where router peers are'), findsOneWidget);
     expect(
