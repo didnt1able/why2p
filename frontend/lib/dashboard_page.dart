@@ -159,7 +159,7 @@ class DashboardPage extends StatelessWidget {
           const SizedBox(height: 16),
           LayoutBuilder(
             builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 900;
+              final wide = constraints.maxWidth >= 760;
               final tiles = [
                 MetricTile(
                   label: 'Uptime',
@@ -213,20 +213,21 @@ class DashboardPage extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
                             'Live bandwidth',
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
-                          const Spacer(),
                           Text(
                             'In ${formatRate(s.router.inboundBps)}',
                             style: TextStyle(
                               color: Theme.of(context).colorScheme.primary,
                             ),
                           ),
-                          const SizedBox(width: 12),
                           Text(
                             'Out ${formatRate(s.router.outboundBps)}',
                             style: TextStyle(
@@ -260,28 +261,43 @@ class DashboardPage extends StatelessWidget {
           const SizedBox(height: 16),
           LayoutBuilder(
             builder: (context, constraints) {
-              final stacked = constraints.maxWidth < 980;
               final cards = [
                 _ProxiesCard(controller: controller),
                 _EepsitesCard(controller: controller),
                 _TorrentsCard(controller: controller),
               ];
-              if (stacked) {
-                return Column(
+              if (constraints.maxWidth >= 980) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     for (var i = 0; i < cards.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 12),
-                      cards[i],
+                      if (i > 0) const SizedBox(width: 12),
+                      Expanded(child: cards[i]),
                     ],
                   ],
                 );
               }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              if (constraints.maxWidth >= 640) {
+                return Column(
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: cards[0]),
+                        const SizedBox(width: 12),
+                        Expanded(child: cards[1]),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    cards[2],
+                  ],
+                );
+              }
+              return Column(
                 children: [
                   for (var i = 0; i < cards.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 12),
-                    Expanded(child: cards[i]),
+                    if (i > 0) const SizedBox(height: 12),
+                    cards[i],
                   ],
                 ],
               );

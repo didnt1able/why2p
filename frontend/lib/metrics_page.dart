@@ -64,7 +64,7 @@ class _MetricsPageState extends State<MetricsPage> {
           const SizedBox(height: 16),
           LayoutBuilder(
             builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 860;
+              final wide = constraints.maxWidth >= 760;
               final mapPanel = _MapPanel(
                 countries: countries,
                 available: countriesAvailable,

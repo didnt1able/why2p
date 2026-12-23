@@ -270,15 +270,26 @@ class _LogsPageState extends State<LogsPage> {
       ],
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final stacked = constraints.maxWidth < 1080;
+          final stacked = constraints.maxWidth < 820;
           final main = _console(visible, components);
           final rail = _rail(alerts, grouped);
           if (stacked) {
+            const railHeight = 168.0;
+            const minMain = 360.0;
+            if (constraints.maxHeight < minMain + railHeight + 12) {
+              return ListView(
+                children: [
+                  SizedBox(height: minMain, child: main),
+                  const SizedBox(height: 12),
+                  SizedBox(height: railHeight, child: rail),
+                ],
+              );
+            }
             return Column(
               children: [
-                Expanded(flex: 3, child: main),
+                Expanded(child: main),
                 const SizedBox(height: 12),
-                Expanded(flex: 2, child: rail),
+                SizedBox(height: railHeight, child: rail),
               ],
             );
           }
@@ -321,29 +332,24 @@ class _LogsPageState extends State<LogsPage> {
               ],
             ),
             const SizedBox(height: 8),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final chip in [
-                        ('all', 'All  ${_count('all')}'),
-                        ('debug', 'Debug  ${_count('debug')}'),
-                        ('info', 'Info  ${_count('info')}'),
-                        ('warn', 'Warn  ${_count('warn')}'),
-                        ('error', 'Error  ${_count('error')}'),
-                      ])
-                        FilterChip(
-                          key: Key('logs-level-${chip.$1}'),
-                          label: Text(chip.$2),
-                          selected: level == chip.$1,
-                          onSelected: (_) => setState(() => level = chip.$1),
-                        ),
-                    ],
+                for (final chip in [
+                  ('all', 'All  ${_count('all')}'),
+                  ('debug', 'Debug  ${_count('debug')}'),
+                  ('info', 'Info  ${_count('info')}'),
+                  ('warn', 'Warn  ${_count('warn')}'),
+                  ('error', 'Error  ${_count('error')}'),
+                ])
+                  FilterChip(
+                    key: Key('logs-level-${chip.$1}'),
+                    label: Text(chip.$2),
+                    selected: level == chip.$1,
+                    onSelected: (_) => setState(() => level = chip.$1),
                   ),
-                ),
                 DropdownButton<String>(
                   key: const Key('logs-component'),
                   value: components.contains(component) ? component : 'all',
@@ -400,18 +406,18 @@ class _LogsPageState extends State<LogsPage> {
             const Divider(height: 1),
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Row(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
                     '${visible.length} of ${widget.controller.logs.length} lines shown',
                   ),
-                  if (query.text.trim().isNotEmpty) ...[
-                    const SizedBox(width: 12),
+                  if (query.text.trim().isNotEmpty)
                     Text(
                       'Highlighting "${query.text.trim()}" · $_matchCount matches',
                     ),
-                  ],
-                  const Spacer(),
                   FilterChip(
                     key: const Key('logs-autoscroll'),
                     label: const Text('Auto-scroll'),
@@ -424,7 +430,6 @@ class _LogsPageState extends State<LogsPage> {
                       }
                     },
                   ),
-                  const SizedBox(width: 8),
                   FilterChip(
                     key: const Key('logs-wrap'),
                     label: const Text('Wrap lines'),

@@ -234,7 +234,7 @@ class _SettingsPageState extends State<SettingsPage> {
         children: [
           LayoutBuilder(
             builder: (context, constraints) {
-              final stacked = constraints.maxWidth < 1080;
+              final stacked = constraints.maxWidth < 820;
               final left = Column(
                 children: [
                   _servicesCard(),
