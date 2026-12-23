@@ -80,6 +80,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/proxy.pac", s.handlePAC)
 	mux.HandleFunc("/v1/status", s.auth(s.handleStatus))
 	mux.HandleFunc("/v1/metrics", s.auth(s.handleMetrics))
+	mux.HandleFunc("/v1/metrics/peers", s.auth(s.handleMetricsPeers))
+	mux.HandleFunc("/v1/metrics/peers/clear-stale", s.auth(s.handleMetricsPeersClearStale))
+
 	mux.HandleFunc("/v1/router/start", s.auth(s.handleStart))
 	mux.HandleFunc("/v1/router/stop", s.auth(s.handleStop))
 	mux.HandleFunc("/v1/router/restart", s.auth(s.handleRestart))

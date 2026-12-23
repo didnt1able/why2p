@@ -838,7 +838,8 @@ class MetricsSnapshot {
     this.reachableHistoryReason = '',
     this.reachableHistorySeconds = 0,
     this.reachableHistoryLabel = '',
-  });
+    PeerQualitySummary? peerQuality,
+  }) : peerQuality = peerQuality ?? PeerQualitySummary();
 
   final int downloadedBytes;
   final bool downloadedAvailable;
@@ -905,6 +906,7 @@ class MetricsSnapshot {
   final String reachableHistoryReason;
   final int reachableHistorySeconds;
   final String reachableHistoryLabel;
+  final PeerQualitySummary peerQuality;
 
   factory MetricsSnapshot.unavailable([
     String reason = 'Metrics are unavailable.',
@@ -916,6 +918,7 @@ class MetricsSnapshot {
     tunnelHealthReason: reason,
     transportMixReason: reason,
     reachableHistoryReason: reason,
+    peerQuality: PeerQualitySummary(reason: reason),
   );
 
   factory MetricsSnapshot.fromJson(Map<String, dynamic> json) =>
@@ -988,7 +991,177 @@ class MetricsSnapshot {
         reachableHistoryReason: '${json['reachableHistoryReason'] ?? ''}',
         reachableHistorySeconds: _asInt(json['reachableHistorySeconds']),
         reachableHistoryLabel: '${json['reachableHistoryLabel'] ?? ''}',
+        peerQuality: PeerQualitySummary.fromJson(
+          json['peerQuality'] as Map<String, dynamic>?,
+        ),
       );
+}
+
+class PeerQualitySummary {
+  PeerQualitySummary({
+    this.available = false,
+    this.reason = '',
+    this.score = 0,
+    this.rating = '',
+    this.profiledPeers = 0,
+    this.activeSessions = 0,
+    this.goodCount = 0,
+    this.fairCount = 0,
+    this.poorCount = 0,
+    this.unreachableCount = 0,
+    this.goodPercent = 0,
+    this.fairPercent = 0,
+    this.poorPercent = 0,
+    this.unreachablePercent = 0,
+    this.tunnelAgreed = 0,
+    this.tunnelDeclined = 0,
+    this.tunnelNonReplied = 0,
+    this.tunnelAcceptanceRate = 0,
+    this.staleProfiles = 0,
+    this.returnedPeers = 0,
+    this.truncated = false,
+  });
+
+  final bool available;
+  final String reason;
+  final int score;
+  final String rating;
+  final int profiledPeers;
+  final int activeSessions;
+  final int goodCount;
+  final int fairCount;
+  final int poorCount;
+  final int unreachableCount;
+  final int goodPercent;
+  final int fairPercent;
+  final int poorPercent;
+  final int unreachablePercent;
+  final int tunnelAgreed;
+  final int tunnelDeclined;
+  final double tunnelNonReplied;
+  final double tunnelAcceptanceRate;
+  final int staleProfiles;
+  final int returnedPeers;
+  final bool truncated;
+
+  factory PeerQualitySummary.fromJson(Map<String, dynamic>? json) {
+    json ??= {};
+    return PeerQualitySummary(
+      available: json['available'] == true,
+      reason: '${json['reason'] ?? ''}',
+      score: _asInt(json['score']),
+      rating: '${json['rating'] ?? ''}',
+      profiledPeers: _asInt(json['profiledPeers']),
+      activeSessions: _asInt(json['activeSessions']),
+      goodCount: _asInt(json['goodCount']),
+      fairCount: _asInt(json['fairCount']),
+      poorCount: _asInt(json['poorCount']),
+      unreachableCount: _asInt(json['unreachableCount']),
+      goodPercent: _asInt(json['goodPercent']),
+      fairPercent: _asInt(json['fairPercent']),
+      poorPercent: _asInt(json['poorPercent']),
+      unreachablePercent: _asInt(json['unreachablePercent']),
+      tunnelAgreed: _asInt(json['tunnelAgreed']),
+      tunnelDeclined: _asInt(json['tunnelDeclined']),
+      tunnelNonReplied: _asDouble(json['tunnelNonReplied']),
+      tunnelAcceptanceRate: _asDouble(json['tunnelAcceptanceRate']),
+      staleProfiles: _asInt(json['staleProfiles']),
+      returnedPeers: _asInt(json['returnedPeers']),
+      truncated: json['truncated'] == true,
+    );
+  }
+}
+
+class PeerQualityPeer {
+  PeerQualityPeer({
+    required this.identHash,
+    this.identShort = '',
+    this.country = '',
+    this.countryName = '',
+    this.transport = '',
+    this.score = 0,
+    this.tier = 'poor',
+    this.agreed = 0,
+    this.declined = 0,
+    this.nonReplied = 0,
+    this.tunnelAcceptanceRate = 0,
+    this.taken = 0,
+    this.rejected = 0,
+    this.connected = false,
+    this.active = false,
+    this.rxBytes = 0,
+    this.txBytes = 0,
+    this.lastUnreachable = 0,
+    this.lastUpdate = 0,
+    this.stale = false,
+  });
+
+  final String identHash;
+  final String identShort;
+  final String country;
+  final String countryName;
+  final String transport;
+  final int score;
+  final String tier;
+  final int agreed;
+  final int declined;
+  final double nonReplied;
+  final double tunnelAcceptanceRate;
+  final int taken;
+  final int rejected;
+  final bool connected;
+  final bool active;
+  final int rxBytes;
+  final int txBytes;
+  final int lastUnreachable;
+  final int lastUpdate;
+  final bool stale;
+
+  factory PeerQualityPeer.fromJson(Map<String, dynamic> json) => PeerQualityPeer(
+    identHash: '${json['identHash'] ?? ''}',
+    identShort: '${json['identShort'] ?? ''}',
+    country: '${json['country'] ?? ''}',
+    countryName: '${json['countryName'] ?? ''}',
+    transport: '${json['transport'] ?? ''}',
+    score: _asInt(json['score']),
+    tier: '${json['tier'] ?? 'poor'}',
+    agreed: _asInt(json['agreed']),
+    declined: _asInt(json['declined']),
+    nonReplied: _asDouble(json['nonReplied']),
+    tunnelAcceptanceRate: _asDouble(json['tunnelAcceptanceRate']),
+    taken: _asInt(json['taken']),
+    rejected: _asInt(json['rejected']),
+    connected: json['connected'] == true,
+    active: json['active'] == true,
+    rxBytes: _asInt(json['rxBytes']),
+    txBytes: _asInt(json['txBytes']),
+    lastUnreachable: _asInt(json['lastUnreachable']),
+    lastUpdate: _asInt(json['lastUpdate']),
+    stale: json['stale'] == true,
+  );
+}
+
+class PeerQualitySnapshot {
+  PeerQualitySnapshot({
+    PeerQualitySummary? summary,
+    this.peers = const [],
+  }) : summary = summary ?? PeerQualitySummary();
+
+  final PeerQualitySummary summary;
+  final List<PeerQualityPeer> peers;
+
+  factory PeerQualitySnapshot.fromJson(Map<String, dynamic> json) =>
+      PeerQualitySnapshot(
+        summary: PeerQualitySummary.fromJson(json),
+        peers: (json['peers'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => PeerQualityPeer.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+      );
+
+  factory PeerQualitySnapshot.empty([String reason = '']) => PeerQualitySnapshot(
+    summary: PeerQualitySummary(available: false, reason: reason),
+  );
 }
 
 List<CountryMetric> _countries(dynamic raw) => (raw as List? ?? [])

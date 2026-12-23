@@ -9,14 +9,22 @@ import (
 
 // TransportSession is one established peer from the local i2pd transports page.
 // The IP stays inside the backend; API snapshots expose only protocol, family,
-// and country aggregates.
+// and country aggregates. Peer-quality rows may also include the IdentHash
+// abbreviation and session RX/TX bytes.
 type TransportSession struct {
-	IP       string
-	Protocol string
-	Family   string
+	IP          string
+	Protocol    string
+	Family      string
+	IdentAbbrev string
+	RxBytes     int64
+	TxBytes     int64
 }
 
-var transportHeader = regexp.MustCompile(`(?i)\b(NTCP2|SSU2)(v6)?\b`)
+var (
+	transportHeader = regexp.MustCompile(`(?i)\b(NTCP2|SSU2)(v6)?\b`)
+	identAbbrevRe   = regexp.MustCompile(`(?:^|[\s⇒])([A-Za-z0-9~-]{4}):\s+`)
+	sessionBytesRe  = regexp.MustCompile(`\[(\d+):(\d+)\]`)
+)
 
 // ParseTransportSessions reads established NTCP2/SSU2 sessions from i2pd's
 // local ?page=transports HTML. IPv4 and IPv6 peers are listed in separate
@@ -62,7 +70,15 @@ func ParseTransportSessions(body string) []TransportSession {
 		} else if fam == "" {
 			fam = "ipv4"
 		}
-		out = append(out, TransportSession{IP: ip.String(), Protocol: protocol, Family: fam})
+		rx, tx := sessionByteCounts(line)
+		out = append(out, TransportSession{
+			IP:          ip.String(),
+			Protocol:    protocol,
+			Family:      fam,
+			IdentAbbrev: sessionIdentAbbrev(line),
+			RxBytes:     rx,
+			TxBytes:     tx,
+		})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Protocol != out[j].Protocol {
@@ -79,6 +95,35 @@ func looksLikeTransportHeader(line string) bool {
 		return false
 	}
 	return strings.Contains(upper, "NTCP2") || strings.Contains(upper, "SSU2")
+}
+
+func sessionIdentAbbrev(line string) string {
+	if match := identAbbrevRe.FindStringSubmatch(line); len(match) > 1 {
+		return match[1]
+	}
+	return ""
+}
+
+func sessionByteCounts(line string) (rx, tx int64) {
+	match := sessionBytesRe.FindStringSubmatch(line)
+	if len(match) < 3 {
+		return 0, 0
+	}
+	// i2pd prints [SentBytes:ReceivedBytes].
+	tx = parseInt64(match[1])
+	rx = parseInt64(match[2])
+	return rx, tx
+}
+
+func parseInt64(text string) int64 {
+	var n int64
+	for _, c := range text {
+		if c < '0' || c > '9' {
+			return n
+		}
+		n = n*10 + int64(c-'0')
+	}
+	return n
 }
 
 func sessionIP(line string) string {

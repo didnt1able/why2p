@@ -1382,7 +1382,9 @@ void main() {
     expect(find.text('Uploaded'), findsOneWidget);
     expect(find.text('Bandwidth'), findsOneWidget);
     expect(find.text('Lifetime peers'), findsOneWidget);
-    expect(find.text('Unavailable'), findsNWidgets(4));
+    expect(find.text('Unavailable'), findsNWidgets(5));
+    expect(find.text('Peer pool quality'), findsOneWidget);
+    expect(find.byKey(const Key('peer-quality-empty')), findsOneWidget);
     expect(find.text('Where router peers are'), findsOneWidget);
     expect(
       find.text('Countries of routers connected right now'),
@@ -1395,10 +1397,12 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('Uptime & NetDB'),
       400,
-      scrollable: find.descendant(
-        of: find.byKey(const Key('metrics-scroll')),
-        matching: find.byType(Scrollable),
-      ),
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('metrics-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
     expect(find.text('Bandwidth over time'), findsOneWidget);
     expect(find.byKey(const Key('metrics-bandwidth-empty')), findsOneWidget);

@@ -489,3 +489,80 @@ func TestTunnelsAPIIncludesB32FromKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestMetricsPeersAndClearStale(t *testing.T) {
+	s, dirs := testServer(t)
+	h := s.Handler()
+	profileDir := filepath.Join(dirs.I2PDData(), "peerProfiles", "pa")
+	if err := os.MkdirAll(profileDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fresh := "lastupdatetimestamp=" + itoa(time.Now().Unix()) + "\n[participation]\nagreed=20\ndeclined=1\nnonreplied=0\n[usage]\ntaken=4\nrejected=0\nconnected=true\n"
+	stale := "lastupdatetimestamp=" + itoa(time.Now().Add(-48*time.Hour).Unix()) + "\n[participation]\nagreed=1\ndeclined=8\nnonreplied=3\n[usage]\nconnected=false\n"
+	if err := os.WriteFile(filepath.Join(profileDir, "profile-aaaafresh.txt"), []byte(fresh), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(profileDir, "profile-bbbbstale.txt"), []byte(stale), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/metrics/peers", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("peers: %d %s", rr.Code, rr.Body.String())
+	}
+	var payload struct {
+		Available     bool `json:"available"`
+		ProfiledPeers int  `json:"profiledPeers"`
+		StaleProfiles int  `json:"staleProfiles"`
+		Peers         []struct {
+			IdentHash string `json:"identHash"`
+			Tier      string `json:"tier"`
+		} `json:"peers"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if !payload.Available || payload.ProfiledPeers != 2 || payload.StaleProfiles != 1 || len(payload.Peers) != 2 {
+		t.Fatalf("peers payload %+v", payload)
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/v1/metrics/peers/clear-stale", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("clear stale: %d %s", rr.Code, rr.Body.String())
+	}
+	var cleared struct {
+		Removed int `json:"removed"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &cleared); err != nil {
+		t.Fatal(err)
+	}
+	if cleared.Removed != 1 {
+		t.Fatalf("removed %d", cleared.Removed)
+	}
+	if _, err := os.Stat(filepath.Join(profileDir, "profile-bbbbstale.txt")); !os.IsNotExist(err) {
+		t.Fatal("stale profile still on disk")
+	}
+	if _, err := os.Stat(filepath.Join(profileDir, "profile-aaaafresh.txt")); err != nil {
+		t.Fatal("fresh profile missing")
+	}
+}
+
+func itoa(n int64) string {
+	if n == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(buf[i:])
+}

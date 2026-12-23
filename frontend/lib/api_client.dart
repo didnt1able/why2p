@@ -25,6 +25,18 @@ class ApiClient {
     return MetricsSnapshot.fromJson(json);
   }
 
+  Future<PeerQualitySnapshot> peerQuality({int limit = 500}) async {
+    final json = await _get('/v1/metrics/peers?limit=$limit');
+    return PeerQualitySnapshot.fromJson(json);
+  }
+
+  Future<int> clearStalePeerProfiles() async {
+    final json = await _sendJson('POST', '/v1/metrics/peers/clear-stale', {});
+    final removed = json['removed'];
+    if (removed is int) return removed;
+    return int.tryParse('$removed') ?? 0;
+  }
+
   Future<void> start() => _post('/v1/router/start');
   Future<void> stop() => _post('/v1/router/stop');
   Future<void> restart() => _post('/v1/router/restart');

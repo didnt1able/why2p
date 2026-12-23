@@ -16,6 +16,7 @@ class AppController extends ChangeNotifier {
   ApiClient? api;
   StatusSnapshot status = StatusSnapshot();
   MetricsSnapshot metrics = MetricsSnapshot.unavailable();
+  PeerQualitySnapshot peerQuality = PeerQualitySnapshot.empty();
   List<HostInterface> interfaces = [];
   List<TunnelEntry> tunnels = [];
   List<AddressEntry> hosts = [];
@@ -81,6 +82,9 @@ class AppController extends ChangeNotifier {
       connecting = false;
       metrics = MetricsSnapshot.unavailable(
         'Demo mode does not invent router metrics.',
+      );
+      peerQuality = PeerQualitySnapshot.empty(
+        'Peer profiles appear after i2pd builds tunnels and writes peerProfiles/.',
       );
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       status = StatusSnapshot(
@@ -769,6 +773,17 @@ class AppController extends ChangeNotifier {
           'Router metrics could not be read.',
         );
       }
+      try {
+        peerQuality = await client.peerQuality();
+      } catch (_) {
+        peerQuality = PeerQualitySnapshot(
+          summary: metrics.peerQuality.available
+              ? metrics.peerQuality
+              : PeerQualitySummary(
+                  reason: 'Peer quality could not be read.',
+                ),
+        );
+      }
       if (status.reachability.label.isNotEmpty) {
         reachabilityLabel = status.reachability.label;
         reachabilityExplanation = status.reachability.explanation;
@@ -1061,6 +1076,54 @@ class AppController extends ChangeNotifier {
       (api) =>
           api.saveSubscriptions(status.config.addressbookDefaultUrl, cleaned),
     );
+  }
+
+  Future<int> clearStalePeerProfiles() async {
+    if (demo) {
+      final kept = [
+        for (final peer in peerQuality.peers)
+          if (!peer.stale) peer,
+      ];
+      final removed = peerQuality.peers.length - kept.length;
+      peerQuality = PeerQualitySnapshot(
+        summary: PeerQualitySummary(
+          available: true,
+          reason: kept.isEmpty
+              ? 'Peer profiles appear after i2pd builds tunnels and writes peerProfiles/.'
+              : '',
+          score: peerQuality.summary.score,
+          rating: peerQuality.summary.rating,
+          profiledPeers: kept.length,
+          activeSessions: peerQuality.summary.activeSessions,
+          goodCount: kept.where((p) => p.tier == 'good').length,
+          fairCount: kept.where((p) => p.tier == 'fair').length,
+          poorCount: kept.where((p) => p.tier == 'poor').length,
+          unreachableCount: kept.where((p) => p.tier == 'unreachable').length,
+          tunnelAgreed: peerQuality.summary.tunnelAgreed,
+          tunnelDeclined: peerQuality.summary.tunnelDeclined,
+          tunnelNonReplied: peerQuality.summary.tunnelNonReplied,
+          tunnelAcceptanceRate: peerQuality.summary.tunnelAcceptanceRate,
+          staleProfiles: 0,
+          returnedPeers: kept.length,
+        ),
+        peers: kept,
+      );
+      notifyListeners();
+      return removed;
+    }
+    final client = api;
+    if (client == null) return 0;
+    final removed = await client.clearStalePeerProfiles();
+    await refreshStatus();
+    return removed;
+  }
+
+  Future<void> refreshPeerQuality() async {
+    if (demo) {
+      notifyListeners();
+      return;
+    }
+    await refreshStatus();
   }
 
   Future<void> clearLogBuffer() async {
