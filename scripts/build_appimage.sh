@@ -83,9 +83,40 @@ if [[ ! -s "$GEOIP_DB" ]]; then
   exit 1
 fi
 
+resolve_app_version() {
+  if [[ -n "${APP_VERSION:-}" ]]; then
+    printf '%s\n' "$APP_VERSION"
+    return
+  fi
+  if [[ "${GITHUB_REF_TYPE:-}" == "tag" && -n "${GITHUB_REF_NAME:-}" ]]; then
+    printf '%s\n' "$GITHUB_REF_NAME"
+    return
+  fi
+  if [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then
+    printf '%s\n' "${GITHUB_REF#refs/tags/}"
+    return
+  fi
+  local exact=""
+  if exact="$(git -C "$ROOT" describe --tags --exact-match 2>/dev/null)"; then
+    printf '%s\n' "$exact"
+    return
+  fi
+  local pub=""
+  pub="$(sed -n 's/^version:[[:space:]]*//p' "$ROOT/frontend/pubspec.yaml" | head -1 | tr -d '[:space:]')"
+  pub="${pub%%+*}"
+  if [[ -n "$pub" && "$pub" != "1.0.0" ]]; then
+    printf '%s\n' "$pub"
+    return
+  fi
+  printf '%s\n' "dev"
+}
+
+APP_VERSION="$(resolve_app_version)"
+echo "==> App version $APP_VERSION"
+
 echo "==> Building Go backend"
 mkdir -p "$ROOT/backend/bin"
-(cd "$ROOT/backend" && go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/i2pd-desktop-backend ./cmd/i2pd-desktop-backend)
+(cd "$ROOT/backend" && go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X i2pd-desktop/backend/internal/version.Version=${APP_VERSION}" -o bin/i2pd-desktop-backend ./cmd/i2pd-desktop-backend)
 
 echo "==> Building Flutter Linux release"
 (cd "$ROOT/frontend" && flutter pub get && flutter analyze && flutter test && flutter build linux --release)
