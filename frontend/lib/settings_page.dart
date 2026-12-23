@@ -474,6 +474,35 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             const SizedBox(height: 16),
             Text(
+              'Torrents layout',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Classic split, side inspector, or qBittorrent-style filter rail.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              key: const Key('torrents-layout-setting'),
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final option in const [
+                  ('classic', 'Classic split'),
+                  ('side', 'Side inspector'),
+                  ('rail', 'Filter rail'),
+                ])
+                  ChoiceChip(
+                    key: Key('torrents-layout-${option.$1}'),
+                    label: Text(option.$2),
+                    selected: c.torrentsLayout == option.$1,
+                    onSelected: (_) => c.setTorrentsLayout(option.$1),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text(
               'Accent colour',
               style: Theme.of(context).textTheme.titleSmall,
             ),

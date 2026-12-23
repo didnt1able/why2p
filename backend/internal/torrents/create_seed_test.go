@@ -210,16 +210,16 @@ func TestPauseResumeAndReloadPreserveCreatedSeeder(t *testing.T) {
 }
 
 func TestAnnounceLeftClampsCompleteAndNegative(t *testing.T) {
-	if got := announceLeft(&item{Record: Record{Size: 50, Progress: 40, State: "downloading"}, Downloaded: 10}); got != 40 {
+	if got := announceLeft(&item{Record: Record{Size: 50, Progress: 40, State: "downloading", Downloaded: 10}}); got != 40 {
 		t.Fatalf("downloading left = %d", got)
 	}
-	if got := announceLeft(&item{Record: Record{Size: 50, Progress: 100, State: "seeding"}, Downloaded: 0}); got != 0 {
+	if got := announceLeft(&item{Record: Record{Size: 50, Progress: 100, State: "seeding", Downloaded: 0}}); got != 0 {
 		t.Fatalf("complete left = %d", got)
 	}
-	if got := announceLeft(&item{Record: Record{Size: 50, Progress: 20, State: "seeding"}, Downloaded: 0}); got != 0 {
+	if got := announceLeft(&item{Record: Record{Size: 50, Progress: 20, State: "seeding", Downloaded: 0}}); got != 0 {
 		t.Fatalf("seeding left = %d", got)
 	}
-	if got := announceLeft(&item{Record: Record{Size: 10, Progress: 50, State: "downloading"}, Downloaded: 25}); got != 0 {
+	if got := announceLeft(&item{Record: Record{Size: 10, Progress: 50, State: "downloading", Downloaded: 25}}); got != 0 {
 		t.Fatalf("negative left = %d", got)
 	}
 }

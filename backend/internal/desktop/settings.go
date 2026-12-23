@@ -15,6 +15,7 @@ type Settings struct {
 	ThemeMode      string `json:"themeMode"`
 	NatPMP         bool   `json:"natpmp"`
 	NatPMPGateway  string `json:"natpmpGateway"`
+	TorrentsLayout string `json:"torrentsLayout"`
 }
 
 func DefaultSettings() Settings {
@@ -23,6 +24,7 @@ func DefaultSettings() Settings {
 		Notifications:  true,
 		Accent:         "teal",
 		ThemeMode:      "system",
+		TorrentsLayout: "classic",
 	}
 }
 
@@ -38,6 +40,9 @@ func LoadSettings(path string) Settings {
 	}
 	if s.ThemeMode == "" {
 		s.ThemeMode = "system"
+	}
+	if s.TorrentsLayout == "" {
+		s.TorrentsLayout = "classic"
 	}
 	return s
 }

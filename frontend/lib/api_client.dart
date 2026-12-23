@@ -380,6 +380,55 @@ class ApiClient {
   Future<void> launchTorrentClient(String id) =>
       _send('POST', '/api/torrents/clients/launch', {'id': id});
 
+  Future<Map<String, dynamic>> torrentDetail(String id) =>
+      _get('/api/torrents/detail?id=${Uri.encodeQueryComponent(id)}');
+
+  Future<Map<String, dynamic>> torrentFiles(String id) =>
+      _get('/api/torrents/files?id=${Uri.encodeQueryComponent(id)}');
+
+  Future<Map<String, dynamic>> setTorrentFilePriority(
+    String id,
+    int index,
+    String priority,
+  ) => _sendJson('POST', '/api/torrents/files', {
+    'id': id,
+    'index': index,
+    'priority': priority,
+  });
+
+  Future<Map<String, dynamic>> torrentPeers(String id) =>
+      _get('/api/torrents/peers?id=${Uri.encodeQueryComponent(id)}');
+
+  Future<Map<String, dynamic>> torrentTrackers(String id) =>
+      _get('/api/torrents/trackers?id=${Uri.encodeQueryComponent(id)}');
+
+  Future<Map<String, dynamic>> addTorrentTracker(String id, String url) =>
+      _sendJson('POST', '/api/torrents/trackers', {'id': id, 'url': url});
+
+  Future<Map<String, dynamic>> removeTorrentTracker(String id, String url) =>
+      _sendJson('POST', '/api/torrents/trackers/remove', {'id': id, 'url': url});
+
+  Future<void> torrentRecheck(String id) =>
+      _post('/api/torrents/recheck?id=${Uri.encodeQueryComponent(id)}');
+
+  Future<void> torrentReannounce(String id) =>
+      _post('/api/torrents/reannounce?id=${Uri.encodeQueryComponent(id)}');
+
+  Future<Map<String, dynamic>> torrentLimits() => _get('/api/torrents/limits');
+
+  Future<Map<String, dynamic>> setTorrentLimits(Map<String, dynamic> body) =>
+      _sendJson('POST', '/api/torrents/limits', body);
+
+  Future<void> setTorrentCategory(
+    String id,
+    String category, {
+    List<String> tags = const [],
+  }) => _send('POST', '/api/torrents/category', {
+    'id': id,
+    'category': category,
+    'tags': tags,
+  });
+
   Future<Map<String, dynamic>> natpmpStatus() => _get('/v1/network/natpmp');
 
   Future<Map<String, dynamic>> syncNatPMP(String gateway) =>

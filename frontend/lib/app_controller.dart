@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'api_client.dart';
 import 'backend_launcher.dart';
 import 'models.dart';
+import 'torrent_demo.dart';
 
 class AppController extends ChangeNotifier {
   AppController({BackendLauncher? launcher, this.demo = false})
@@ -54,6 +55,10 @@ class AppController extends ChangeNotifier {
   List<Map<String, dynamic>> torrents = [];
   final Set<String> expandedTorrentIds = {};
   String torrentDownloadDir = '';
+  String selectedTorrentId = '';
+  Map<String, dynamic> torrentSession = {};
+  Map<String, dynamic> torrentLimits = {};
+  Map<String, Map<String, dynamic>> torrentDetails = {};
   bool samEnabled = false;
   bool samReady = false;
   String samAddress = '127.0.0.1:7656';
@@ -464,69 +469,28 @@ class AppController extends ChangeNotifier {
         address: '127.0.0.1',
         port: 7070,
       );
-      torrents = [
-        {
-          'id': 'demo',
-          'name': 'I2P Guide',
-          'size': 1048576,
-          'progress': 42,
-          'downSpeed': 12000,
-          'upSpeed': 4000,
-          'ratio': 0.2,
-          'peers': 3,
-          'tracker': 'tracker2.postman.i2p',
-          'infoHash': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-          'magnet': 'magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&dn=I2P+Guide&tr=http%3A%2F%2Ftracker2.postman.i2p%2Fannounce.php',
-          'metainfoAvailable': true,
-          'state': 'downloading',
-          'error': 'Tracker not responding · retrying automatically',
-        },
-        {
-          'id': 'demo-update',
-          'name': 'I2P Update 2.5.1',
-          'size': 18633181,
-          'progress': 18,
-          'downSpeed': 24000,
-          'upSpeed': 1500,
-          'ratio': 0.1,
-          'peers': 11,
-          'tracker': 'tracker2.postman.i2p',
-          'infoHash': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
-          'magnet': 'magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb&dn=I2P+Update+2.5.1&tr=http%3A%2F%2Ftracker2.postman.i2p%2Fannounce.php',
-          'metainfoAvailable': false,
-          'state': 'downloading',
-        },
-        {
-          'id': 'demo-seed',
-          'name': 'Desktop notes',
-          'size': 32768,
-          'progress': 100,
-          'downSpeed': 0,
-          'upSpeed': 800,
-          'ratio': 1.4,
-          'peers': 2,
-          'tracker': 'tracker2.postman.i2p',
-          'infoHash': 'cccccccccccccccccccccccccccccccccccccccc',
-          'magnet': 'magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc&dn=Desktop+notes&tr=http%3A%2F%2Ftracker2.postman.i2p%2Fannounce.php',
-          'metainfoAvailable': true,
-          'state': 'seeding',
-        },
-        {
-          'id': 'demo-paused',
-          'name': 'Router handbook',
-          'size': 5242880,
-          'progress': 67,
-          'downSpeed': 0,
-          'upSpeed': 0,
-          'ratio': 0.3,
-          'peers': 0,
-          'tracker': 'tracker2.postman.i2p',
-          'infoHash': 'dddddddddddddddddddddddddddddddddddddddd',
-          'magnet': 'magnet:?xt=urn:btih:dddddddddddddddddddddddddddddddddddddddd&dn=Router+handbook&tr=http%3A%2F%2Ftracker2.postman.i2p%2Fannounce.php',
-          'metainfoAvailable': true,
-          'state': 'paused',
-        },
-      ];
+      torrents = demoTorrents();
+      selectedTorrentId = 'demo';
+      torrentDetails = {
+        for (final item in torrents) '${item['id']}': demoTorrentDetail(item),
+      };
+      torrentLimits = {
+        'downLimit': 0,
+        'upLimit': 0,
+        'altDownLimit': 5242880,
+        'altUpLimit': 1048576,
+        'altEnabled': false,
+      };
+      torrentSession = {
+        'downSpeed': 2516582,
+        'upSpeed': 584704,
+        'peers': 27,
+        'active': 4,
+        'total': torrents.length,
+        'freeSpace': 442918502400,
+        'downloadDir': '/home/demo/Downloads/I2P-Torrents',
+        'limits': torrentLimits,
+      };
       torrentDownloadDir = '/home/demo/Downloads/I2P-Torrents';
       samEnabled = true;
       samReady = true;
@@ -645,6 +609,9 @@ class AppController extends ChangeNotifier {
       'dark' => ThemeMode.dark,
       _ => ThemeMode.system,
     };
+    if (settings.torrentsLayout.isEmpty) {
+      settings.torrentsLayout = 'classic';
+    }
     await refreshDiagnostics(status.config.ifname);
   }
 
@@ -830,6 +797,15 @@ class AppController extends ChangeNotifier {
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
       torrentDownloadDir = '${json['downloadDir'] ?? torrentDownloadDir}';
+      if (json['session'] is Map) {
+        torrentSession = Map<String, dynamic>.from(json['session'] as Map);
+      }
+      if (json['limits'] is Map) {
+        torrentLimits = Map<String, dynamic>.from(json['limits'] as Map);
+      }
+      if (selectedTorrentId.isEmpty && torrents.isNotEmpty) {
+        selectedTorrentId = '${torrents.first['id']}';
+      }
       final sam = json['sam'];
       if (sam is Map) {
         samEnabled = sam['enabled'] == true;
@@ -1616,18 +1592,207 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> removeTorrent(String id) async {
+  Future<void> removeTorrent(String id, {bool deleteFiles = false}) async {
     if (demo) {
       torrents = [
         for (final item in torrents)
           if (item['id'] != id) item,
       ];
+      torrentDetails.remove(id);
+      if (selectedTorrentId == id) {
+        selectedTorrentId = torrents.isEmpty ? '' : '${torrents.first['id']}';
+      }
       notifyListeners();
       return;
     }
-    await api!.torrentRemove(id);
+    await api!.torrentRemove(id, deleteFiles: deleteFiles);
     await refreshTorrents();
     notifyListeners();
+  }
+
+  String get torrentsLayout {
+    final value = settings.torrentsLayout.trim();
+    if (value == 'side' || value == 'rail') return value;
+    return 'classic';
+  }
+
+  void setTorrentsLayout(String layout) {
+    settings.torrentsLayout = switch (layout) {
+      'side' => 'side',
+      'rail' => 'rail',
+      _ => 'classic',
+    };
+    notifyListeners();
+    persistSettings();
+  }
+
+  void selectTorrent(String id) {
+    selectedTorrentId = id;
+    notifyListeners();
+    refreshTorrentDetail(id);
+  }
+
+  Map<String, dynamic> torrentDetail(String id) =>
+      torrentDetails[id] ?? const <String, dynamic>{};
+
+  Future<void> refreshTorrentDetail(String id) async {
+    if (id.isEmpty) return;
+    if (demo) {
+      final item = torrentById(id);
+      if (item != null) {
+        torrentDetails[id] = torrentDetails[id] ?? demoTorrentDetail(item);
+      }
+      notifyListeners();
+      return;
+    }
+    try {
+      torrentDetails[id] = await api!.torrentDetail(id);
+      notifyListeners();
+    } catch (e) {
+      error = '$e';
+    }
+  }
+
+  Future<void> recheckTorrent(String id) async {
+    if (demo) {
+      torrents = [
+        for (final item in torrents)
+          if (item['id'] == id) {...item, 'state': 'checking'} else item,
+      ];
+      notifyListeners();
+      return;
+    }
+    await api!.torrentRecheck(id);
+    await refreshTorrents();
+  }
+
+  Future<void> reannounceTorrent(String id) async {
+    if (demo) return;
+    await api!.torrentReannounce(id);
+    await refreshTorrentDetail(id);
+  }
+
+  Future<void> setTorrentFilePriority(
+    String id,
+    int index,
+    String priority,
+  ) async {
+    if (demo) {
+      final detail = Map<String, dynamic>.from(torrentDetail(id));
+      final files = [
+        for (final file in (detail['files'] as List? ?? []))
+          if (file is Map) Map<String, dynamic>.from(file),
+      ];
+      for (final file in files) {
+        if ((file['index'] as num?)?.toInt() == index) {
+          file['priority'] = priority;
+        }
+      }
+      detail['files'] = files;
+      torrentDetails[id] = detail;
+      notifyListeners();
+      return;
+    }
+    final json = await api!.setTorrentFilePriority(id, index, priority);
+    final detail = Map<String, dynamic>.from(torrentDetail(id));
+    detail['files'] = json['files'];
+    torrentDetails[id] = detail;
+    notifyListeners();
+  }
+
+  Future<void> addTorrentTracker(String id, String url) async {
+    if (demo) {
+      final detail = Map<String, dynamic>.from(torrentDetail(id));
+      final trackers = [
+        for (final tracker in (detail['trackers'] as List? ?? []))
+          if (tracker is Map) Map<String, dynamic>.from(tracker),
+        {'url': url, 'status': 'working', 'peers': 0, 'nextAnnounce': 60},
+      ];
+      detail['trackers'] = trackers;
+      torrentDetails[id] = detail;
+      notifyListeners();
+      return;
+    }
+    await api!.addTorrentTracker(id, url);
+    await refreshTorrentDetail(id);
+  }
+
+  Future<void> removeTorrentTracker(String id, String url) async {
+    if (demo) {
+      final detail = Map<String, dynamic>.from(torrentDetail(id));
+      detail['trackers'] = [
+        for (final tracker in (detail['trackers'] as List? ?? []))
+          if (tracker is Map && '${tracker['url']}' != url)
+            Map<String, dynamic>.from(tracker),
+      ];
+      torrentDetails[id] = detail;
+      notifyListeners();
+      return;
+    }
+    await api!.removeTorrentTracker(id, url);
+    await refreshTorrentDetail(id);
+  }
+
+  Future<void> setTorrentCategory(String id, String category) async {
+    if (demo) {
+      torrents = [
+        for (final item in torrents)
+          if (item['id'] == id) {...item, 'category': category} else item,
+      ];
+      notifyListeners();
+      return;
+    }
+    await api!.setTorrentCategory(id, category);
+    await refreshTorrents();
+  }
+
+  Future<void> setGlobalTorrentLimits(Map<String, dynamic> body) async {
+    if (demo) {
+      torrentLimits = {...torrentLimits, ...body};
+      torrentSession = {...torrentSession, 'limits': torrentLimits};
+      notifyListeners();
+      return;
+    }
+    final json = await api!.setTorrentLimits(body);
+    if (json['limits'] is Map) {
+      torrentLimits = Map<String, dynamic>.from(json['limits'] as Map);
+    }
+    await refreshTorrents();
+    notifyListeners();
+  }
+
+  Future<void> setPerTorrentLimits(
+    String id, {
+    int? downLimit,
+    int? upLimit,
+    double? seedRatio,
+    bool? sequential,
+  }) async {
+    if (demo) {
+      torrents = [
+        for (final item in torrents)
+          if (item['id'] == id)
+            {
+              ...item,
+              'downLimit': ?downLimit,
+              'upLimit': ?upLimit,
+              'seedRatio': ?seedRatio,
+              'sequential': ?sequential,
+            }
+          else
+            item,
+      ];
+      notifyListeners();
+      return;
+    }
+    await api!.setTorrentLimits({
+      'id': id,
+      'downLimit': ?downLimit,
+      'upLimit': ?upLimit,
+      'seedRatio': ?seedRatio,
+      'sequential': ?sequential,
+    });
+    await refreshTorrents();
   }
 
   Map<String, dynamic>? torrentById(String id) {
@@ -1707,6 +1872,11 @@ class AppController extends ChangeNotifier {
     await api!.setTorrentFolder(path.trim());
     await refreshTorrents();
     notifyListeners();
+  }
+
+  Future<void> openTorrent(String id) async {
+    if (demo) return;
+    await api!.openTorrent(id);
   }
 
   Future<void> enableSam() async {

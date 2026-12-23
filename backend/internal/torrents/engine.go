@@ -25,35 +25,51 @@ type swarm struct {
 	id   string
 	hash [20]byte
 
-	mu       sync.Mutex
-	meta     *Meta
-	info     []byte
-	store    *storage
-	have     []bool
-	got      [][]bool
-	asked    [][]bool
-	peers    map[*peerState]struct{}
-	known    []string
-	dialing  map[string]bool
-	metaBuf  [][]byte
-	metaSize int
-	down     int64
-	up       int64
-	lastDown int64
-	lastUp   int64
-	lastRate time.Time
-	stopped  bool
+	mu         sync.Mutex
+	meta       *Meta
+	info       []byte
+	store      *storage
+	have       []bool
+	got        [][]bool
+	asked      [][]bool
+	peers      map[*peerState]struct{}
+	known      []string
+	dialing    map[string]bool
+	metaBuf    [][]byte
+	metaSize   int
+	down       int64
+	up         int64
+	lastDown   int64
+	lastUp     int64
+	lastRate   time.Time
+	stopped    bool
+	priority   []string
+	sequential bool
+	downLim    Limiter
+	upLim      Limiter
 }
 
 type peerState struct {
-	conn       net.Conn
-	dest       string
-	metaID     int
-	bitfield   []bool
-	rawBits    []byte
-	choked     bool
-	pending    int
-	requestedM map[int]bool
+	conn         net.Conn
+	dest         string
+	peerID       [20]byte
+	incoming     bool
+	metaID       int
+	bitfield     []bool
+	rawBits      []byte
+	choked       bool
+	amChoked     bool
+	interested   bool
+	amInterested bool
+	pending      int
+	requestedM   map[int]bool
+	down         int64
+	up           int64
+	lastDown     int64
+	lastUp       int64
+	downRate     int64
+	upRate       int64
+	lastRate     time.Time
 }
 
 type blockKey struct {
@@ -136,7 +152,14 @@ func (sw *swarm) bootstrap() {
 	save := it.SavePath
 	have := append([]bool(nil), it.Have...)
 	seedOnly := it.SeedOnly
+	prio := append([]string(nil), it.FilePriority...)
+	seq := it.Sequential
+	down := it.DownLimit
+	up := it.UpLimit
 	sw.m.mu.Unlock()
+	sw.setPriorities(prio)
+	sw.setSequential(seq)
+	sw.setRateLimits(down, up)
 	sw.install(meta, info, save, have, !seedOnly)
 }
 
@@ -192,6 +215,9 @@ func (sw *swarm) install(meta *Meta, info []byte, save string, have []bool, crea
 	sw.have = have
 	sw.got = got
 	sw.asked = asked
+	if len(sw.priority) != len(meta.Files) {
+		sw.priority = defaultPriorities(len(meta.Files))
+	}
 	sw.mu.Unlock()
 	sw.mu.Lock()
 	peers := make([]*peerState, 0, len(sw.peers))
@@ -322,7 +348,11 @@ func (sw *swarm) runPeer(conn net.Conn, dest string, incoming bool, hs *handshak
 	if hs == nil || hs.InfoHash != hash {
 		return
 	}
-	peer := &peerState{conn: conn, dest: dest, choked: true, requestedM: map[int]bool{}}
+	peer := &peerState{conn: conn, dest: dest, choked: true, amChoked: true, requestedM: map[int]bool{}, lastRate: time.Now()}
+	if hs != nil {
+		peer.peerID = hs.PeerID
+		peer.incoming = incoming
+	}
 	sw.mu.Lock()
 	if sw.stopped || len(sw.peers) >= maxPeers {
 		sw.mu.Unlock()
@@ -340,6 +370,7 @@ func (sw *swarm) runPeer(conn net.Conn, dest string, incoming bool, hs *handshak
 	}
 	_ = writeBitfield(conn, have)
 	if need {
+		peer.amInterested = true
 		_ = writeMessage(conn, msgInterested, nil)
 	}
 	for {
@@ -369,12 +400,200 @@ func (sw *swarm) needsLocked() bool {
 	if sw.meta == nil {
 		return true
 	}
-	for _, ok := range sw.have {
-		if !ok {
+	for i, ok := range sw.have {
+		if !ok && pieceWanted(sw.meta, sw.priority, i) {
 			return true
 		}
 	}
 	return false
+}
+
+func (sw *swarm) setPriorities(prio []string) {
+	sw.mu.Lock()
+	sw.priority = append([]string(nil), prio...)
+	sw.mu.Unlock()
+}
+
+func (sw *swarm) setSequential(on bool) {
+	sw.mu.Lock()
+	sw.sequential = on
+	sw.mu.Unlock()
+}
+
+func (sw *swarm) setRateLimits(down, up int64) {
+	sw.downLim.SetRate(down)
+	sw.upLim.SetRate(up)
+}
+
+func (sw *swarm) applyHave(have []bool) {
+	sw.mu.Lock()
+	defer sw.mu.Unlock()
+	if sw.meta == nil {
+		return
+	}
+	if len(have) != len(sw.meta.Pieces) {
+		return
+	}
+	sw.have = append([]bool(nil), have...)
+	for i := range sw.have {
+		n := pieceLength(sw.meta, i)
+		blocks := (n + blockSize - 1) / blockSize
+		if i >= len(sw.got) {
+			continue
+		}
+		if len(sw.got[i]) != blocks {
+			sw.got[i] = make([]bool, blocks)
+			sw.asked[i] = make([]bool, blocks)
+		}
+		for b := range sw.got[i] {
+			sw.got[i][b] = sw.have[i]
+			if i < len(sw.asked) && b < len(sw.asked[i]) {
+				sw.asked[i][b] = sw.have[i]
+			}
+		}
+	}
+}
+
+func (sw *swarm) pieceOrderLocked(peer *peerState) []int {
+	n := len(sw.have)
+	order := make([]int, 0, n)
+	for i := 0; i < n; i++ {
+		order = append(order, i)
+	}
+	if sw.sequential {
+		return order
+	}
+	avail := sw.availabilityLocked()
+	sortPieces(order, avail, sw.meta, sw.priority)
+	return order
+}
+
+func sortPieces(order []int, avail []int, meta *Meta, prio []string) {
+	for i := 0; i < len(order); i++ {
+		for j := i + 1; j < len(order); j++ {
+			a, b := order[i], order[j]
+			sa, sb := piecePriorityScore(meta, prio, a), piecePriorityScore(meta, prio, b)
+			aa, ab := 0, 0
+			if a < len(avail) {
+				aa = avail[a]
+			}
+			if b < len(avail) {
+				ab = avail[b]
+			}
+			if sb > sa || (sb == sa && ab < aa) {
+				order[i], order[j] = order[j], order[i]
+			}
+		}
+	}
+}
+
+func (sw *swarm) availabilityLocked() []int {
+	if sw.meta == nil {
+		return nil
+	}
+	out := make([]int, len(sw.meta.Pieces))
+	for i, ok := range sw.have {
+		if ok {
+			out[i] = 1
+		}
+	}
+	for peer := range sw.peers {
+		for i, ok := range peer.bitfield {
+			if ok && i < len(out) {
+				out[i]++
+			}
+		}
+	}
+	return out
+}
+
+func (sw *swarm) peerInfos() []PeerInfo {
+	sw.mu.Lock()
+	defer sw.mu.Unlock()
+	now := time.Now()
+	out := make([]PeerInfo, 0, len(sw.peers))
+	for peer := range sw.peers {
+		elapsed := now.Sub(peer.lastRate).Seconds()
+		if elapsed <= 0 {
+			elapsed = 1
+		}
+		if peer.lastRate.IsZero() {
+			peer.lastRate = now
+			peer.lastDown = peer.down
+			peer.lastUp = peer.up
+		} else if elapsed >= 0.5 {
+			peer.downRate = int64(float64(peer.down-peer.lastDown) / elapsed)
+			peer.upRate = int64(float64(peer.up-peer.lastUp) / elapsed)
+			peer.lastDown = peer.down
+			peer.lastUp = peer.up
+			peer.lastRate = now
+		}
+		progress := 0.0
+		if n := len(peer.bitfield); n > 0 {
+			got := 0
+			for _, ok := range peer.bitfield {
+				if ok {
+					got++
+				}
+			}
+			progress = float64(got) * 100 / float64(n)
+		}
+		dir := "out"
+		if peer.incoming {
+			dir = "in"
+		}
+		out = append(out, PeerInfo{
+			Dest:         destB32(peer.dest),
+			Client:       peerClientName(peer.peerID),
+			PeerID:       fmt.Sprintf("%x", peer.peerID[:]),
+			Progress:     progress,
+			Direction:    dir,
+			RxBytes:      peer.down,
+			TxBytes:      peer.up,
+			RxRate:       peer.downRate,
+			TxRate:       peer.upRate,
+			Choked:       peer.choked,
+			Interested:   peer.interested,
+			AmChoked:     peer.amChoked,
+			AmInterested: peer.amInterested,
+		})
+	}
+	return out
+}
+
+func (sw *swarm) liveCounts() (seeds int, availability float64, peers int) {
+	sw.mu.Lock()
+	defer sw.mu.Unlock()
+	peers = len(sw.peers)
+	n := 0
+	if sw.meta != nil {
+		n = len(sw.meta.Pieces)
+	}
+	if n == 0 {
+		return 0, 0, peers
+	}
+	avail := sw.availabilityLocked()
+	sum := 0
+	for _, v := range avail {
+		sum += v
+	}
+	availability = float64(sum) / float64(n)
+	for peer := range sw.peers {
+		if len(peer.bitfield) == 0 {
+			continue
+		}
+		complete := true
+		for i := 0; i < n && i < len(peer.bitfield); i++ {
+			if !peer.bitfield[i] {
+				complete = false
+				break
+			}
+		}
+		if complete && len(peer.bitfield) >= n {
+			seeds++
+		}
+	}
+	return seeds, availability, peers
 }
 
 func (sw *swarm) handleMessage(peer *peerState, id byte, payload []byte) error {
@@ -385,7 +604,11 @@ func (sw *swarm) handleMessage(peer *peerState, id byte, payload []byte) error {
 	case msgUnchoke:
 		peer.choked = false
 	case msgInterested:
+		peer.interested = true
+		peer.amChoked = false
 		_ = writeMessage(peer.conn, msgUnchoke, nil)
+	case msgNotInterested:
+		peer.interested = false
 	case msgHave:
 		if len(payload) != 4 {
 			return fmt.Errorf("bad have")
@@ -424,7 +647,7 @@ func (sw *swarm) handleMessage(peer *peerState, id byte, payload []byte) error {
 		if peer.pending > 0 {
 			peer.pending--
 		}
-		return sw.gotBlock(index, begin, block)
+		return sw.gotBlock(peer, index, begin, block)
 	case msgExtended:
 		return sw.handleExtended(peer, payload)
 	}
@@ -433,23 +656,28 @@ func (sw *swarm) handleMessage(peer *peerState, id byte, payload []byte) error {
 
 func (sw *swarm) serve(peer *peerState, index, begin, length int) error {
 	sw.mu.Lock()
-	defer sw.mu.Unlock()
 	if sw.meta == nil || sw.store == nil || index < 0 || index >= len(sw.have) || !sw.have[index] {
+		sw.mu.Unlock()
 		return nil
 	}
 	if begin < 0 || begin+length > pieceLength(sw.meta, index) {
+		sw.mu.Unlock()
 		return fmt.Errorf("bad piece request")
 	}
 	off := int64(index)*sw.meta.PieceLength + int64(begin)
 	data, err := sw.store.ReadAt(off, length)
 	if err != nil {
+		sw.mu.Unlock()
 		return err
 	}
 	sw.up += int64(len(data))
+	peer.up += int64(len(data))
+	sw.mu.Unlock()
+	sw.m.waitUpload(sw.id, len(data))
 	return writePiece(peer.conn, index, begin, data)
 }
 
-func (sw *swarm) gotBlock(index, begin int, block []byte) error {
+func (sw *swarm) gotBlock(peer *peerState, index, begin int, block []byte) error {
 	sw.mu.Lock()
 	if sw.meta == nil || sw.store == nil || index < 0 || index >= len(sw.have) || sw.have[index] {
 		sw.mu.Unlock()
@@ -463,6 +691,7 @@ func (sw *swarm) gotBlock(index, begin int, block []byte) error {
 	store := sw.store
 	meta := sw.meta
 	sw.mu.Unlock()
+	sw.m.waitDownload(sw.id, len(block))
 	if err := store.WriteAt(off, block); err != nil {
 		return err
 	}
@@ -476,6 +705,9 @@ func (sw *swarm) gotBlock(index, begin int, block []byte) error {
 		sw.got[index][slot] = true
 	}
 	sw.down += int64(len(block))
+	if peer != nil {
+		peer.down += int64(len(block))
+	}
 	complete := true
 	for _, ok := range sw.got[index] {
 		if !ok {
@@ -512,8 +744,9 @@ func (sw *swarm) fill(peer *peerState) {
 	if sw.meta == nil || sw.needsLocked() == false {
 		return
 	}
-	for index := range sw.have {
-		if sw.have[index] {
+	order := sw.pieceOrderLocked(peer)
+	for _, index := range order {
+		if sw.have[index] || !pieceWanted(sw.meta, sw.priority, index) {
 			continue
 		}
 		if peer.bitfield != nil && (index >= len(peer.bitfield) || !peer.bitfield[index]) {
