@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strconv"
 
 	"i2pd-desktop/backend/internal/config"
 	"i2pd-desktop/backend/internal/i2pcontrol"
@@ -54,4 +55,36 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	cfg := s.loadConfig()
 	stats, controlOK, _, _ := s.readRouter(cfg)
 	writeJSON(w, http.StatusOK, s.refreshMetrics(cfg, stats, controlOK))
+}
+
+func (s *Server) handleMetricsPeers(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "GET required")
+		return
+	}
+	cfg := s.loadConfig()
+	stats, controlOK, _, _ := s.readRouter(cfg)
+	s.refreshMetrics(cfg, stats, controlOK)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	writeJSON(w, http.StatusOK, s.collector().PeerQuality(s.Dirs.I2PDData(), limit))
+}
+
+func (s *Server) handleMetricsPeersClearStale(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "POST required")
+		return
+	}
+	result, err := s.collector().ClearStaleProfiles(s.Dirs.I2PDData())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	cfg := s.loadConfig()
+	stats, controlOK, _, _ := s.readRouter(cfg)
+	s.refreshMetrics(cfg, stats, controlOK)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"removed": result.Removed,
+		"kept":    result.Kept,
+	})
 }

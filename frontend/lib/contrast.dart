@@ -116,4 +116,30 @@ class ContrastPalette {
     if (scheme.brightness != Brightness.dark) return lightAlpha;
     return (lightAlpha + 0.28).clamp(0.0, 0.78);
   }
+
+  static const peerGoodDark = Color(0xFF34D399);
+  static const peerFairDark = Color(0xFFFBBF24);
+  static const peerPoorDark = Color(0xFFFB923C);
+  static const peerUnreachableDark = Color(0xFFF87171);
+  static const peerGoodLight = Color(0xFF047857);
+  static const peerFairLight = Color(0xFFB45309);
+  static const peerPoorLight = Color(0xFFC2410C);
+  static const peerUnreachableLight = Color(0xFFDC2626);
+  static const mintAccent = Color(0xFF86D6BF);
+  static const darkCard = Color(0xFF171D1B);
+
+  static Color peerTier(BuildContext context, String tier) {
+    final dark = isDark(context);
+    return switch (tier) {
+      'good' => dark ? peerGoodDark : peerGoodLight,
+      'fair' => dark ? peerFairDark : peerFairLight,
+      'poor' => dark ? peerPoorDark : peerPoorLight,
+      'unreachable' => dark ? peerUnreachableDark : peerUnreachableLight,
+      _ => Theme.of(context).colorScheme.onSurfaceVariant,
+    };
+  }
+
+  static Color peerTierFill(BuildContext context, String tier) {
+    return peerTier(context, tier).withValues(alpha: isDark(context) ? 0.18 : 0.12);
+  }
 }

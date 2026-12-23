@@ -110,6 +110,8 @@ type Snapshot struct {
 	ReachableHistoryReason    string  `json:"reachableHistoryReason,omitempty"`
 	ReachableHistorySeconds   int64   `json:"reachableHistorySeconds"`
 	ReachableHistoryLabel     string  `json:"reachableHistoryLabel,omitempty"`
+
+	PeerQuality PeerQualitySummary `json:"peerQuality"`
 }
 
 type Input struct {
@@ -142,9 +144,10 @@ type persisted struct {
 	LastSent      uint64            `json:"lastSent"`
 	LastPID       int               `json:"lastPid"`
 	BytesSeen     bool              `json:"bytesSeen"`
-	PeerHashes    []string          `json:"peerHashes"`
-	PeerCountries map[string]string `json:"peerCountries"`
-	PeerNames     map[string]string `json:"peerNames"`
+	PeerHashes          []string          `json:"peerHashes"`
+	PeerCountries       map[string]string `json:"peerCountries"`
+	PeerNames           map[string]string `json:"peerNames"`
+	PeerIdentCountries  map[string]string `json:"peerIdentCountries,omitempty"`
 }
 
 type Collector struct {
@@ -167,6 +170,10 @@ type Collector struct {
 	transportsOK   bool
 	transportsSeen bool
 	live           Input
+
+	lastPeerQualityScan time.Time
+	peerProfiles        []scannedProfile
+	peerProfilesSeen    bool
 }
 
 func New(dirs xdg.Dirs) *Collector {
@@ -174,8 +181,9 @@ func New(dirs xdg.Dirs) *Collector {
 		dirs: dirs,
 		path: filepath.Join(dirs.Data, "metrics.json"),
 		state: persisted{
-			PeerCountries: map[string]string{},
-			PeerNames:     map[string]string{},
+			PeerCountries:      map[string]string{},
+			PeerNames:          map[string]string{},
+			PeerIdentCountries: map[string]string{},
 		},
 	}
 }
@@ -194,6 +202,7 @@ func (c *Collector) Refresh(in Input) Snapshot {
 	}
 	c.scanProfilesLocked(in.I2PDData)
 	c.scanTransportsLocked(in)
+	c.scanPeerQualityLocked(in.I2PDData)
 
 	if err := c.saveLocked(); err != nil {
 		// Persistence failure should not hide the live snapshot.
@@ -223,6 +232,9 @@ func (c *Collector) loadLocked() {
 	}
 	if st.PeerNames == nil {
 		st.PeerNames = map[string]string{}
+	}
+	if st.PeerIdentCountries == nil {
+		st.PeerIdentCountries = map[string]string{}
 	}
 	c.state = st
 	if len(st.PeerHashes) > 0 {
@@ -461,6 +473,7 @@ func (c *Collector) snapshotLocked() Snapshot {
 			"uptime":           "I2PControl router uptime; longest streak persisted locally",
 			"netdb":            "I2PControl known peers and floodfill count",
 			"reachable":        "Share of local samples where i2pd network status was OK",
+			"peerQuality":      "i2pd peerProfiles participation and usage counters, merged with live NTCP2/SSU2 sessions from the local transports page",
 		},
 	}
 	if c.state.BytesSeen {
@@ -524,6 +537,8 @@ func (c *Collector) snapshotLocked() Snapshot {
 	c.fillActiveCountriesLocked(&snap, geoOK)
 	c.fillHistoryLocked(&snap)
 	c.fillLiveLocked(&snap)
+	quality := c.peerQualityLocked(time.Now(), peerQualityPeerCap)
+	snap.PeerQuality = quality.PeerQualitySummary
 	return snap
 }
 

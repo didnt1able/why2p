@@ -6,6 +6,7 @@ import 'app_controller.dart';
 import 'contrast.dart';
 import 'country_flag.dart';
 import 'models.dart';
+import 'peer_quality.dart';
 import 'widgets.dart';
 import 'world_map.dart';
 
@@ -41,13 +42,13 @@ class _MetricsPageState extends State<MetricsPage> {
     return PageFrame(
       title: 'Metrics',
       subtitle:
-          'Lifetime traffic, tunnel health, and where peers connect from.',
+          'Lifetime traffic, tunnel health, peer quality, and where peers connect from.',
       child: ListView(
         key: const Key('metrics-scroll'),
         children: [
           LayoutBuilder(
             builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 860;
+              final wide = constraints.maxWidth >= 1100;
               final cards = [
                 _MetricCard(
                   key: const Key('metric-downloaded'),
@@ -77,6 +78,11 @@ class _MetricsPageState extends State<MetricsPage> {
                       ? formatCount(metrics.lifetimePeers)
                       : 'Unavailable',
                 ),
+                _PeerPoolQualityCard(
+                  summary: widget.controller.peerQuality.summary.available
+                      ? widget.controller.peerQuality.summary
+                      : metrics.peerQuality,
+                ),
               ];
               if (!wide) {
                 return Column(
@@ -98,6 +104,8 @@ class _MetricsPageState extends State<MetricsPage> {
               );
             },
           ),
+          const SizedBox(height: 16),
+          PeerQualitySection(controller: widget.controller),
           const SizedBox(height: 16),
           LayoutBuilder(
             builder: (context, constraints) {
@@ -208,6 +216,68 @@ class _MetricsPageState extends State<MetricsPage> {
             },
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _PeerPoolQualityCard extends StatelessWidget {
+  const _PeerPoolQualityCard({required this.summary});
+
+  final PeerQualitySummary summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final ready = summary.available && summary.profiledPeers > 0;
+    return Card(
+      key: const Key('metric-peer-quality'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Peer pool quality',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (!ready)
+              Text(
+                summary.available ? 'Waiting' : 'Unavailable',
+                style: Theme.of(context).textTheme.headlineSmall,
+              )
+            else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    '${summary.score}',
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                  const SizedBox(width: 6),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text(
+                      '/ 100',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    summary.rating,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: ContrastPalette.peerTier(
+                        context,
+                        summary.rating.toLowerCase(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
       ),
     );
   }
