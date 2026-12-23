@@ -4,9 +4,27 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="$ROOT/dist"
 APPDIR="$DIST/AppDir"
-I2PD_VERSION="${I2PD_VERSION:-3.0.0.1}"
 TOOLS="${APPIMAGE_TOOLS:-/opt/appimage-tools}"
 JOBS="${JOBS:-2}"
+
+load_versions() {
+  local file="$ROOT/packaging/versions.env"
+  [[ -f "$file" ]] || return 0
+  local line key val
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ ^[A-Z0-9_]+= ]] || continue
+    key="${line%%=*}"
+    val="${line#*=}"
+    if [[ -z "${!key:-}" ]]; then
+      printf -v "$key" '%s' "$val"
+      export "$key"
+    fi
+  done < "$file"
+}
+load_versions
+
+I2PD_VERSION="${I2PD_VERSION:-3.0.0.1}"
+GEOIP_MONTH="${GEOIP_MONTH:-2026-12}"
 
 need() { command -v "$1" >/dev/null || { echo "missing $1" >&2; exit 1; }; }
 need go
@@ -53,7 +71,6 @@ fi
 echo "==> Fetching DB-IP Country Lite for local peer country lookup"
 GEOIP_DIR="$ROOT/third_party/geoip"
 GEOIP_DB="$GEOIP_DIR/dbip-country-lite.mmdb"
-GEOIP_MONTH="${GEOIP_MONTH:-2026-12}"
 mkdir -p "$GEOIP_DIR"
 if [[ ! -s "$GEOIP_DB" ]]; then
   curl -fL --retry 4 -o "$GEOIP_DIR/dbip-country-lite.mmdb.gz" \

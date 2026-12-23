@@ -42,6 +42,8 @@ Pushes to `main`, pull requests, and manual runs build the Linux x86_64 AppImage
 
 Version tags named `v*` also attach that AppImage to the GitHub Release for the tag.
 
+Pinned builder versions live in `packaging/versions.env` (`i2pd`, Go, Flutter, GeoIP month). A weekly scheduled workflow checks upstream releases and, when a major update lands, records the new pins, runs `go test -race ./...`, `flutter analyze`, and `flutter test`, rebuilds the AppImage, and opens or updates the `chore/scheduled-package-updates` pull request. Trigger the same check manually with **Scheduled package update** and optional `force_rebuild`.
+
 ## Test
 
 ```bash
