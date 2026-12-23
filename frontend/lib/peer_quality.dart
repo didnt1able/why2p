@@ -24,6 +24,8 @@ class _PeerQualitySectionState extends State<PeerQualitySection> {
   String _sort = 'score';
   bool _sortAsc = false;
   bool _clearing = false;
+  int _page = 1;
+  int _pageSize = 10;
 
   @override
   void dispose() {
@@ -130,6 +132,24 @@ class _PeerQualitySectionState extends State<PeerQualitySection> {
         _sort = column;
         _sortAsc = column == 'ident' || column == 'country';
       }
+      _page = 1;
+    });
+  }
+
+  int _pageCount(int total) {
+    if (total <= 0) return 1;
+    return (total + _pageSize - 1) ~/ _pageSize;
+  }
+
+  void _clampPage(int total) {
+    final pages = _pageCount(total);
+    final clamped = _page < 1 ? 1 : (_page > pages ? pages : _page);
+    if (clamped == _page) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final latest = _pageCount(_visible.length);
+      final next = _page < 1 ? 1 : (_page > latest ? latest : _page);
+      if (next != _page) setState(() => _page = next);
     });
   }
 
@@ -138,6 +158,17 @@ class _PeerQualitySectionState extends State<PeerQualitySection> {
     final quality = _quality;
     final summary = quality.summary;
     final empty = summary.profiledPeers == 0 && quality.peers.isEmpty;
+    final visible = _visible;
+    _clampPage(visible.length);
+    final pages = _pageCount(visible.length);
+    final page = _page < 1 ? 1 : (_page > pages ? pages : _page);
+    final start = visible.isEmpty ? 0 : (page - 1) * _pageSize;
+    final end = visible.isEmpty
+        ? 0
+        : math.min(start + _pageSize, visible.length);
+    final pagePeers = visible.isEmpty
+        ? const <PeerQualityPeer>[]
+        : visible.sublist(start, end);
     return Column(
       children: [
         _PeerQualitySummaryCard(
@@ -150,17 +181,37 @@ class _PeerQualitySectionState extends State<PeerQualitySection> {
         const SizedBox(height: 16),
         _ProfiledPeersCard(
           summary: summary,
-          peers: _visible,
+          peers: pagePeers,
+          matchCount: visible.length,
           empty: empty,
           search: _search,
           tier: _tier,
           transport: _transport,
           sort: _sort,
           sortAsc: _sortAsc,
-          onSearch: (_) => setState(() {}),
-          onTier: (value) => setState(() => _tier = value),
-          onTransport: (value) => setState(() => _transport = value),
+          page: page,
+          pageSize: _pageSize,
+          pageCount: pages,
+          rangeStart: visible.isEmpty ? 0 : start + 1,
+          rangeEnd: end,
+          onSearch: (_) => setState(() {
+            _page = 1;
+          }),
+          onTier: (value) => setState(() {
+            _tier = value;
+            _page = 1;
+          }),
+          onTransport: (value) => setState(() {
+            _transport = value;
+            _page = 1;
+          }),
           onSort: _toggleSort,
+          onPageSize: (value) => setState(() {
+            _pageSize = value;
+            _page = 1;
+          }),
+          onPrev: page > 1 ? () => setState(() => _page = page - 1) : null,
+          onNext: page < pages ? () => setState(() => _page = page + 1) : null,
         ),
       ],
     );
@@ -318,7 +369,10 @@ class _PoolRating extends StatelessWidget {
                         '${summary.score}',
                         key: const Key('peer-quality-score'),
                         style: Theme.of(context).textTheme.headlineSmall
-                            ?.copyWith(color: color, fontWeight: FontWeight.w700),
+                            ?.copyWith(
+                              color: color,
+                              fontWeight: FontWeight.w700,
+                            ),
                       ),
                       Text(
                         '/ 100',
@@ -445,9 +499,8 @@ class _QualityTiers extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           'Tiers from tunnel acceptance, timeouts and reachability',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
       ],
     );
@@ -492,7 +545,9 @@ class _TunnelAcceptance extends StatelessWidget {
             minHeight: 10,
             value: summary.tunnelAcceptanceRate.clamp(0, 1),
             color: good,
-            backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+            backgroundColor: Theme.of(context)
+                .colorScheme
+                .surfaceContainerHighest,
           ),
         ),
         const SizedBox(height: 12),
@@ -510,7 +565,8 @@ class _TunnelAcceptance extends StatelessWidget {
             ),
             _MiniCount(
               label: 'No reply',
-              value: summary.tunnelNonReplied ==
+              value:
+                  summary.tunnelNonReplied ==
                       summary.tunnelNonReplied.roundToDouble()
                   ? formatCount(summary.tunnelNonReplied.round())
                   : summary.tunnelNonReplied.toStringAsFixed(1),
@@ -521,9 +577,8 @@ class _TunnelAcceptance extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           'Across all profiled peers, last 30 days',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
       ],
     );
@@ -534,30 +589,48 @@ class _ProfiledPeersCard extends StatelessWidget {
   const _ProfiledPeersCard({
     required this.summary,
     required this.peers,
+    required this.matchCount,
     required this.empty,
     required this.search,
     required this.tier,
     required this.transport,
     required this.sort,
     required this.sortAsc,
+    required this.page,
+    required this.pageSize,
+    required this.pageCount,
+    required this.rangeStart,
+    required this.rangeEnd,
     required this.onSearch,
     required this.onTier,
     required this.onTransport,
     required this.onSort,
+    required this.onPageSize,
+    required this.onPrev,
+    required this.onNext,
   });
 
   final PeerQualitySummary summary;
   final List<PeerQualityPeer> peers;
+  final int matchCount;
   final bool empty;
   final TextEditingController search;
   final String tier;
   final String transport;
   final String sort;
   final bool sortAsc;
+  final int page;
+  final int pageSize;
+  final int pageCount;
+  final int rangeStart;
+  final int rangeEnd;
   final ValueChanged<String> onSearch;
   final ValueChanged<String> onTier;
   final ValueChanged<String> onTransport;
   final ValueChanged<String> onSort;
+  final ValueChanged<int> onPageSize;
+  final VoidCallback? onPrev;
+  final VoidCallback? onNext;
 
   @override
   Widget build(BuildContext context) {
@@ -635,7 +708,10 @@ class _ProfiledPeersCard extends StatelessWidget {
                   value: transport,
                   underline: const SizedBox.shrink(),
                   items: const [
-                    DropdownMenuItem(value: 'all', child: Text('Transport: All')),
+                    DropdownMenuItem(
+                      value: 'all',
+                      child: Text('Transport: All'),
+                    ),
                     DropdownMenuItem(value: 'ntcp2', child: Text('NTCP2')),
                     DropdownMenuItem(value: 'ssu2', child: Text('SSU2')),
                     DropdownMenuItem(value: 'active', child: Text('Active')),
@@ -659,7 +735,7 @@ class _ProfiledPeersCard extends StatelessWidget {
                 'No profiled peers match the current search or filters.',
                 key: Key('peer-quality-filter-empty'),
               )
-            else
+            else ...[
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: SizedBox(
@@ -672,6 +748,19 @@ class _ProfiledPeersCard extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(height: 12),
+              _PeerPaginationBar(
+                matchCount: matchCount,
+                page: page,
+                pageSize: pageSize,
+                pageCount: pageCount,
+                rangeStart: rangeStart,
+                rangeEnd: rangeEnd,
+                onPageSize: onPageSize,
+                onPrev: onPrev,
+                onNext: onNext,
+              ),
+            ],
             if (summary.truncated) ...[
               const SizedBox(height: 8),
               Text(
@@ -680,6 +769,163 @@ class _ProfiledPeersCard extends StatelessWidget {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PeerPaginationBar extends StatelessWidget {
+  const _PeerPaginationBar({
+    required this.matchCount,
+    required this.page,
+    required this.pageSize,
+    required this.pageCount,
+    required this.rangeStart,
+    required this.rangeEnd,
+    required this.onPageSize,
+    required this.onPrev,
+    required this.onNext,
+  });
+
+  final int matchCount;
+  final int page;
+  final int pageSize;
+  final int pageCount;
+  final int rangeStart;
+  final int rangeEnd;
+  final ValueChanged<int> onPageSize;
+  final VoidCallback? onPrev;
+  final VoidCallback? onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = ContrastPalette.isDark(context);
+    final muted = scheme.onSurfaceVariant;
+    final noun = matchCount == 1 ? 'peer' : 'peers';
+    final summary = matchCount <= 0
+        ? 'Showing 0 of 0 peers'
+        : 'Showing $rangeStart–$rangeEnd of $matchCount $noun';
+    return Container(
+      key: const Key('peer-quality-pagination'),
+      padding: const EdgeInsets.fromLTRB(4, 10, 4, 2),
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: dark ? 0.55 : 0.7),
+          ),
+        ),
+      ),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.spaceBetween,
+        children: [
+          Text(
+            summary,
+            key: const Key('peer-quality-page-summary'),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: muted),
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'Per page',
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(color: muted),
+              ),
+              for (final size in const [10, 25, 50])
+                _PageSizeChip(
+                  key: Key('peer-quality-page-size-$size'),
+                  label: '$size',
+                  selected: pageSize == size,
+                  onTap: () => onPageSize(size),
+                ),
+              const SizedBox(width: 4),
+              TextButton(
+                key: const Key('peer-quality-page-prev'),
+                onPressed: onPrev,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: dark
+                      ? ContrastPalette.mintAccent
+                      : scheme.primary,
+                  disabledForegroundColor: muted.withValues(alpha: 0.45),
+                ),
+                child: const Text('Prev'),
+              ),
+              Text(
+                'Page $page of $pageCount',
+                key: const Key('peer-quality-page-label'),
+                style: Theme.of(context).textTheme.labelMedium
+                    ?.copyWith(color: scheme.onSurface),
+              ),
+              TextButton(
+                key: const Key('peer-quality-page-next'),
+                onPressed: onNext,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: dark
+                      ? ContrastPalette.mintAccent
+                      : scheme.primary,
+                  disabledForegroundColor: muted.withValues(alpha: 0.45),
+                ),
+                child: const Text('Next'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PageSizeChip extends StatelessWidget {
+  const _PageSizeChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = ContrastPalette.isDark(context);
+    final accent = dark ? ContrastPalette.mintAccent : scheme.primary;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(99),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: selected
+              ? accent.withValues(alpha: dark ? 0.18 : 0.12)
+              : (dark
+                    ? ContrastPalette.darkCard
+                    : scheme.surfaceContainerHighest),
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(
+            color: selected
+                ? accent.withValues(alpha: dark ? 0.55 : 0.35)
+                : scheme.outlineVariant.withValues(alpha: dark ? 0.45 : 0.6),
+          ),
+        ),
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.labelMedium?.copyWith(
+            color: selected ? accent : scheme.onSurfaceVariant,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          ),
         ),
       ),
     );
@@ -812,14 +1058,8 @@ class _PeerRow extends StatelessWidget {
               ],
             ),
           ),
-          Expanded(
-            flex: 3,
-            child: Text(_tunnelLabel(peer)),
-          ),
-          Expanded(
-            flex: 3,
-            child: Text('${peer.taken} / ${peer.rejected}'),
-          ),
+          Expanded(flex: 3, child: Text(_tunnelLabel(peer))),
+          Expanded(flex: 3, child: Text('${peer.taken} / ${peer.rejected}')),
           Expanded(
             flex: 2,
             child: Text(
@@ -881,15 +1121,16 @@ class _FilterChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: selected
-              ? accent.withValues(alpha: ContrastPalette.isDark(context) ? 0.18 : 0.12)
+              ? accent.withValues(
+                  alpha: ContrastPalette.isDark(context) ? 0.18 : 0.12,
+                )
               : scheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(99),
         ),
         child: Text(
           label,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: selected ? accent : scheme.onSurfaceVariant,
-          ),
+          style: Theme.of(context).textTheme.labelMedium
+              ?.copyWith(color: selected ? accent : scheme.onSurfaceVariant),
         ),
       ),
     );
