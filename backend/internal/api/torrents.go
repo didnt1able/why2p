@@ -25,6 +25,32 @@ func (s *Server) handleTorrents(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case path == "" && r.Method == http.MethodGet:
 		s.writeTorrentList(w)
+	case path == "files" && r.Method == http.MethodGet:
+		s.torrentFiles(w, r)
+	case path == "files" && r.Method == http.MethodPost:
+		s.torrentSetFile(w, r)
+	case path == "peers" && r.Method == http.MethodGet:
+		s.torrentPeers(w, r)
+	case path == "trackers" && r.Method == http.MethodGet:
+		s.torrentTrackers(w, r)
+	case path == "trackers" && r.Method == http.MethodPost:
+		s.torrentAddTracker(w, r)
+	case path == "trackers/remove" && r.Method == http.MethodPost:
+		s.torrentRemoveTracker(w, r)
+	case path == "reannounce" && r.Method == http.MethodPost:
+		s.torrentAction(w, r, s.Torrents.Reannounce)
+	case path == "pieces" && r.Method == http.MethodGet:
+		s.torrentPieces(w, r)
+	case path == "recheck" && r.Method == http.MethodPost:
+		s.torrentAction(w, r, s.Torrents.Recheck)
+	case path == "limits" && r.Method == http.MethodGet:
+		writeJSON(w, http.StatusOK, map[string]any{"limits": s.Torrents.GlobalLimits(), "session": s.Torrents.SessionStats()})
+	case path == "limits" && r.Method == http.MethodPost:
+		s.torrentSetLimits(w, r)
+	case path == "category" && r.Method == http.MethodPost:
+		s.torrentSetCategory(w, r)
+	case path == "detail" && r.Method == http.MethodGet:
+		s.torrentDetail(w, r)
 	case path == "events" && r.Method == http.MethodGet:
 		s.torrentEvents(w, r)
 	case path == "add" && r.Method == http.MethodPost:
@@ -165,11 +191,14 @@ func (s *Server) handleTorrents(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) writeTorrentList(w http.ResponseWriter) {
 	sam := s.samStatus()
+	session := s.Torrents.SessionStats()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"torrents":    s.Torrents.List(),
 		"downloadDir": s.Torrents.DownloadDir(),
 		"sam":         sam,
 		"presets":     torrents.TrackerPresets,
+		"session":     session,
+		"limits":      session.Limits,
 	})
 }
 
@@ -283,6 +312,214 @@ func (s *Server) torrentCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, rec)
+}
+
+func (s *Server) torrentFiles(w http.ResponseWriter, r *http.Request) {
+	files, err := s.Torrents.Files(r.URL.Query().Get("id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"files": files})
+}
+
+func (s *Server) torrentSetFile(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID       string `json:"id"`
+		Index    int    `json:"index"`
+		Priority string `json:"priority"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.Torrents.SetFilePriority(body.ID, body.Index, body.Priority); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	files, err := s.Torrents.Files(body.ID)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"files": files})
+}
+
+func (s *Server) torrentPeers(w http.ResponseWriter, r *http.Request) {
+	peers, err := s.Torrents.Peers(r.URL.Query().Get("id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"peers": peers})
+}
+
+func (s *Server) torrentTrackers(w http.ResponseWriter, r *http.Request) {
+	trackers, err := s.Torrents.Trackers(r.URL.Query().Get("id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"trackers": trackers})
+}
+
+func (s *Server) torrentAddTracker(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID  string `json:"id"`
+		URL string `json:"url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.Torrents.AddTracker(body.ID, body.URL); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	trackers, err := s.Torrents.Trackers(body.ID)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"trackers": trackers})
+}
+
+func (s *Server) torrentRemoveTracker(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID  string `json:"id"`
+		URL string `json:"url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.Torrents.RemoveTracker(body.ID, body.URL); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	trackers, err := s.Torrents.Trackers(body.ID)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"trackers": trackers})
+}
+
+func (s *Server) torrentPieces(w http.ResponseWriter, r *http.Request) {
+	pieces, err := s.Torrents.Pieces(r.URL.Query().Get("id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, pieces)
+}
+
+func (s *Server) torrentSetLimits(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID         string   `json:"id"`
+		DownLimit  *int64   `json:"downLimit"`
+		UpLimit    *int64   `json:"upLimit"`
+		AltDown    *int64   `json:"altDownLimit"`
+		AltUp      *int64   `json:"altUpLimit"`
+		AltEnabled *bool    `json:"altEnabled"`
+		SeedRatio  *float64 `json:"seedRatio"`
+		Sequential *bool    `json:"sequential"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if strings.TrimSpace(body.ID) == "" {
+		lim := s.Torrents.GlobalLimits()
+		if body.DownLimit != nil {
+			lim.DownLimit = *body.DownLimit
+		}
+		if body.UpLimit != nil {
+			lim.UpLimit = *body.UpLimit
+		}
+		if body.AltDown != nil {
+			lim.AltDownLimit = *body.AltDown
+		}
+		if body.AltUp != nil {
+			lim.AltUpLimit = *body.AltUp
+		}
+		if body.AltEnabled != nil {
+			lim.AltEnabled = *body.AltEnabled
+		}
+		if err := s.Torrents.SetGlobalLimits(lim); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"limits": s.Torrents.GlobalLimits(), "session": s.Torrents.SessionStats()})
+		return
+	}
+	down, up := int64(0), int64(0)
+	ratio := 0.0
+	seq := false
+	for _, rec := range s.Torrents.List() {
+		if rec.ID == body.ID {
+			down, up, ratio, seq = rec.DownLimit, rec.UpLimit, rec.SeedRatio, rec.Sequential
+		}
+	}
+	if body.DownLimit != nil {
+		down = *body.DownLimit
+	}
+	if body.UpLimit != nil {
+		up = *body.UpLimit
+	}
+	if body.SeedRatio != nil {
+		ratio = *body.SeedRatio
+	}
+	if body.Sequential != nil {
+		seq = *body.Sequential
+	}
+	if err := s.Torrents.SetTorrentLimits(body.ID, down, up, ratio, seq); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.writeTorrentList(w)
+}
+
+func (s *Server) torrentSetCategory(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID       string   `json:"id"`
+		Category string   `json:"category"`
+		Tags     []string `json:"tags"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.Torrents.SetCategory(body.ID, body.Category, body.Tags); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.writeTorrentList(w)
+}
+
+func (s *Server) torrentDetail(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	files, err := s.Torrents.Files(id)
+	if err != nil {
+		files = []torrents.FileInfo{}
+	}
+	peers, err := s.Torrents.Peers(id)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	trackers, err := s.Torrents.Trackers(id)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	pieces, _ := s.Torrents.Pieces(id)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"files":    files,
+		"peers":    peers,
+		"trackers": trackers,
+		"pieces":   pieces,
+	})
 }
 
 func (s *Server) torrentAction(w http.ResponseWriter, r *http.Request, fn func(string) error) {

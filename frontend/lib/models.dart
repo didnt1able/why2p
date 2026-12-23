@@ -520,6 +520,7 @@ class DesktopSettings {
     this.themeMode = 'system',
     this.natpmp = false,
     this.natpmpGateway = '',
+    this.torrentsLayout = 'classic',
   });
   bool minimizeToTray;
   bool notifications;
@@ -528,6 +529,7 @@ class DesktopSettings {
   String themeMode;
   bool natpmp;
   String natpmpGateway;
+  String torrentsLayout;
   factory DesktopSettings.fromJson(Map<String, dynamic>? json) {
     json ??= {};
     return DesktopSettings(
@@ -538,6 +540,7 @@ class DesktopSettings {
       themeMode: '${json['themeMode'] ?? 'system'}',
       natpmp: json['natpmp'] == true,
       natpmpGateway: '${json['natpmpGateway'] ?? ''}',
+      torrentsLayout: '${json['torrentsLayout'] ?? 'classic'}',
     );
   }
   Map<String, dynamic> toJson() => {
@@ -548,6 +551,7 @@ class DesktopSettings {
     'themeMode': themeMode,
     'natpmp': natpmp,
     'natpmpGateway': natpmpGateway,
+    'torrentsLayout': torrentsLayout,
   };
 }
 

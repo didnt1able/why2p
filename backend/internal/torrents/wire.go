@@ -9,14 +9,15 @@ import (
 )
 
 const (
-	msgChoke      = 0
-	msgUnchoke    = 1
-	msgInterested = 2
-	msgHave       = 4
-	msgBitfield   = 5
-	msgRequest    = 6
-	msgPiece      = 7
-	msgExtended   = 20
+	msgChoke         = 0
+	msgUnchoke       = 1
+	msgInterested    = 2
+	msgNotInterested = 3
+	msgHave          = 4
+	msgBitfield      = 5
+	msgRequest       = 6
+	msgPiece         = 7
+	msgExtended      = 20
 
 	extHandshake = 0
 	extMetadata  = 1
