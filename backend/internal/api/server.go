@@ -31,6 +31,7 @@ import (
 	"i2pd-desktop/backend/internal/reachability"
 	"i2pd-desktop/backend/internal/torrents"
 	"i2pd-desktop/backend/internal/tunnels"
+	"i2pd-desktop/backend/internal/updater"
 	"i2pd-desktop/backend/internal/webtunnels"
 	"i2pd-desktop/backend/internal/xdg"
 )
@@ -46,6 +47,7 @@ type Server struct {
 	Torrents  *torrents.Manager
 	PortMap   *natpmp.Runner
 	Metrics   *metrics.Collector
+	Updater   *updater.Client
 	readySent bool
 
 	mu          sync.Mutex
@@ -114,6 +116,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/eepsites/stop", s.auth(s.handleEepsiteStop))
 	mux.HandleFunc("/v1/eepsites/files", s.auth(s.handleEepsiteFiles))
 	mux.HandleFunc("/v1/eepsites/open", s.auth(s.handleEepsiteOpen))
+	mux.HandleFunc("/v1/update/check", s.auth(s.handleUpdateCheck))
+	mux.HandleFunc("/v1/update/status", s.auth(s.handleUpdateStatus))
+	mux.HandleFunc("/v1/update/install", s.auth(s.handleUpdateInstall))
+	mux.HandleFunc("/v1/update/restart", s.auth(s.handleUpdateRestart))
 	s.registerHub(mux)
 	return mux
 }

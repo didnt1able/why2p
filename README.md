@@ -13,6 +13,7 @@ Target desktop: Bazzite / Fedora Atomic (x86_64, KDE Wayland with X11 fallback).
 - Optional NAT-PMP auto-sync for VPN port forwarding, off unless you turn it on. It binds to the VPN address, derives a point-to-point gateway when the route has no via, and renews the UDP and TCP mapping
 - System tray with minimize-to-tray, desktop notifications, and start-on-login
 - Accent colors and Light/Dark/System themes
+- Settings updater that checks GitHub Releases and can replace a writable AppImage in place
 - Network interface picker, performance presets, VPN route diagnostics, and NAT reachability
 - `i2pd.conf` and `tunnels.conf` editors, including raw advanced editing. Tunnel Apply enables or disables a tunnel, keeps a disabled tunnel out of the file i2pd loads, and reloads the router
 - Address book, subscriptions, local `.i2p` hosts, confirmed delete, and a curated `.i2p` directory

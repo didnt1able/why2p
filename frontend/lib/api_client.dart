@@ -306,6 +306,32 @@ class ApiClient {
     '/v1/network/diagnostics${ifname.isEmpty ? '' : '?ifname=${Uri.encodeQueryComponent(ifname)}'}',
   );
 
+  Future<UpdateStatus> checkUpdate() async =>
+      UpdateStatus.fromJson(await _get('/v1/update/check'));
+
+  Future<UpdateStatus> updateStatus() async =>
+      UpdateStatus.fromJson(await _get('/v1/update/status'));
+
+  Future<UpdateStatus> installUpdate() async {
+    final json = await _sendJson('POST', '/v1/update/install', {});
+    if (json['status'] is Map) {
+      return UpdateStatus.fromJson(
+        Map<String, dynamic>.from(json['status'] as Map),
+      );
+    }
+    return UpdateStatus.fromJson(json);
+  }
+
+  Future<UpdateStatus> restartAfterUpdate() async {
+    final json = await _sendJson('POST', '/v1/update/restart', {});
+    if (json['status'] is Map) {
+      return UpdateStatus.fromJson(
+        Map<String, dynamic>.from(json['status'] as Map),
+      );
+    }
+    return UpdateStatus.fromJson(json);
+  }
+
   Future<Map<String, dynamic>> desktopSettingsPayload() =>
       _get('/v1/desktop/settings');
 

@@ -43,6 +43,8 @@ class AppController extends ChangeNotifier {
   List<Map<String, dynamic>> tunnelPresets = [];
   List<Map<String, dynamic>> perfPresets = [];
   DesktopSettings settings = DesktopSettings();
+  UpdateStatus updateStatus = UpdateStatus();
+  Timer? _updatePoll;
   RouteReport route = RouteReport();
   String diagnosticsStatus = 'OK';
   String diagnosticsPort = '0';
@@ -80,6 +82,7 @@ class AppController extends ChangeNotifier {
   Future<void> boot() async {
     if (demo) {
       connecting = false;
+      updateStatus = UpdateStatus.demoUpToDate();
       metrics = MetricsSnapshot.unavailable(
         'Demo mode does not invent router metrics.',
       );
@@ -625,7 +628,122 @@ class AppController extends ChangeNotifier {
       refreshEepsites(),
       refreshKeys(),
       refreshHub(),
+      refreshUpdateStatus(),
     ]);
+  }
+
+  Future<void> refreshUpdateStatus() async {
+    if (demo) return;
+    final client = api;
+    if (client == null) return;
+    try {
+      updateStatus = await client.updateStatus();
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> checkForUpdates() async {
+    if (demo) {
+      updateStatus = UpdateStatus.demoUpToDate();
+      notifyListeners();
+      return;
+    }
+    final client = api;
+    if (client == null) return;
+    updateStatus = UpdateStatus(
+      currentVersion: updateStatus.currentVersion,
+      latestVersion: updateStatus.latestVersion,
+      updateAvailable: updateStatus.updateAvailable,
+      releaseName: updateStatus.releaseName,
+      releaseUrl: updateStatus.releaseUrl,
+      releaseNotes: updateStatus.releaseNotes,
+      publishedAt: updateStatus.publishedAt,
+      assetName: updateStatus.assetName,
+      assetUrl: updateStatus.assetUrl,
+      assetSize: updateStatus.assetSize,
+      assetSha256: updateStatus.assetSha256,
+      appImagePath: updateStatus.appImagePath,
+      canSelfUpdate: updateStatus.canSelfUpdate,
+      state: 'checking',
+      downloadedBytes: updateStatus.downloadedBytes,
+      totalBytes: updateStatus.totalBytes,
+    );
+    notifyListeners();
+    try {
+      updateStatus = await client.checkUpdate();
+      error = null;
+    } catch (e) {
+      updateStatus = UpdateStatus(
+        currentVersion: updateStatus.currentVersion,
+        state: 'error',
+        error: '$e',
+        canSelfUpdate: updateStatus.canSelfUpdate,
+        appImagePath: updateStatus.appImagePath,
+      );
+    }
+    notifyListeners();
+  }
+
+  Future<void> installUpdate() async {
+    if (demo) {
+      updateStatus = UpdateStatus(
+        currentVersion: updateStatus.currentVersion,
+        latestVersion: updateStatus.latestVersion.isEmpty
+            ? 'v0.2.2'
+            : updateStatus.latestVersion,
+        updateAvailable: true,
+        releaseName: updateStatus.releaseName,
+        releaseUrl: updateStatus.releaseUrl,
+        releaseNotes: updateStatus.releaseNotes,
+        assetName: 'I2PD-Desktop-x86_64.AppImage',
+        assetSize: updateStatus.assetSize == 0
+            ? 23607800
+            : updateStatus.assetSize,
+        canSelfUpdate: true,
+        state: 'ready_to_restart',
+        downloadedBytes: 23607800,
+        totalBytes: 23607800,
+      );
+      notifyListeners();
+      return;
+    }
+    final client = api;
+    if (client == null) return;
+    try {
+      updateStatus = await client.installUpdate();
+      error = null;
+      _startUpdatePoll();
+    } catch (e) {
+      error = '$e';
+    }
+    notifyListeners();
+  }
+
+  Future<void> restartAfterUpdate() async {
+    if (demo) return;
+    final client = api;
+    if (client == null) return;
+    try {
+      updateStatus = await client.restartAfterUpdate();
+      error = null;
+    } catch (e) {
+      error = '$e';
+    }
+    notifyListeners();
+  }
+
+  void _startUpdatePoll() {
+    _updatePoll?.cancel();
+    _updatePoll = Timer.periodic(const Duration(milliseconds: 400), (_) async {
+      await refreshUpdateStatus();
+      final state = updateStatus.state;
+      if (state != 'downloading' &&
+          state != 'verifying' &&
+          state != 'checking') {
+        _updatePoll?.cancel();
+        _updatePoll = null;
+      }
+    });
   }
 
   Future<void> refreshHub() async {
@@ -1735,6 +1853,7 @@ class AppController extends ChangeNotifier {
   Future<void> shutdown() async {
     _quitting = true;
     _poll?.cancel();
+    _updatePoll?.cancel();
     await _launcher.stop();
   }
 
@@ -1742,6 +1861,7 @@ class AppController extends ChangeNotifier {
   void dispose() {
     _quitting = true;
     _poll?.cancel();
+    _updatePoll?.cancel();
     super.dispose();
   }
 }
