@@ -309,4 +309,39 @@ func TestLoadWebPasswordHashMissingAndInvalid(t *testing.T) {
 	if _, err := LoadWebPasswordHash(dir); err == nil {
 		t.Fatal("expected invalid hash error")
 	}
+	if err := os.WriteFile(filepath.Join(dir, webPasswordHashFile), []byte("\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadWebPasswordHash(dir); err == nil {
+		t.Fatal("expected empty hash file error")
+	}
+	if err := os.WriteFile(filepath.Join(dir, webPasswordHashFile), []byte("$2a$10$truncated\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadWebPasswordHash(dir); err == nil {
+		t.Fatal("expected truncated bcrypt hash error")
+	}
+}
+
+func TestClosedSetupDoesNotConsumeLoginLimit(t *testing.T) {
+	s, _ := setupServer(t)
+	s.LoginLimit = newLoginLimiter()
+	s.LoginLimit.max = 1
+	s.SetupLimit = newLoginLimiter()
+	s.SetupLimit.max = 8
+	hash, err := hashWebPassword("correct-horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.WebPasswordHash = hash
+	h := s.Handler()
+
+	closed := postJSON(h, "/v1/auth/setup", `{"password":"another-password"}`, "", "")
+	if closed.Code != http.StatusConflict {
+		t.Fatalf("closed setup: %d %s", closed.Code, closed.Body.String())
+	}
+	login := postJSON(h, "/v1/auth/login", `{"password":"correct-horse"}`, "", "")
+	if login.Code != http.StatusOK {
+		t.Fatalf("login after closed setup should not be rate limited: %d %s", login.Code, login.Body.String())
+	}
 }

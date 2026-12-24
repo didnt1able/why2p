@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_controller.dart';
+import 'password_rules.dart';
 import 'shell.dart';
 import 'theme.dart';
 
@@ -15,10 +16,11 @@ PasswordStrength scorePassword(String password) {
   if (password.contains(RegExp(r'[A-Z]'))) classes++;
   if (password.contains(RegExp(r'[0-9]'))) classes++;
   if (password.contains(RegExp(r'[^A-Za-z0-9]'))) classes++;
-  if (password.length < 8) return PasswordStrength.weak;
-  if (password.length >= 12 && classes >= 3) return PasswordStrength.strong;
-  if (password.length >= 10 && classes >= 2) return PasswordStrength.good;
-  if (classes >= 2 || password.length >= 10) return PasswordStrength.fair;
+  final length = password.runes.length;
+  if (length < 8) return PasswordStrength.weak;
+  if (length >= 12 && classes >= 3) return PasswordStrength.strong;
+  if (length >= 10 && classes >= 2) return PasswordStrength.good;
+  if (classes >= 2 || length >= 10) return PasswordStrength.fair;
   return PasswordStrength.weak;
 }
 
@@ -90,19 +92,12 @@ class _SetupPageState extends State<SetupPage> {
 
   void _onChanged() => setState(() {});
 
-  bool get _longEnough => password.text.length >= 8;
   bool get _matches => confirm.text.isNotEmpty && password.text == confirm.text;
-  bool get _canSubmit => _longEnough && _matches && !busy;
 
   Future<void> _submit() async {
-    if (!_canSubmit) {
-      setState(() {
-        if (!_longEnough) {
-          error = 'Password must be at least 8 characters';
-        } else if (!_matches) {
-          error = 'Passwords do not match';
-        }
-      });
+    final invalid = validateNewPassword(password.text, confirm.text);
+    if (invalid != null) {
+      setState(() => error = invalid);
       return;
     }
     setState(() {
@@ -135,10 +130,14 @@ class _SetupPageState extends State<SetupPage> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          IgnorePointer(
-            child: ImageFiltered(
-              imageFilter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-              child: AppShell(controller: preview),
+          ExcludeFocus(
+            child: ExcludeSemantics(
+              child: IgnorePointer(
+                child: ImageFiltered(
+                  imageFilter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                  child: AppShell(controller: preview),
+                ),
+              ),
             ),
           ),
           ColoredBox(color: Colors.black.withValues(alpha: 0.58)),

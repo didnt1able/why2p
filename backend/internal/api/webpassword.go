@@ -32,18 +32,20 @@ func LoadWebPasswordHash(dataDir string) (string, error) {
 		}
 		return "", err
 	}
+	path := WebPasswordHashPath(dataDir)
 	hash := strings.TrimSpace(string(raw))
 	if hash == "" {
-		return "", nil
+		return "", fmt.Errorf("stored WebUI password hash %s is empty", path)
 	}
-	if !looksLikeBcryptHash(hash) {
-		return "", fmt.Errorf("stored WebUI password hash is invalid")
+	if _, err := bcrypt.Cost([]byte(hash)); err != nil {
+		return "", fmt.Errorf("stored WebUI password hash %s is invalid", path)
 	}
 	return hash, nil
 }
 
 func looksLikeBcryptHash(hash string) bool {
-	return strings.HasPrefix(hash, "$2a$") || strings.HasPrefix(hash, "$2b$") || strings.HasPrefix(hash, "$2y$")
+	_, err := bcrypt.Cost([]byte(hash))
+	return err == nil
 }
 
 func validateNewWebPassword(password string) error {
@@ -124,9 +126,24 @@ func persistWebPasswordHash(dataDir, hash string) error {
 	cleanup = false
 	_ = os.Remove(tmpName)
 	if err := os.Chmod(path, 0o600); err != nil {
-		return err
+		return fmt.Errorf("%w: %v", errHashLinked, err)
+	}
+	if err := syncDir(dataDir); err != nil {
+		return fmt.Errorf("%w: %v", errHashLinked, err)
 	}
 	return nil
 }
 
-var errPasswordAlreadySet = fmt.Errorf("password already configured")
+func syncDir(dir string) error {
+	f, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return f.Sync()
+}
+
+var (
+	errPasswordAlreadySet = fmt.Errorf("password already configured")
+	errHashLinked         = fmt.Errorf("password hash linked")
+)

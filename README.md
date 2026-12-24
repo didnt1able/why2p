@@ -73,7 +73,7 @@ podman compose up -d --build
 # or: docker compose up -d --build
 ```
 
-On first launch, open the WebUI and set a password on the welcome screen. The server stores only a salted hash in `/data`. Later restarts reuse that hash and show the normal sign-in screen.
+On first launch, open the WebUI and set a password on the welcome screen. The server stores only a salted hash in `/data`. Later restarts reuse that hash and show the normal sign-in screen. Complete that first-launch setup before exposing the WebUI beyond localhost. If `/data/web-password.hash` exists but is empty or invalid, startup stops and reports the file path; delete or restore that file before starting again.
 
 The default publish binds are localhost-only:
 
@@ -90,7 +90,7 @@ ssh -N -L 8080:127.0.0.1:8080 -L 4444:127.0.0.1:4444 -L 4447:127.0.0.1:4447 user
 
 Then open `http://127.0.0.1:8080` and point a browser at the forwarded HTTP proxy `127.0.0.1:4444` to visit `.i2p` sites.
 
-For a public WebUI, put Caddy, Nginx, or Tailscale in front and terminate HTTPS. The session cookie is marked `Secure` when the request is TLS or `X-Forwarded-Proto: https`. Cookie-authenticated writes also require a matching `Origin` or `Sec-Fetch-Site: same-origin`. If you terminate TLS on a reverse proxy, set `WHY2P_TRUSTED_PROXIES` to that proxy's address so login rate limiting can use the real client IP.
+For a public WebUI, put Caddy, Nginx, or Tailscale in front and terminate HTTPS. The session cookie is marked `Secure` when the request is TLS or `X-Forwarded-Proto: https`. Cookie-authenticated writes and first-launch setup also require a matching `Origin` or `Sec-Fetch-Site: same-origin`. Forward the public `Host` header through the reverse proxy so that check sees the same host the browser used. If you terminate TLS on a reverse proxy, set `WHY2P_TRUSTED_PROXIES` to that proxy's address so login rate limiting can use the real client IP.
 
 `WHY2P_WEB_PASSWORD` is optional. When it is set and non-empty, first-launch setup is skipped and the WebUI authenticates against that value. Use it for automated or headless deployments, or to reset access without deleting `/data`. When it is unset, the container waits for the first-launch password instead of generating one in the logs.
 

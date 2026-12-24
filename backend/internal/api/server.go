@@ -54,6 +54,7 @@ type Server struct {
 	Updater         *updater.Client
 	Sessions        *sessionStore
 	LoginLimit      *loginLimiter
+	SetupLimit      *loginLimiter
 	TrustedProxies  []string
 	ExposeProxies   bool
 	readySent       bool

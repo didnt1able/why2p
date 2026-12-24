@@ -7,6 +7,7 @@ import 'api_client.dart';
 import 'backend_launcher.dart';
 import 'models.dart';
 import 'open_url.dart';
+import 'password_rules.dart';
 import 'torrent_demo.dart';
 
 class AppController extends ChangeNotifier {
@@ -827,10 +828,25 @@ class AppController extends ChangeNotifier {
     );
   }
 
+  Future<void> _enterAuthenticatedWebSession() async {
+    needsSetup = false;
+    needsLogin = false;
+    authenticated = true;
+    connecting = true;
+    notifyListeners();
+    connecting = false;
+    await refreshAll();
+    _poll?.cancel();
+    _poll = Timer.periodic(
+      const Duration(milliseconds: 1500),
+      (_) => refreshStatus(),
+    );
+    notifyListeners();
+  }
+
   Future<String?> completeSetup(String password, String confirm) async {
-    if (password.trim().isEmpty) return 'Enter a password';
-    if (password.length < 8) return 'Password must be at least 8 characters';
-    if (password != confirm) return 'Passwords do not match';
+    final invalid = validateNewPassword(password, confirm);
+    if (invalid != null) return invalid;
     if (demo) {
       needsSetup = false;
       needsLogin = false;
@@ -842,21 +858,23 @@ class AppController extends ChangeNotifier {
     if (client == null) return 'Backend is not connected';
     try {
       await client.setupPassword(password);
-      needsSetup = false;
-      needsLogin = false;
-      authenticated = true;
-      connecting = true;
-      notifyListeners();
-      connecting = false;
-      await refreshAll();
-      _poll?.cancel();
-      _poll = Timer.periodic(
-        const Duration(milliseconds: 1500),
-        (_) => refreshStatus(),
-      );
-      notifyListeners();
+      await _enterAuthenticatedWebSession();
       return null;
     } catch (e) {
+      try {
+        final auth = await client.authStatus();
+        if (!auth.needsSetup) {
+          needsSetup = false;
+          if (auth.authenticated) {
+            await _enterAuthenticatedWebSession();
+            return null;
+          }
+          needsLogin = true;
+          authenticated = false;
+          notifyListeners();
+          return 'Password already set. Sign in to continue.';
+        }
+      } catch (_) {}
       return 'Could not save the password';
     }
   }

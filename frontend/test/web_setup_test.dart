@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:i2pd_desktop/app_controller.dart';
 import 'package:i2pd_desktop/main.dart';
+import 'package:i2pd_desktop/password_rules.dart';
 import 'package:i2pd_desktop/setup_page.dart';
 import 'package:i2pd_desktop/theme.dart';
 import 'package:material_ui/material_ui.dart';
@@ -22,6 +23,15 @@ void main() {
     expect(scorePassword('longenough'), PasswordStrength.fair);
     expect(scorePassword('GoodPass12'), PasswordStrength.good);
     expect(scorePassword('GoodPass12!x'), PasswordStrength.strong);
+  });
+
+  test('password validator uses rune count and UTF-8 byte length', () {
+    expect(validateNewPassword('😀😀😀😀😀😀😀😀', '😀😀😀😀😀😀😀😀'), isNull);
+    expect(
+      validateNewPassword('😀😀😀😀', '😀😀😀😀'),
+      'Password must be at least 8 characters',
+    );
+    expect(validateNewPassword('a' * 73, 'a' * 73), 'Password is too long');
   });
 
   testWidgets('first-launch splash matches the glass setup mockup', (

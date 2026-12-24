@@ -257,6 +257,15 @@ func (s *Server) limiter() *loginLimiter {
 	return s.LoginLimit
 }
 
+func (s *Server) setupLimiter() *loginLimiter {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.SetupLimit == nil {
+		s.SetupLimit = newLoginLimiter()
+	}
+	return s.SetupLimit
+}
+
 func (s *Server) bearerToken(r *http.Request) string {
 	got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if got == "" {
@@ -384,9 +393,6 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "setup required")
 		return
 	}
-	if s.rejectCrossOriginAuth(w, r) {
-		return
-	}
 	if !s.limiter().allow(s.clientIP(r)) {
 		writeErr(w, http.StatusTooManyRequests, "too many login attempts")
 		return
@@ -411,7 +417,11 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 	if s.rejectCrossOriginAuth(w, r) {
 		return
 	}
-	if !s.limiter().allow(s.clientIP(r)) {
+	if !s.needsSetup() {
+		writeErr(w, http.StatusConflict, "password already configured")
+		return
+	}
+	if !s.setupLimiter().allow(s.clientIP(r)) {
 		writeErr(w, http.StatusTooManyRequests, "too many setup attempts")
 		return
 	}
@@ -436,12 +446,12 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := persistWebPasswordHash(s.Dirs.Data, hash); err != nil {
+		if loaded, loadErr := LoadWebPasswordHash(s.Dirs.Data); loadErr == nil && loaded != "" {
+			s.mu.Lock()
+			s.WebPasswordHash = loaded
+			s.mu.Unlock()
+		}
 		if errors.Is(err, errPasswordAlreadySet) {
-			if loaded, loadErr := LoadWebPasswordHash(s.Dirs.Data); loadErr == nil && loaded != "" {
-				s.mu.Lock()
-				s.WebPasswordHash = loaded
-				s.mu.Unlock()
-			}
 			writeErr(w, http.StatusConflict, "password already configured")
 			return
 		}
