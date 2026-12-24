@@ -748,8 +748,14 @@ class BrowserInfo {
 
   bool get isolatesProxy {
     if (kind == 'firefox' || kind == 'chromium') return true;
-    final haystack = '$id $name $path $flatpak'.toLowerCase();
-    return haystack.contains('qutebrowser');
+    final lowerId = id.toLowerCase();
+    if (lowerId == 'qutebrowser' || lowerId.contains('qutebrowser')) {
+      return true;
+    }
+    final base = path.split(RegExp(r'[/\\]')).last.toLowerCase();
+    if (base == 'qutebrowser') return true;
+    if (flatpak.toLowerCase() == 'org.qutebrowser.qutebrowser') return true;
+    return name.toLowerCase().contains('qutebrowser');
   }
 }
 

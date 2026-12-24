@@ -557,7 +557,13 @@ func (m *Manager) Recheck(id string) error {
 	if err != nil {
 		return err
 	}
-	store, err := openStorage(meta, save, false, seedOnly, storageConfineRoot(save, m.DownloadDir(), seedOnly))
+	m.mu.Lock()
+	confineRoot := m.downloadDir
+	if current := m.byID(id); current != nil {
+		confineRoot = m.confineRootLocked(current)
+	}
+	m.mu.Unlock()
+	store, err := openStorage(meta, save, false, seedOnly, confineRoot)
 	if err != nil {
 		m.setError(id, err.Error())
 		return err

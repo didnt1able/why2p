@@ -1175,19 +1175,37 @@ class _EepsitesPageState extends State<EepsitesPage> {
           child: FilledButton(
             key: const Key('save-eepsite-settings'),
             onPressed: () async {
+              final siteId = site.id;
+              final submitted404 = custom404.text.trim();
+              final submittedRate = rateLimit.text.trim();
+              final submittedVanity = vanityHost.text.trim();
+              final submittedInLen = inboundLength.text.trim();
+              final submittedOutLen = outboundLength.text.trim();
+              final submittedInQty = inboundQuantity.text.trim();
+              final submittedOutQty = outboundQuantity.text.trim();
               await c.updateEepsiteSettings({
-                'id': site.id,
-                'custom404': custom404.text.trim(),
-                'rateLimit': int.tryParse(rateLimit.text.trim()) ?? 0,
-                'vanityHost': vanityHost.text.trim(),
-                'inboundLength': inboundLength.text.trim(),
-                'outboundLength': outboundLength.text.trim(),
-                'inboundQuantity': inboundQuantity.text.trim(),
-                'outboundQuantity': outboundQuantity.text.trim(),
+                'id': siteId,
+                'custom404': submitted404,
+                'rateLimit': int.tryParse(submittedRate) ?? 0,
+                'vanityHost': submittedVanity,
+                'inboundLength': submittedInLen,
+                'outboundLength': submittedOutLen,
+                'inboundQuantity': submittedInQty,
+                'outboundQuantity': submittedOutQty,
               });
+              if (!mounted || selectedId != siteId) return;
+              if (custom404.text.trim() != submitted404 ||
+                  rateLimit.text.trim() != submittedRate ||
+                  vanityHost.text.trim() != submittedVanity ||
+                  inboundLength.text.trim() != submittedInLen ||
+                  outboundLength.text.trim() != submittedOutLen ||
+                  inboundQuantity.text.trim() != submittedInQty ||
+                  outboundQuantity.text.trim() != submittedOutQty) {
+                return;
+              }
               _settingsDirty = false;
               final selected = _selected;
-              if (selected != null) {
+              if (selected != null && selected.id == siteId) {
                 _syncSettingsFromSite(selected, force: true);
               }
             },

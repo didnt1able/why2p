@@ -116,13 +116,16 @@ func TestRemoveDeleteFilesStaysInsideDownloadDir(t *testing.T) {
 	m := New(filepath.Join(root, "state"), Options{DownloadDir: downloadDir})
 	m.mu.Lock()
 	m.items = []*item{
-		{Record: Record{ID: "escape", SavePath: filepath.Join(downloadDir, "..", "secret.txt")}},
-		{Record: Record{ID: "safe", SavePath: inside}},
+		{Record: Record{ID: "escape", SavePath: filepath.Join(downloadDir, "..", "secret.txt")}, ConfineRoot: downloadDir},
+		{Record: Record{ID: "safe", SavePath: inside}, ConfineRoot: downloadDir},
 	}
 	m.mu.Unlock()
 
-	if err := m.Remove("escape", true); err != nil {
-		t.Fatal(err)
+	if err := m.Remove("escape", true); err == nil {
+		t.Fatal("expected delete-with-files to fail for a path outside the download directory")
+	}
+	if len(m.List()) != 2 {
+		t.Fatalf("failed delete removed the torrent record: %+v", m.List())
 	}
 	got, err := os.ReadFile(secret)
 	if err != nil {
@@ -137,6 +140,58 @@ func TestRemoveDeleteFilesStaysInsideDownloadDir(t *testing.T) {
 	}
 	if _, err := os.Stat(inside); !os.IsNotExist(err) {
 		t.Fatalf("expected confined payload to be deleted, err=%v", err)
+	}
+}
+
+func TestSetDownloadDirKeepsExistingTorrentRoot(t *testing.T) {
+	root := t.TempDir()
+	downloadDir := filepath.Join(root, "dl")
+	m := New(filepath.Join(root, "state"), Options{DownloadDir: downloadDir})
+	raw := mustTorrent(t, "note.txt", nil)
+	rec, err := m.AddBytes(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, err := Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := openStorage(meta, rec.SavePath, true, false, downloadDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+
+	nextDir := filepath.Join(root, "other")
+	if err := m.SetDownloadDir(nextDir); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	it := m.byID(rec.ID)
+	confine := m.confineRootLocked(it)
+	save := it.SavePath
+	m.mu.Unlock()
+	if confine != downloadDir {
+		t.Fatalf("confine root = %s, want %s", confine, downloadDir)
+	}
+	st, err = openStorage(meta, save, false, false, confine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	if err := m.Recheck(rec.ID); err != nil {
+		t.Fatalf("recheck after download dir change: %v", err)
+	}
+	if _, err := openStorage(meta, save, false, false, nextDir); err == nil {
+		t.Fatal("storage open should stay bound to the torrent's original download directory")
+	}
+	escaped := &Meta{
+		Name:  "note.txt",
+		Total: 1,
+		Files: []FileEntry{{Path: filepath.Join("..", "secret.txt"), Length: 1}},
+	}
+	if _, err := openStorage(escaped, save, false, false, confine); err == nil {
+		t.Fatal("escaped file path should still be rejected after download dir change")
 	}
 }
 

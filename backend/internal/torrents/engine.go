@@ -182,9 +182,14 @@ func (sw *swarm) install(meta *Meta, info []byte, save string, have []bool, crea
 			}
 		}
 	}
-	downloadDir := sw.m.downloadDir
+	confineRoot := sw.m.downloadDir
+	if it := sw.m.byID(sw.id); it != nil {
+		confineRoot = sw.m.confineRootLocked(it)
+	} else {
+		confineRoot = storageConfineRoot(save, sw.m.downloadDir, seedOnly)
+	}
 	sw.m.mu.Unlock()
-	store, err := openStorage(meta, save, create && !seedOnly, seedOnly, storageConfineRoot(save, downloadDir, seedOnly))
+	store, err := openStorage(meta, save, create && !seedOnly, seedOnly, confineRoot)
 	if err != nil {
 		sw.m.setError(sw.id, err.Error())
 		return
@@ -956,6 +961,9 @@ func (sw *swarm) gotMetadata(piece, total int, data []byte) error {
 	saveDir := sw.m.downloadDir
 	if it != nil {
 		trackers = append([]string(nil), it.Trackers...)
+		if root := sw.m.confineRootLocked(it); root != "" {
+			saveDir = root
+		}
 	}
 	sw.m.mu.Unlock()
 	meta, err := ParseInfo(info, trackers)

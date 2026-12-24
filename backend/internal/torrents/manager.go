@@ -65,6 +65,7 @@ type item struct {
 	TorrentFile   string        `json:"torrentFile,omitempty"`
 	Have          []bool        `json:"have,omitempty"`
 	SeedOnly      bool          `json:"seedOnly,omitempty"`
+	ConfineRoot   string        `json:"confineRoot,omitempty"`
 	Updated       int64         `json:"updated"`
 	FilePriority  []string      `json:"filePriority,omitempty"`
 	TrackerStats  []TrackerStat `json:"trackerStats,omitempty"`
@@ -201,6 +202,9 @@ func (m *Manager) Load() error {
 		}
 		if item.Category == "" {
 			item.Category = "Uncategorized"
+		}
+		if item.ConfineRoot == "" {
+			item.ConfineRoot = m.migrateConfineRootLocked(&item)
 		}
 		m.items = append(m.items, &item)
 	}
@@ -354,6 +358,7 @@ func (m *Manager) AddBytes(data []byte) (Record, error) {
 		TorrentFile:  torrentPath,
 		Have:         make([]bool, len(meta.Pieces)),
 		FilePriority: defaultPriorities(len(meta.Files)),
+		ConfineRoot:  m.downloadDir,
 		Updated:      time.Now().Unix(),
 	}
 	it.cacheMeta(meta)
@@ -403,9 +408,10 @@ func (m *Manager) AddMagnet(uri string) (Record, error) {
 			Added:    time.Now().Unix(),
 			ETA:      -1,
 		},
-		Trackers: trackers,
-		Magnet:   uri,
-		Updated:  time.Now().Unix(),
+		Trackers:    trackers,
+		Magnet:      uri,
+		ConfineRoot: m.downloadDir,
+		Updated:     time.Now().Unix(),
 	}
 	m.items = append(m.items, it)
 	if err := m.saveLocked(); err != nil {
@@ -471,6 +477,7 @@ func (m *Manager) addSeed(root string, raw []byte, hash [20]byte) (Record, error
 		existing.Have = have
 		existing.Downloaded = meta.Total
 		existing.SeedOnly = true
+		existing.ConfineRoot = storageConfineRoot(root, "", true)
 		existing.Category = firstNonEmpty(existing.Category, "Uncategorized")
 		if existing.Added == 0 {
 			existing.Added = time.Now().Unix()
@@ -510,6 +517,7 @@ func (m *Manager) addSeed(root string, raw []byte, hash [20]byte) (Record, error
 		Have:         have,
 		SeedOnly:     true,
 		FilePriority: defaultPriorities(len(meta.Files)),
+		ConfineRoot:  storageConfineRoot(root, "", true),
 		Updated:      time.Now().Unix(),
 	}
 	it.cacheMeta(meta)
@@ -540,17 +548,61 @@ func (m *Manager) Remove(id string, deleteFiles bool) error {
 	if gone == nil {
 		return fmt.Errorf("torrent not found")
 	}
+	var deleteTarget string
+	if deleteFiles && !gone.SeedOnly && gone.SavePath != "" && gone.SavePath != m.downloadDir {
+		target, err := confinedInside(m.confineRootLocked(gone), gone.SavePath)
+		if err != nil {
+			return fmt.Errorf("refusing to delete files outside the torrent download directory: %w", err)
+		}
+		deleteTarget = target
+	}
 	m.items = keep
 	if gone.TorrentFile != "" {
 		_ = os.Remove(gone.TorrentFile)
 	}
-	if deleteFiles && !gone.SeedOnly && gone.SavePath != "" && gone.SavePath != m.downloadDir {
-		if target, err := confinedInside(m.downloadDir, gone.SavePath); err == nil {
-			_ = os.RemoveAll(target)
+	if deleteTarget != "" {
+		if err := os.RemoveAll(deleteTarget); err != nil {
+			m.items = append(m.items, gone)
+			return err
 		}
 	}
 	m.ping()
 	return m.saveLocked()
+}
+
+func (m *Manager) confineRootLocked(it *item) string {
+	if it == nil {
+		return m.downloadDir
+	}
+	if it.SeedOnly {
+		return storageConfineRoot(it.SavePath, "", true)
+	}
+	if strings.TrimSpace(it.ConfineRoot) != "" {
+		return it.ConfineRoot
+	}
+	return m.downloadDir
+}
+
+func (m *Manager) migrateConfineRootLocked(it *item) string {
+	if it == nil {
+		return m.downloadDir
+	}
+	if it.SeedOnly {
+		return storageConfineRoot(it.SavePath, "", true)
+	}
+	if strings.TrimSpace(it.ConfineRoot) != "" {
+		return it.ConfineRoot
+	}
+	if _, err := confinedInside(m.downloadDir, it.SavePath); err == nil {
+		return m.downloadDir
+	}
+	if it.SavePath != "" && it.SavePath == filepath.Clean(it.SavePath) && !strings.Contains(it.SavePath, "..") {
+		dir := filepath.Dir(it.SavePath)
+		if dir != "" && dir != "." && dir != string(filepath.Separator) {
+			return dir
+		}
+	}
+	return m.downloadDir
 }
 
 func (m *Manager) setState(id, state string) error {

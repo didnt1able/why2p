@@ -71,6 +71,35 @@ void main() {
     );
   });
 
+  test('qutebrowser isolation matches launcher basename checks', () {
+    expect(
+      BrowserInfo(
+        id: 'qutebrowser',
+        name: 'qutebrowser',
+        kind: 'generic',
+      ).isolatesProxy,
+      isTrue,
+    );
+    expect(
+      BrowserInfo(
+        id: 'custom-qute',
+        name: 'Lab browser',
+        kind: 'generic',
+        path: '/usr/bin/qutebrowser',
+      ).isolatesProxy,
+      isTrue,
+    );
+    expect(
+      BrowserInfo(
+        id: 'custom-epiphany',
+        name: 'GNOME Web',
+        kind: 'generic',
+        path: '/opt/qutebrowser-tools/epiphany',
+      ).isolatesProxy,
+      isFalse,
+    );
+  });
+
   testWidgets(
     'browser page shows source badges, engine family, and custom form',
     (tester) async {

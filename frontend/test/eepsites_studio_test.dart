@@ -210,4 +210,42 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));
   });
+
+  testWidgets('stale settings save does not overwrite a newer site draft', (
+    tester,
+  ) async {
+    await _openEepsites(tester, const Size(1500, 1100));
+    await tester.tap(find.byKey(const Key('inspector-tab-settings')));
+    await tester.pump();
+
+    await tester.ensureVisible(find.byKey(const Key('setting-custom-404')));
+    await tester.enterText(
+      find.byKey(const Key('setting-custom-404')),
+      'saved-404.html',
+    );
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('save-eepsite-settings')));
+    await tester.tap(find.byKey(const Key('save-eepsite-settings')));
+    await tester.tap(find.byKey(const Key('site-row-why2p-docs')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('inspector-tab-settings')));
+    await tester.pump();
+    await tester.enterText(
+      find.byKey(const Key('setting-custom-404')),
+      'docs-draft.html',
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('setting-custom-404')))
+          .controller!
+          .text,
+      'docs-draft.html',
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
 }
