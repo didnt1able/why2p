@@ -218,6 +218,7 @@ void main() {
     expect(find.byKey(const Key('updates-check')), findsOneWidget);
     expect(find.text('Check for updates'), findsOneWidget);
     expect(find.byKey(const Key('updates-container-note')), findsOneWidget);
+    expect(find.textContaining('podman compose pull'), findsOneWidget);
     expect(find.textContaining('podman auto-update'), findsOneWidget);
     expect(find.byKey(const Key('updates-install')), findsNothing);
     expect(find.byKey(const Key('updates-appimage-note')), findsNothing);
@@ -245,11 +246,9 @@ void main() {
     expect(find.byKey(const Key('updates-open-release')), findsOneWidget);
     expect(find.text('Open release page'), findsOneWidget);
     expect(find.byKey(const Key('updates-container-note')), findsOneWidget);
-    expect(
-      find.textContaining('ghcr.io/didnt1able/why2p:latest'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('podman compose pull'), findsOneWidget);
     expect(find.textContaining('docker compose pull'), findsOneWidget);
+    expect(find.textContaining('podman auto-update'), findsOneWidget);
     expect(find.byKey(const Key('updates-install')), findsNothing);
     expect(find.byKey(const Key('updates-asset-size')), findsNothing);
     await tester.tap(find.byKey(const Key('updates-notes-toggle')));

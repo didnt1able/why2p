@@ -170,7 +170,7 @@ func TestCheckSkipAppImageIgnoresMissingAsset(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	c := testClient(t, srv, "v0.2.1", "")
-	c.SkipAppImage = true
+	c.SetSkipAppImage(true)
 	st := c.Check(context.Background())
 	if st.State != StateAvailable || !st.UpdateAvailable {
 		t.Fatalf("expected available update, got %+v", st)
@@ -193,13 +193,34 @@ func TestCheckSkipAppImageUpToDate(t *testing.T) {
 	payload := elfPayload("same")
 	srv := mockGitHub(t, "v0.2.1", payload, "sha256:"+sha256Hex(payload))
 	c := testClient(t, srv, "v0.2.1", "")
-	c.SkipAppImage = true
+	c.SetSkipAppImage(true)
 	st := c.Check(context.Background())
 	if st.State != StateUpToDate || st.UpdateAvailable {
 		t.Fatalf("expected up_to_date, got %+v", st)
 	}
 	if st.CanSelfUpdate {
 		t.Fatal("container check must keep canSelfUpdate false")
+	}
+}
+
+func TestSetSkipAppImageConcurrentSnapshot(t *testing.T) {
+	c := New()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200; i++ {
+			c.SetSkipAppImage(true)
+			_ = c.Snapshot()
+		}
+	}()
+	for i := 0; i < 200; i++ {
+		c.SetSkipAppImage(true)
+		_ = c.Snapshot()
+	}
+	<-done
+	st := c.Snapshot()
+	if st.CanSelfUpdate {
+		t.Fatal("container snapshot must keep canSelfUpdate false")
 	}
 }
 

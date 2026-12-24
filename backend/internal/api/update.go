@@ -16,7 +16,7 @@ func (s *Server) updater() *updater.Client {
 		s.Updater.StopRouter = s.stopManagedRouter
 	}
 	if s.WebMode {
-		s.Updater.SkipAppImage = true
+		s.Updater.SetSkipAppImage(true)
 	}
 	return s.Updater
 }

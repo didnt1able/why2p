@@ -590,9 +590,9 @@ class _SettingsPageState extends State<SettingsPage> {
               const SizedBox(height: 8),
               Text(
                 'This container cannot replace itself. Pull a new image and restart:\n'
-                'podman auto-update\n'
-                'podman pull ghcr.io/didnt1able/why2p:latest && systemctl --user restart why2p\n'
-                'docker compose pull && docker compose up -d',
+                'podman compose pull && podman compose up -d\n'
+                'docker compose pull && docker compose up -d\n'
+                'Quadlet/systemd: podman auto-update',
                 key: const Key('updates-container-note'),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
