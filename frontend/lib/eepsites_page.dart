@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_controller.dart';
 import 'models.dart';
-import 'torrent_drop_card.dart';
 import 'widgets.dart';
 
 class EepsitesPage extends StatefulWidget {
@@ -501,10 +500,9 @@ class _EepsitesPageState extends State<EepsitesPage> {
                     child: Row(
                       children: [
                         _tabChip(0, 'Overview', 'inspector-tab-overview'),
-                        _tabChip(1, 'Files', 'inspector-tab-files'),
-                        _tabChip(2, 'Logs', 'inspector-tab-logs'),
-                        _tabChip(3, 'Domain', 'inspector-tab-domain'),
-                        _tabChip(4, 'Settings', 'inspector-tab-settings'),
+                        _tabChip(1, 'Logs', 'inspector-tab-logs'),
+                        _tabChip(2, 'Domain', 'inspector-tab-domain'),
+                        _tabChip(3, 'Settings', 'inspector-tab-settings'),
                       ],
                     ),
                   )
@@ -514,10 +512,9 @@ class _EepsitesPageState extends State<EepsitesPage> {
                     runSpacing: 6,
                     children: [
                       _tabChip(0, 'Overview', 'inspector-tab-overview'),
-                      _tabChip(1, 'Files & Deploy', 'inspector-tab-files'),
-                      _tabChip(2, 'Access Logs', 'inspector-tab-logs'),
-                      _tabChip(3, 'Domain & Keys', 'inspector-tab-domain'),
-                      _tabChip(4, 'Settings', 'inspector-tab-settings'),
+                      _tabChip(1, 'Access Logs', 'inspector-tab-logs'),
+                      _tabChip(2, 'Domain & Keys', 'inspector-tab-domain'),
+                      _tabChip(3, 'Settings', 'inspector-tab-settings'),
                     ],
                   ),
                 const Divider(height: 18),
@@ -558,6 +555,13 @@ class _EepsitesPageState extends State<EepsitesPage> {
             onPressed: () => c.setEepsiteRunning(site.id, !site.running),
             child: Text(site.running ? 'Stop' : 'Start'),
           ),
+          if (site.mode == 'static')
+            IconButton(
+              key: Key('open-folder-${site.id}'),
+              tooltip: 'Open folder',
+              onPressed: () => c.run((api) => api.openEepsiteFolder(site.id)),
+              icon: const Icon(Icons.folder_open_outlined),
+            ),
           IconButton(
             tooltip: 'Restart',
             onPressed: () => c.rebuildEepsite(site.id),
@@ -631,18 +635,10 @@ class _EepsitesPageState extends State<EepsitesPage> {
   Widget _tabBody(Eepsite site, Map<String, dynamic> stats) {
     switch (inspectorTab) {
       case 1:
-        return site.mode == 'static'
-            ? _FilesDeployTab(controller: c, site: site)
-            : const Center(
-                child: Text(
-                  'Proxy sites forward to a local port and have no files.',
-                ),
-              );
-      case 2:
         return _logsTab(stats, full: true);
-      case 3:
+      case 2:
         return _domainTab(site);
-      case 4:
+      case 3:
         return _settingsTab(site);
       default:
         return _overviewTab(site, stats);
@@ -811,7 +807,7 @@ class _EepsitesPageState extends State<EepsitesPage> {
               spacing: 8,
               children: [
                 OutlinedButton(
-                  onPressed: () => setState(() => inspectorTab = 4),
+                  onPressed: () => setState(() => inspectorTab = 3),
                   child: const Text('Change hops...'),
                 ),
                 FilledButton.tonal(
@@ -1664,223 +1660,6 @@ class _EepsitesPageState extends State<EepsitesPage> {
       ),
     );
     if (ok == true) await c.deleteKey(key.name);
-  }
-}
-
-class _FilesDeployTab extends StatefulWidget {
-  const _FilesDeployTab({required this.controller, required this.site});
-  final AppController controller;
-  final Eepsite site;
-
-  @override
-  State<_FilesDeployTab> createState() => _FilesDeployTabState();
-}
-
-class _FilesDeployTabState extends State<_FilesDeployTab> {
-  final path = TextEditingController(text: 'index.html');
-  final body = TextEditingController();
-  List<Map<String, dynamic>> files = [];
-  bool loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _reload();
-  }
-
-  @override
-  void didUpdateWidget(covariant _FilesDeployTab oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.site.id != widget.site.id) _reload();
-  }
-
-  Future<void> _reload() async {
-    setState(() => loading = true);
-    final tree = await widget.controller.siteTree(widget.site.id);
-    files = _flatten(tree);
-    try {
-      body.text = await widget.controller.readSiteFile(
-        widget.site.id,
-        path.text.trim().isEmpty ? 'index.html' : path.text.trim(),
-      );
-    } catch (_) {
-      body.text = '';
-    }
-    if (mounted) setState(() => loading = false);
-  }
-
-  List<Map<String, dynamic>> _flatten(Map<String, dynamic> node) {
-    final out = <Map<String, dynamic>>[];
-    for (final kid in (node['children'] as List? ?? []).whereType<Map>()) {
-      final map = Map<String, dynamic>.from(kid);
-      out.add(map);
-      if (map['dir'] == true) out.addAll(_flatten(map));
-    }
-    return out;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (loading) return const Center(child: CircularProgressIndicator());
-    return ListView(
-      children: [
-        TorrentDropCard(
-          onDropped: (paths) async {
-            await widget.controller.deployEepsitePaths(widget.site.id, [
-              for (final p in paths) p.path,
-            ]);
-            await _reload();
-          },
-          builder: (hovering) => Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: hovering
-                    ? Theme.of(context).colorScheme.primary
-                    : Theme.of(context).dividerColor,
-              ),
-            ),
-            child: const Text('Drop files or folders here to deploy'),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 4,
-          children: [
-            TextButton(
-              key: const Key('studio-new-file'),
-              onPressed: () async {
-                await widget.controller.writeSiteFile(
-                  widget.site.id,
-                  'untitled.html',
-                  '',
-                );
-                await _reload();
-              },
-              child: const Text('New file'),
-            ),
-            TextButton(
-              onPressed: () async {
-                await widget.controller.studioAction({
-                  'id': widget.site.id,
-                  'action': 'mkdir',
-                  'path': 'assets',
-                });
-                await _reload();
-              },
-              child: const Text('New folder'),
-            ),
-            for (final tmpl in ['minimal', 'blog', 'files', 'docs'])
-              TextButton(
-                onPressed: () async {
-                  await widget.controller.studioAction({
-                    'id': widget.site.id,
-                    'action': 'write',
-                    'path': 'index.html',
-                    'to': '<h1>${widget.site.name}</h1>',
-                  });
-                  await _reload();
-                },
-                child: Text(tmpl),
-              ),
-            FilledButton(
-              key: const Key('save-eepsite-file'),
-              onPressed: () => widget.controller.writeSiteFile(
-                widget.site.id,
-                path.text.trim().isEmpty ? 'index.html' : path.text.trim(),
-                body.text,
-              ),
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 140,
-          child: ListView(
-            key: const Key('studio-tree'),
-            children: [
-              for (final file in files)
-                ListTile(
-                  dense: true,
-                  title: Text(
-                    '${file['path']}',
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  selected: path.text == '${file['path']}',
-                  onTap: file['dir'] == true
-                      ? null
-                      : () async {
-                          path.text = '${file['path']}';
-                          body.text = await widget.controller.readSiteFile(
-                            widget.site.id,
-                            path.text,
-                          );
-                          setState(() {});
-                        },
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          key: const Key('eepsite-editor'),
-          controller: body,
-          minLines: 8,
-          maxLines: 12,
-          onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(labelText: 'Contents'),
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 160,
-          child: SingleChildScrollView(
-            key: const Key('eepsite-preview'),
-            child: SitePreview(path: path.text, source: body.text),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class SitePreview extends StatelessWidget {
-  const SitePreview({super.key, required this.path, required this.source});
-  final String path;
-  final String source;
-
-  @override
-  Widget build(BuildContext context) {
-    final stripped = source
-        .replaceAll(RegExp(r'<style[\s\S]*?</style>', caseSensitive: false), '')
-        .replaceAll(
-          RegExp(r'<script[\s\S]*?</script>', caseSensitive: false),
-          '',
-        );
-    final blocks = RegExp(
-      r'<(h1|h2|h3|p|li|title)[^>]*>([\s\S]*?)</\1>',
-      caseSensitive: false,
-    ).allMatches(stripped);
-    if (blocks.isEmpty) {
-      return Text(stripped.replaceAll(RegExp(r'<[^>]+>'), ' ').trim());
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final m in blocks)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              m.group(2)!.replaceAll(RegExp(r'<[^>]+>'), '').trim(),
-              style: m.group(1)!.toLowerCase() == 'h1'
-                  ? Theme.of(context).textTheme.headlineSmall
-                  : Theme.of(context).textTheme.bodyMedium,
-            ),
-          ),
-      ],
-    );
   }
 }
 

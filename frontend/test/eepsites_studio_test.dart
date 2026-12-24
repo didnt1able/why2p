@@ -52,18 +52,31 @@ void main() {
     expect(find.byKey(const Key('site-row-chibisafe')), findsNothing);
   });
 
-  testWidgets('inspector exposes all five tabs', (tester) async {
+  testWidgets('inspector exposes remaining tabs without Files or Deploy', (
+    tester,
+  ) async {
     await _openEepsites(tester, const Size(1500, 1100));
     expect(find.byKey(const Key('inspector-tab-overview')), findsOneWidget);
+    expect(find.byKey(const Key('inspector-tab-logs')), findsOneWidget);
+    expect(find.byKey(const Key('inspector-tab-domain')), findsOneWidget);
+    expect(find.byKey(const Key('inspector-tab-settings')), findsOneWidget);
+    expect(find.byKey(const Key('inspector-tab-files')), findsNothing);
+    expect(find.text('Files'), findsNothing);
+    expect(find.text('Files & Deploy'), findsNothing);
+    expect(find.text('Deploy'), findsNothing);
     expect(find.textContaining('Tunnel health'), findsWidgets);
     expect(find.byKey(const Key('eepsite-status-strip')), findsOneWidget);
+    expect(find.byKey(const Key('eepsite-editor')), findsNothing);
+    expect(find.byKey(const Key('studio-tree')), findsNothing);
+    expect(find.byKey(const Key('save-eepsite-file')), findsNothing);
 
-    await tester.tap(find.byKey(const Key('inspector-tab-files')));
+    await tester.ensureVisible(find.text('Change hops...'));
+    await tester.tap(find.text('Change hops...'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byKey(const Key('eepsite-editor')), findsOneWidget);
-    expect(find.byKey(const Key('studio-tree')), findsOneWidget);
+    expect(find.byKey(const Key('setting-inbound-length')), findsOneWidget);
 
+    await tester.tap(find.byKey(const Key('inspector-tab-overview')));
+    await tester.pump();
     await tester.tap(find.byKey(const Key('inspector-tab-logs')));
     await tester.pump();
     expect(find.text('Access log'), findsWidgets);
@@ -84,6 +97,33 @@ void main() {
     );
   });
 
+  testWidgets('compact inspector exposes Open folder for static sites', (
+    tester,
+  ) async {
+    await _openEepsites(tester, const Size(1280, 900));
+    tester.view.physicalSize = const Size(1280, 560);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('inspector-tab-files')), findsNothing);
+    expect(find.byKey(const Key('site-more-field-notes')), findsNothing);
+    expect(find.byKey(const Key('open-folder-field-notes')), findsOneWidget);
+    expect(find.byTooltip('Open folder'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const Key('filter-proxy')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('site-row-chibisafe')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('open-folder-chibisafe')), findsNothing);
+    expect(find.byTooltip('Open folder'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('site studio has no RenderFlex overflow at common widths', (
     tester,
   ) async {
@@ -94,9 +134,13 @@ void main() {
     ]) {
       await _openEepsites(tester, size);
       expect(tester.takeException(), isNull);
-      await tester.tap(find.byKey(const Key('inspector-tab-files')));
+      expect(find.byKey(const Key('inspector-tab-files')), findsNothing);
+      await tester.tap(find.byKey(const Key('inspector-tab-logs')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const Key('inspector-tab-domain')));
+      await tester.pump();
       expect(tester.takeException(), isNull);
       await tester.tap(find.byKey(const Key('inspector-tab-settings')));
       await tester.pump();

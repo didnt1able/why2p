@@ -18,7 +18,7 @@ Target desktop: Bazzite / Fedora Atomic (x86_64, KDE Wayland with X11 fallback).
 - `i2pd.conf` and `tunnels.conf` editors, including raw advanced editing. Tunnel Apply enables or disables a tunnel, keeps a disabled tunnel out of the file i2pd loads, and reloads the router
 - Address book, subscriptions, local `.i2p` hosts, confirmed delete, and a curated `.i2p` directory
 - A new launch replaces an already running I2P Desktop: it stops the previous app, backend, and managed router, then starts this one
-- Eepsite Studio with templates, multi-file editing, live preview, hit stats, and `.i2p` registration helper
+- Eepsite Studio with starter templates, hit stats, and `.i2p` registration helper
 - Reverse-proxy eepsites can rewrite Host/Origin/Referer so local apps accept I2P logins
 - `.dat` destination key management
 - HTTP / SOCKS5 / SAM / I2CP / BOB / I2PControl / web console toggles
