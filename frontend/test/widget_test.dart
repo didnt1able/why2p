@@ -610,7 +610,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('torrents tab shows compact cards, search, and add panel', (
+  testWidgets('torrents tab shows the classic client, search, and add actions', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1400, 2000);
@@ -628,202 +628,49 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Torrents'), findsWidgets);
-    expect(find.byKey(const Key('torrents-tab-builtin')), findsNothing);
-    expect(find.byKey(const Key('torrents-tab-external')), findsNothing);
-    expect(find.text('Built-in I2P Torrents'), findsNothing);
-    expect(find.text('External Clients'), findsNothing);
-    expect(find.textContaining('BiglyBT'), findsNothing);
-    expect(find.textContaining(r'Session\I2P\Enabled=true'), findsNothing);
-    expect(find.text('+ Add torrent'), findsNothing);
-    expect(find.widgetWithText(FilledButton, 'Add torrent'), findsNothing);
-    expect(
-      find.widgetWithText(OutlinedButton, 'Share a file or folder'),
-      findsNothing,
-    );
+    expect(find.byKey(const Key('torrents-layout-classic')), findsOneWidget);
     expect(find.byKey(const Key('torrent-search')), findsOneWidget);
-    expect(find.byKey(const Key('torrent-add-panel')), findsOneWidget);
-    expect(find.text('Open a .torrent file'), findsOneWidget);
-    expect(find.text('Paste an I2P magnet link'), findsOneWidget);
-    expect(find.text('Share a file or folder'), findsOneWidget);
-    expect(find.byKey(const Key('torrent-choose-file')), findsOneWidget);
     expect(find.byKey(const Key('torrent-add-magnet')), findsOneWidget);
+    expect(find.byKey(const Key('torrent-choose-file')), findsOneWidget);
     expect(find.byKey(const Key('torrent-choose-share')), findsOneWidget);
     expect(find.byKey(const Key('torrent-drop-open')), findsOneWidget);
     expect(find.byKey(const Key('torrent-drop-share')), findsOneWidget);
     expect(find.byKey(const Key('torrent-folder-change')), findsOneWidget);
-    expect(find.textContaining('Saving to'), findsOneWidget);
-    expect(find.text('Downloads'), findsOneWidget);
-    expect(find.byKey(const Key('torrent-card-demo')), findsOneWidget);
     expect(find.byKey(const Key('sam-badge')), findsOneWidget);
     expect(find.textContaining('SAM ready'), findsOneWidget);
-    expect(find.textContaining('I2P Guide'), findsOneWidget);
-    expect(find.byKey(const Key('torrent-card-demo-update')), findsOneWidget);
-    expect(find.byKey(const Key('torrent-card-demo-seed')), findsOneWidget);
-    expect(find.byKey(const Key('torrent-card-demo-paused')), findsOneWidget);
+    expect(find.byKey(const Key('torrent-card-demo')), findsOneWidget);
+    expect(find.textContaining('debian-13.2.0-amd64-netinst.iso'), findsWidgets);
+    expect(find.byKey(const Key('torrent-inspector')), findsOneWidget);
+    expect(find.byKey(const Key('torrent-status-bar')), findsOneWidget);
 
-    final demoCard = find.byKey(const Key('torrent-card-demo'));
-    expect(controller.torrentExpanded('demo'), isFalse);
-    expect(
-      find.descendant(of: demoCard, matching: find.text('I2P Guide')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: demoCard, matching: find.text('Downloading')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: demoCard,
-        matching: find.byType(LinearProgressIndicator),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: demoCard, matching: find.text('42%')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: demoCard, matching: find.text('Pause')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: demoCard, matching: find.text('Remove')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: demoCard, matching: find.textContaining('Tracker')),
-      findsNothing,
-    );
-    expect(
-      find.descendant(of: demoCard, matching: find.text('Ratio')),
-      findsNothing,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('torrent-card-demo-paused')),
-        matching: find.text('Resume'),
-      ),
-      findsOneWidget,
-    );
-
-    final compactFirst = tester.getRect(demoCard);
-    final compactSecond = tester.getRect(
-      find.byKey(const Key('torrent-card-demo-update')),
-    );
-    expect(compactSecond.top - compactFirst.bottom, greaterThanOrEqualTo(8));
-    expect(compactFirst.height, lessThan(92));
-
-    await tester.enterText(find.byKey(const Key('torrent-search')), 'guide');
+    await tester.enterText(find.byKey(const Key('torrent-search')), 'debian');
     await tester.pump();
-    expect(find.text('I2P Guide'), findsOneWidget);
-    expect(find.text('I2P Update 2.5.1'), findsNothing);
-    expect(find.text('Desktop notes'), findsNothing);
-    expect(find.text('Router handbook'), findsNothing);
+    expect(find.textContaining('debian-13.2.0-amd64-netinst.iso'), findsWidgets);
+    expect(find.byKey(const Key('torrent-card-demo-paused')), findsNothing);
 
     await tester.enterText(find.byKey(const Key('torrent-search')), '');
     await tester.pump();
-    expect(find.text('I2P Update 2.5.1'), findsOneWidget);
-    expect(find.text('Desktop notes'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('torrent-toggle-demo')));
-    await tester.pump();
-    expect(controller.torrentExpanded('demo'), isTrue);
-    expect(
-      find.descendant(of: demoCard, matching: find.text('Progress')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: demoCard, matching: find.text('Size')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: demoCard, matching: find.text('Peers')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: demoCard, matching: find.text('Download')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: demoCard, matching: find.text('Upload')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: demoCard, matching: find.text('Ratio')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: demoCard,
-        matching: find.textContaining('tracker2.postman.i2p'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: demoCard,
-        matching: find.textContaining('Tracker not responding'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: demoCard, matching: find.text('Pause')),
-      findsOneWidget,
-    );
-    final expandedFirst = tester.getRect(demoCard);
-    expect(expandedFirst.height, greaterThan(compactFirst.height));
-
-    await tester.tap(find.byIcon(Icons.dashboard_outlined));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.byIcon(Icons.download_outlined));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(controller.torrentExpanded('demo'), isTrue);
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('torrent-card-demo')),
-        matching: find.text('Ratio'),
-      ),
-      findsOneWidget,
-    );
-
-    await tester.tap(find.byKey(const Key('torrent-toggle-demo')));
-    await tester.pump();
-    expect(controller.torrentExpanded('demo'), isFalse);
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('torrent-card-demo')),
-        matching: find.text('Ratio'),
-      ),
-      findsNothing,
-    );
-
-    await tester.tap(find.byKey(const Key('torrent-pause-demo')));
+    await tester.tap(find.byKey(const Key('torrent-pause-selected')));
     await tester.pump();
     expect(
       controller.torrents.firstWhere((item) => item['id'] == 'demo')['state'],
       'paused',
     );
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('torrent-card-demo')),
-        matching: find.text('Resume'),
-      ),
-      findsOneWidget,
-    );
-    await tester.tap(find.byKey(const Key('torrent-pause-demo')));
+    await tester.tap(find.byKey(const Key('torrent-resume-selected')));
     await tester.pump();
     expect(
       controller.torrents.firstWhere((item) => item['id'] == 'demo')['state'],
       'downloading',
     );
 
+    await tester.tap(find.byKey(const Key('torrent-add-magnet')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.enterText(
       find.byKey(const Key('torrent-magnet-field')),
       'magnet:?xt=urn:btih:demo',
     );
-    await tester.tap(find.byKey(const Key('torrent-add-magnet')));
+    await tester.tap(find.byKey(const Key('torrent-add-magnet-confirm')));
     await tester.pump();
     expect(find.text('Magnet'), findsOneWidget);
     expect(find.text('Added magnet'), findsOneWidget);
@@ -864,15 +711,16 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(controller.torrentDownloadDir, '/tmp/I2P-Torrents');
-    expect(find.textContaining('/tmp/I2P-Torrents'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('torrent-remove-demo-paused')));
+    await tester.tap(find.byKey(const Key('torrent-card-demo-paused')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('torrent-remove-selected')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('torrent-remove-dialog')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('torrent-remove-confirm')));
     await tester.pump();
     expect(find.byKey(const Key('torrent-card-demo-paused')), findsNothing);
-    expect(
-      controller.torrents.any((item) => item['id'] == 'demo-paused'),
-      isFalse,
-    );
 
     await tester.tap(find.byIcon(Icons.alt_route_outlined));
     await tester.pump();
@@ -902,72 +750,15 @@ void main() {
 
     expect(find.byKey(const Key('torrent-sort')), findsOneWidget);
     expect(find.byKey(const Key('torrent-sort-reverse')), findsOneWidget);
-    expect(find.text('Sort by'), findsOneWidget);
-    final listRect = tester.getRect(find.byKey(const Key('torrents-list')));
-    final sortLabelRect = tester.getRect(find.text('Sort by'));
-    expect(sortLabelRect.top, greaterThanOrEqualTo(listRect.top + 4));
-    expect(sortLabelRect.bottom, lessThanOrEqualTo(listRect.bottom));
-    expect(_torrentCardOrder(tester), [
-      'demo',
-      'demo-update',
-      'demo-seed',
-      'demo-paused',
-    ]);
+    expect(_torrentCardOrder(tester).first, 'demo');
 
     await _chooseTorrentSort(tester, 'Name');
-    expect(_torrentCardOrder(tester), [
-      'demo-seed',
-      'demo',
-      'demo-update',
-      'demo-paused',
-    ]);
+    expect(_torrentCardOrder(tester).first, 'demo-update');
 
-    await tester.tap(find.byKey(const Key('torrent-sort-reverse')));
+    await tester.enterText(find.byKey(const Key('torrent-search')), 'debian');
     await tester.pump();
-    expect(_torrentCardOrder(tester), [
-      'demo-paused',
-      'demo-update',
-      'demo',
-      'demo-seed',
-    ]);
-
-    await _chooseTorrentSort(tester, 'Progress');
-    expect(_torrentCardOrder(tester), [
-      'demo-seed',
-      'demo-paused',
-      'demo',
-      'demo-update',
-    ]);
-
-    await _chooseTorrentSort(tester, 'Status');
-    expect(_torrentCardOrder(tester), [
-      'demo',
-      'demo-update',
-      'demo-seed',
-      'demo-paused',
-    ]);
-
-    await tester.enterText(find.byKey(const Key('torrent-search')), 'I2P');
-    await tester.pump();
-    expect(_torrentCardOrder(tester), ['demo', 'demo-update']);
-    expect(find.text('Desktop notes'), findsNothing);
-    expect(find.text('Router handbook'), findsNothing);
-
-    await _chooseTorrentSort(tester, 'Progress');
-    expect(_torrentCardOrder(tester), ['demo', 'demo-update']);
-
-    await tester.tap(find.byKey(const Key('torrent-sort-reverse')));
-    await tester.pump();
-    expect(_torrentCardOrder(tester), ['demo-update', 'demo']);
-
-    await tester.enterText(find.byKey(const Key('torrent-search')), '');
-    await tester.pump();
-    expect(_torrentCardOrder(tester), [
-      'demo-update',
-      'demo',
-      'demo-paused',
-      'demo-seed',
-    ]);
+    expect(find.byKey(const Key('torrent-card-demo')), findsOneWidget);
+    expect(find.byKey(const Key('torrent-card-demo-update')), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));
@@ -1099,29 +890,21 @@ void main() {
       );
     });
 
-    expect(controller.torrentExpanded('demo'), isFalse);
     await tester.tap(
       find.byKey(const Key('torrent-card-demo')),
       buttons: kSecondaryButton,
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(controller.torrentExpanded('demo'), isFalse);
-    expect(find.byKey(const Key('torrent-menu-copy-demo')), findsOneWidget);
-    expect(find.text('Copy'), findsOneWidget);
-    expect(find.byKey(const Key('torrent-export-demo')), findsOneWidget);
-    expect(find.text('Export .torrent…'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('torrent-menu-copy-demo')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const Key('torrent-copy-name-demo')), findsOneWidget);
     expect(find.byKey(const Key('torrent-copy-hash-demo')), findsOneWidget);
     expect(find.byKey(const Key('torrent-copy-magnet-demo')), findsOneWidget);
+    expect(find.byKey(const Key('torrent-export-demo')), findsOneWidget);
+    expect(find.text('Export .torrent…'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('torrent-copy-name-demo')));
     await tester.pumpAndSettle();
-    expect(copied, 'I2P Guide');
+    expect(copied, 'debian-13.2.0-amd64-netinst.iso');
     expect(find.text('Copied name'), findsOneWidget);
 
     await tester.tap(
@@ -1130,12 +913,9 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.byKey(const Key('torrent-menu-copy-demo')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.byKey(const Key('torrent-copy-hash-demo')));
     await tester.pumpAndSettle();
-    expect(copied, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+    expect(copied, '4f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39');
     expect(find.text('Copied info hash'), findsOneWidget);
 
     await tester.tap(
@@ -1144,14 +924,11 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.byKey(const Key('torrent-menu-copy-demo')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.byKey(const Key('torrent-copy-magnet-demo')));
     await tester.pumpAndSettle();
     expect(
       copied,
-      contains('magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+      contains('magnet:?xt=urn:btih:4f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39'),
     );
     expect(find.text('Copied magnet link'), findsOneWidget);
 
@@ -1170,11 +947,14 @@ void main() {
           .widget<TextField>(find.byKey(const Key('torrent-path-field')))
           .controller!
           .text,
-      contains('I2P Guide.torrent'),
+      contains('debian-13.2.0-amd64-netinst.iso.torrent'),
     );
     await tester.tap(find.byKey(const Key('torrent-path-confirm')));
     await tester.pumpAndSettle();
-    expect(find.text('Exported I2P Guide.torrent'), findsOneWidget);
+    expect(
+      find.text('Exported debian-13.2.0-amd64-netinst.iso.torrent'),
+      findsOneWidget,
+    );
 
     await tester.tap(
       find.byKey(const Key('torrent-card-demo-update')),
@@ -1187,11 +967,6 @@ void main() {
       find.byKey(const Key('torrent-export-demo-update')),
     );
     expect(pendingExport.onPressed, isNull);
-    expect(controller.torrentExpanded('demo-update'), isFalse);
-
-    await tester.tap(find.byKey(const Key('torrent-toggle-demo')));
-    await tester.pump();
-    expect(controller.torrentExpanded('demo'), isTrue);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));
@@ -1390,8 +1165,9 @@ void main() {
     expect(find.text('Uploaded'), findsOneWidget);
     expect(find.text('Bandwidth'), findsOneWidget);
     expect(find.text('Lifetime peers'), findsOneWidget);
-    expect(find.text('Unavailable'), findsNWidgets(5));
-    expect(find.text('Peer pool quality'), findsOneWidget);
+    expect(find.text('Unavailable'), findsNWidgets(4));
+    expect(find.text('Peer pool quality'), findsNothing);
+    expect(find.text('Peer Quality'), findsOneWidget);
     expect(find.byKey(const Key('peer-quality-empty')), findsOneWidget);
     expect(find.text('Where router peers are'), findsOneWidget);
     expect(

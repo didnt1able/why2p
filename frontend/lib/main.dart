@@ -13,6 +13,9 @@ Future<void> main() async {
   final controller = AppController(demo: demo);
   runApp(I2pdDesktopApp(controller: controller));
   await controller.boot();
+  if (demo) {
+    controller.setTheme(ThemeMode.dark);
+  }
 }
 
 class I2pdDesktopApp extends StatefulWidget {

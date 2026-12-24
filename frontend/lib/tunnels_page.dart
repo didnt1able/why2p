@@ -459,7 +459,7 @@ class _TunnelsPageState extends State<TunnelsPage> {
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final stacked = constraints.maxWidth < 980;
+                final stacked = constraints.maxWidth < 820;
                 final master = _MasterPane(
                   controller: controller,
                   filter: _filter,
@@ -542,7 +542,10 @@ class _TunnelsPageState extends State<TunnelsPage> {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SizedBox(width: 420, child: master),
+                    SizedBox(
+                      width: constraints.maxWidth < 1100 ? 320 : 420,
+                      child: master,
+                    ),
                     const SizedBox(width: 16),
                     Expanded(child: detail),
                   ],

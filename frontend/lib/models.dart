@@ -561,6 +561,7 @@ class DesktopSettings {
     this.themeMode = 'system',
     this.natpmp = false,
     this.natpmpGateway = '',
+    this.torrentsLayout = 'classic',
   });
   bool minimizeToTray;
   bool notifications;
@@ -569,6 +570,7 @@ class DesktopSettings {
   String themeMode;
   bool natpmp;
   String natpmpGateway;
+  String torrentsLayout;
   factory DesktopSettings.fromJson(Map<String, dynamic>? json) {
     json ??= {};
     return DesktopSettings(
@@ -579,6 +581,7 @@ class DesktopSettings {
       themeMode: '${json['themeMode'] ?? 'system'}',
       natpmp: json['natpmp'] == true,
       natpmpGateway: '${json['natpmpGateway'] ?? ''}',
+      torrentsLayout: '${json['torrentsLayout'] ?? 'classic'}',
     );
   }
   Map<String, dynamic> toJson() => {
@@ -589,6 +592,7 @@ class DesktopSettings {
     'themeMode': themeMode,
     'natpmp': natpmp,
     'natpmpGateway': natpmpGateway,
+    'torrentsLayout': torrentsLayout,
   };
 }
 
@@ -1202,6 +1206,106 @@ class PeerQualitySnapshot {
 
   factory PeerQualitySnapshot.empty([String reason = '']) => PeerQualitySnapshot(
     summary: PeerQualitySummary(available: false, reason: reason),
+  );
+}
+
+class UpdateStatus {
+  UpdateStatus({
+    this.currentVersion = '',
+    this.latestVersion = '',
+    this.updateAvailable = false,
+    this.releaseName = '',
+    this.releaseUrl = '',
+    this.releaseNotes = '',
+    this.publishedAt = '',
+    this.assetName = '',
+    this.assetUrl = '',
+    this.assetSize = 0,
+    this.assetSha256 = '',
+    this.appImagePath = '',
+    this.canSelfUpdate = false,
+    this.state = 'idle',
+    this.downloadedBytes = 0,
+    this.totalBytes = 0,
+    this.error = '',
+  });
+
+  final String currentVersion;
+  final String latestVersion;
+  final bool updateAvailable;
+  final String releaseName;
+  final String releaseUrl;
+  final String releaseNotes;
+  final String publishedAt;
+  final String assetName;
+  final String assetUrl;
+  final int assetSize;
+  final String assetSha256;
+  final String appImagePath;
+  final bool canSelfUpdate;
+  final String state;
+  final int downloadedBytes;
+  final int totalBytes;
+  final String error;
+
+  bool get busy =>
+      state == 'checking' || state == 'downloading' || state == 'verifying';
+
+  double? get progress {
+    if (totalBytes <= 0) return null;
+    return (downloadedBytes / totalBytes).clamp(0, 1);
+  }
+
+  String get pillLabel {
+    switch (state) {
+      case 'checking':
+        return 'Checking…';
+      case 'available':
+        return 'Update available';
+      case 'up_to_date':
+        return 'Up to date';
+      case 'downloading':
+        return 'Downloading…';
+      case 'verifying':
+        return 'Verifying…';
+      case 'ready_to_restart':
+        return 'Ready to restart';
+      case 'error':
+        return 'Check failed';
+      default:
+        return 'Not checked';
+    }
+  }
+
+  factory UpdateStatus.fromJson(Map<String, dynamic>? json) {
+    json ??= {};
+    return UpdateStatus(
+      currentVersion: '${json['currentVersion'] ?? ''}',
+      latestVersion: '${json['latestVersion'] ?? ''}',
+      updateAvailable: json['updateAvailable'] == true,
+      releaseName: '${json['releaseName'] ?? ''}',
+      releaseUrl: '${json['releaseUrl'] ?? ''}',
+      releaseNotes: '${json['releaseNotes'] ?? ''}',
+      publishedAt: '${json['publishedAt'] ?? ''}',
+      assetName: '${json['assetName'] ?? ''}',
+      assetUrl: '${json['assetUrl'] ?? ''}',
+      assetSize: _asInt(json['assetSize']),
+      assetSha256: '${json['assetSha256'] ?? ''}',
+      appImagePath: '${json['appImagePath'] ?? ''}',
+      canSelfUpdate: json['canSelfUpdate'] == true,
+      state: '${json['state'] ?? 'idle'}',
+      downloadedBytes: _asInt(json['downloadedBytes']),
+      totalBytes: _asInt(json['totalBytes']),
+      error: '${json['error'] ?? ''}',
+    );
+  }
+
+  factory UpdateStatus.demoUpToDate() => UpdateStatus(
+    currentVersion: 'v0.2.1',
+    latestVersion: 'v0.2.1',
+    releaseName: 'v0.2.1',
+    releaseUrl: 'https://github.com/didnt1able/why2p/releases/tag/v0.2.1',
+    state: 'up_to_date',
   );
 }
 

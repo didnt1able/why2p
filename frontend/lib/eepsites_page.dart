@@ -174,9 +174,13 @@ class _EepsitesPageState extends State<EepsitesPage> {
                     ? const Center(child: Text('Select an eepsite to inspect.'))
                     : _inspector(selected);
                 if (stacked) {
+                  final masterHeight = (constraints.maxHeight * 0.40).clamp(
+                    200.0,
+                    260.0,
+                  );
                   return Column(
                     children: [
-                      SizedBox(height: 340, child: master),
+                      SizedBox(height: masterHeight, child: master),
                       const SizedBox(height: 12),
                       Expanded(child: detail),
                     ],
@@ -205,63 +209,78 @@ class _EepsitesPageState extends State<EepsitesPage> {
     final running = c.eepsites.where((s) => s.running).length;
     final staticCount = c.eepsites.where((s) => s.mode == 'static').length;
     final proxyCount = c.eepsites.where((s) => s.mode == 'proxy').length;
-    return Column(
-      children: [
-        TextField(
-          key: const Key('eepsite-search'),
-          controller: search,
-          decoration: const InputDecoration(
-            prefixIcon: Icon(Icons.search),
-            hintText: 'Search eepsites or .b32.i2p',
-            isDense: true,
-          ),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final tight = constraints.maxHeight < 230;
+        return Column(
           children: [
-            _filterChip('all', 'All ${c.eepsites.length}'),
-            _filterChip('running', 'Running $running'),
-            _filterChip('static', 'Static $staticCount'),
-            _filterChip('proxy', 'Proxy $proxyCount'),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Expanded(
-          child: sites.isEmpty
-              ? const Center(child: Text('No eepsites match this filter.'))
-              : ListView.separated(
-                  itemCount: sites.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, i) => _siteCard(sites[i]),
-                ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            OutlinedButton.icon(
-              key: const Key('destination-keys'),
-              onPressed: () => _openKeys(context),
-              icon: const Icon(Icons.vpn_key_outlined, size: 18),
-              label: Text('Keys  ${c.keys.length}'),
+            TextField(
+              key: const Key('eepsite-search'),
+              controller: search,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Search eepsites or .b32.i2p',
+                isDense: true,
+              ),
             ),
-            DropdownButton<String>(
-              key: const Key('eepsite-sort'),
-              value: sort,
-              items: const [
-                DropdownMenuItem(value: 'activity', child: Text('Sort: Activity')),
-                DropdownMenuItem(value: 'name', child: Text('Sort: Name')),
-                DropdownMenuItem(value: 'status', child: Text('Sort: Status')),
-              ],
-              onChanged: (v) => setState(() => sort = v ?? 'activity'),
+            if (!tight) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _filterChip('all', 'All ${c.eepsites.length}'),
+                  _filterChip('running', 'Running $running'),
+                  _filterChip('static', 'Static $staticCount'),
+                  _filterChip('proxy', 'Proxy $proxyCount'),
+                ],
+              ),
+            ],
+            const SizedBox(height: 10),
+            Expanded(
+              child: sites.isEmpty
+                  ? const Center(child: Text('No eepsites match this filter.'))
+                  : ListView.separated(
+                      itemCount: sites.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, i) => _siteCard(sites[i]),
+                    ),
             ),
+            if (!tight) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  OutlinedButton.icon(
+                    key: const Key('destination-keys'),
+                    onPressed: () => _openKeys(context),
+                    icon: const Icon(Icons.vpn_key_outlined, size: 18),
+                    label: Text('Keys  ${c.keys.length}'),
+                  ),
+                  DropdownButton<String>(
+                    key: const Key('eepsite-sort'),
+                    value: sort,
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'activity',
+                        child: Text('Sort: Activity'),
+                      ),
+                      DropdownMenuItem(value: 'name', child: Text('Sort: Name')),
+                      DropdownMenuItem(
+                        value: 'status',
+                        child: Text('Sort: Status'),
+                      ),
+                    ],
+                    onChanged: (v) => setState(() => sort = v ?? 'activity'),
+                  ),
+                ],
+              ),
+            ],
           ],
-        ),
-      ],
+        );
+      },
     );
   }
 
@@ -378,16 +397,26 @@ class _EepsitesPageState extends State<EepsitesPage> {
     return Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-        child: Column(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compact = constraints.maxHeight < 420;
+            return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _inspectorHeader(site),
+            _inspectorHeader(site, compact: compact),
+            if (!compact) ...[
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                if (site.b32.isNotEmpty) CopyChip(label: 'b32', value: site.b32),
+                if (site.b32.isNotEmpty)
+                  CopyChip(
+                    label: 'b32',
+                    value: site.b32.length > 22
+                        ? '${site.b32.substring(0, 22)}…'
+                        : site.b32,
+                  ),
                 if (site.localPort > 0)
                   CopyChip(
                     label: 'Local',
@@ -395,21 +424,38 @@ class _EepsitesPageState extends State<EepsitesPage> {
                   ),
               ],
             ),
+            ],
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                _tabChip(0, 'Overview', 'inspector-tab-overview'),
-                _tabChip(1, 'Files & Deploy', 'inspector-tab-files'),
-                _tabChip(2, 'Access Logs', 'inspector-tab-logs'),
-                _tabChip(3, 'Domain & Keys', 'inspector-tab-domain'),
-                _tabChip(4, 'Settings', 'inspector-tab-settings'),
-              ],
-            ),
+            if (compact)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _tabChip(0, 'Overview', 'inspector-tab-overview'),
+                    _tabChip(1, 'Files', 'inspector-tab-files'),
+                    _tabChip(2, 'Logs', 'inspector-tab-logs'),
+                    _tabChip(3, 'Domain', 'inspector-tab-domain'),
+                    _tabChip(4, 'Settings', 'inspector-tab-settings'),
+                  ],
+                ),
+              )
+            else
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _tabChip(0, 'Overview', 'inspector-tab-overview'),
+                  _tabChip(1, 'Files & Deploy', 'inspector-tab-files'),
+                  _tabChip(2, 'Access Logs', 'inspector-tab-logs'),
+                  _tabChip(3, 'Domain & Keys', 'inspector-tab-domain'),
+                  _tabChip(4, 'Settings', 'inspector-tab-settings'),
+                ],
+              ),
             const Divider(height: 18),
             Expanded(child: _tabBody(site, stats)),
           ],
+            );
+          },
         ),
       ),
     );
@@ -427,7 +473,36 @@ class _EepsitesPageState extends State<EepsitesPage> {
     );
   }
 
-  Widget _inspectorHeader(Eepsite site) {
+  Widget _inspectorHeader(Eepsite site, {bool compact = false}) {
+    if (compact) {
+      return Row(
+        children: [
+          Expanded(
+            child: Text(
+              site.name,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+          OutlinedButton(
+            key: Key('toggle-${site.id}'),
+            onPressed: () => c.setEepsiteRunning(site.id, !site.running),
+            child: Text(site.running ? 'Stop' : 'Start'),
+          ),
+          IconButton(
+            tooltip: 'Restart',
+            onPressed: () => c.rebuildEepsite(site.id),
+            icon: const Icon(Icons.refresh),
+          ),
+          IconButton(
+            key: Key('delete-site-${site.id}'),
+            tooltip: 'Delete',
+            onPressed: () => _confirmDeleteSite(site),
+            icon: const Icon(Icons.delete_outline),
+          ),
+        ],
+      );
+    }
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -445,7 +520,7 @@ class _EepsitesPageState extends State<EepsitesPage> {
                   (api) => api.launchBrowser(url: 'http://${site.b32}/'),
                 ),
           icon: const Icon(Icons.open_in_browser, size: 18),
-          label: const Text('Open in I2P Browser'),
+          label: const Text('Open'),
         ),
         OutlinedButton(
           key: Key('toggle-${site.id}'),

@@ -13,6 +13,7 @@ Target desktop: Bazzite / Fedora Atomic (x86_64, KDE Wayland with X11 fallback).
 - Optional NAT-PMP auto-sync for VPN port forwarding, off unless you turn it on. It binds to the VPN address, derives a point-to-point gateway when the route has no via, and renews the UDP and TCP mapping
 - System tray with minimize-to-tray, desktop notifications, and start-on-login
 - Accent colors and Light/Dark/System themes
+- Settings updater that checks GitHub Releases and can replace a writable AppImage in place
 - Network interface picker, performance presets, VPN route diagnostics, and NAT reachability
 - `i2pd.conf` and `tunnels.conf` editors, including raw advanced editing. Tunnel Apply enables or disables a tunnel, keeps a disabled tunnel out of the file i2pd loads, and reloads the router
 - Address book, subscriptions, local `.i2p` hosts, confirmed delete, and a curated `.i2p` directory
@@ -41,6 +42,8 @@ The script writes `dist/I2PD-Desktop-x86_64.AppImage`.
 Pushes to `main`, pull requests, and manual runs build the Linux x86_64 AppImage with `scripts/build_appimage.sh` and upload `I2PD-Desktop-x86_64.AppImage` as a workflow artifact. Download it from the GitHub Actions run.
 
 Version tags named `v*` also attach that AppImage to the GitHub Release for the tag.
+
+Pinned builder versions live in `packaging/versions.env` (`i2pd`, Go, Flutter, GeoIP month). A weekly scheduled workflow checks upstream releases and, when a major update lands, records the new pins, runs `go test -race ./...`, `flutter analyze`, and `flutter test`, rebuilds the AppImage, and opens or updates the `chore/scheduled-package-updates` pull request. Trigger the same check manually with **Scheduled package update** and optional `force_rebuild`.
 
 ## Test
 

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'app_controller.dart';
@@ -50,6 +52,7 @@ class _SettingsPageState extends State<SettingsPage> {
   final servicesKey = GlobalKey();
   String? backupStatus;
   bool socksOutEnabled = false;
+  bool _notesOpen = false;
   late Map<String, _ServiceDraft> drafts;
   String _savedFingerprint = '';
 
@@ -73,6 +76,11 @@ class _SettingsPageState extends State<SettingsPage> {
     super.initState();
     _loadFromSaved();
     widget.controller.addListener(_onController);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (widget.controller.updateStatus.state == 'idle') {
+        widget.controller.checkForUpdates();
+      }
+    });
     if (widget.focusServices) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToServices());
     }
@@ -234,7 +242,7 @@ class _SettingsPageState extends State<SettingsPage> {
         children: [
           LayoutBuilder(
             builder: (context, constraints) {
-              final stacked = constraints.maxWidth < 1080;
+              final stacked = constraints.maxWidth < 820;
               final left = Column(
                 children: [
                   _servicesCard(),
@@ -244,6 +252,8 @@ class _SettingsPageState extends State<SettingsPage> {
               );
               final right = Column(
                 children: [
+                  _updatesCard(c),
+                  const SizedBox(height: 12),
                   _appearanceCard(c),
                   const SizedBox(height: 12),
                   _behaviourCard(c, s),
@@ -449,6 +459,227 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  Widget _updatesCard(AppController c) {
+    final u = c.updateStatus;
+    final checking = u.state == 'checking';
+    final downloading = u.state == 'downloading' || u.state == 'verifying';
+    return Card(
+      key: const Key('updates-card'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Updates',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                _updatePill(u),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Check GitHub Releases and replace this AppImage in place.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Current version',
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              u.currentVersion.trim().isEmpty ? 'dev' : u.currentVersion,
+              key: const Key('updates-current-version'),
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            if (u.state == 'available' ||
+                u.state == 'downloading' ||
+                u.state == 'verifying' ||
+                u.state == 'ready_to_restart') ...[
+              const SizedBox(height: 12),
+              Text(
+                u.latestVersion.isEmpty
+                    ? 'A newer release is available.'
+                    : 'Latest release ${u.latestVersion}',
+                key: const Key('updates-latest-version'),
+              ),
+              if (u.assetSize > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    '${u.assetName.isEmpty ? 'I2PD-Desktop-x86_64.AppImage' : u.assetName} · ${formatBytes(u.assetSize)}',
+                    key: const Key('updates-asset-size'),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              if (u.releaseNotes.trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                InkWell(
+                  key: const Key('updates-notes-toggle'),
+                  onTap: () => setState(() => _notesOpen = !_notesOpen),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _notesOpen ? Icons.expand_less : Icons.expand_more,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 4),
+                      const Text('Release notes'),
+                    ],
+                  ),
+                ),
+                if (_notesOpen)
+                  Container(
+                    key: const Key('updates-notes'),
+                    margin: const EdgeInsets.only(top: 8),
+                    constraints: const BoxConstraints(maxHeight: 140),
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: SingleChildScrollView(
+                      child: Text(
+                        u.releaseNotes.trim(),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ),
+              ],
+            ],
+            if (downloading) ...[
+              const SizedBox(height: 12),
+              LinearProgressIndicator(
+                key: const Key('updates-progress'),
+                value: u.progress,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _progressLabel(u),
+                key: const Key('updates-progress-label'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+            if (u.state == 'ready_to_restart') ...[
+              const SizedBox(height: 12),
+              Text(
+                'The new AppImage is in place. Restart I2P Desktop to finish.',
+                key: const Key('updates-restart-note'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+            if (!u.canSelfUpdate &&
+                (u.state == 'available' || u.updateAvailable)) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Self-update is available when I2P Desktop is running from a writable AppImage.',
+                key: const Key('updates-appimage-note'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+            if ((u.state == 'error' && u.error.trim().isNotEmpty) ||
+                (c.error ?? '').contains('/v1/update/')) ...[
+              const SizedBox(height: 8),
+              Text(
+                u.error.trim().isNotEmpty ? u.error : c.error!,
+                key: const Key('updates-error'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton(
+                  key: const Key('updates-check'),
+                  onPressed: checking || downloading
+                      ? null
+                      : () => c.checkForUpdates(),
+                  child: Text(checking ? 'Checking…' : 'Check for updates'),
+                ),
+                if (u.state == 'available' && u.canSelfUpdate)
+                  FilledButton(
+                    key: const Key('updates-install'),
+                    onPressed: () => c.installUpdate(),
+                    child: const Text('Download & install'),
+                  ),
+                if (u.state == 'available' && !u.canSelfUpdate)
+                  FilledButton(
+                    key: const Key('updates-open-release'),
+                    onPressed: u.releaseUrl.trim().isEmpty
+                        ? null
+                        : () => _openRelease(u.releaseUrl),
+                    child: const Text('Open release page'),
+                  ),
+                if (u.state == 'ready_to_restart')
+                  FilledButton(
+                    key: const Key('updates-restart'),
+                    onPressed: () => c.restartAfterUpdate(),
+                    child: const Text('Restart to apply update'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _updatePill(UpdateStatus u) {
+    final scheme = Theme.of(context).colorScheme;
+    Color fill = scheme.surfaceContainerHighest;
+    Color fg = scheme.onSurface;
+    switch (u.state) {
+      case 'up_to_date':
+        fill = ContrastPalette.establishedFill(context);
+        fg = ContrastPalette.establishedForeground(context);
+      case 'available':
+      case 'ready_to_restart':
+        fill = ContrastPalette.buildingFill(context);
+        fg = ContrastPalette.buildingForeground(context);
+      case 'error':
+        fill = ContrastPalette.warningFill(context);
+        fg = ContrastPalette.warningForeground(context);
+    }
+    return Container(
+      key: const Key('updates-status-pill'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(
+        u.pillLabel,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: fg),
+      ),
+    );
+  }
+
+  String _progressLabel(UpdateStatus u) {
+    if (u.state == 'verifying') return 'Verifying download…';
+    final done = formatBytes(u.downloadedBytes);
+    if (u.totalBytes > 0) {
+      final pct = ((u.downloadedBytes / u.totalBytes) * 100).clamp(0, 100);
+      return '$done / ${formatBytes(u.totalBytes)} · ${pct.toStringAsFixed(0)}%';
+    }
+    return done;
+  }
+
+  Future<void> _openRelease(String url) async {
+    try {
+      await Process.run('xdg-open', [url]);
+    } catch (_) {}
+  }
+
   Widget _appearanceCard(AppController c) {
     return Card(
       child: Padding(
@@ -471,6 +702,35 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
               selected: {c.themeMode},
               onSelectionChanged: (v) => c.setTheme(v.first),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Torrents layout',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Classic split, side inspector, or qBittorrent-style filter rail.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              key: const Key('torrents-layout-setting'),
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final option in const [
+                  ('classic', 'Classic split'),
+                  ('side', 'Side inspector'),
+                  ('rail', 'Filter rail'),
+                ])
+                  ChoiceChip(
+                    key: Key('torrents-layout-${option.$1}'),
+                    label: Text(option.$2),
+                    selected: c.torrentsLayout == option.$1,
+                    onSelected: (_) => c.setTorrentsLayout(option.$1),
+                  ),
+              ],
             ),
             const SizedBox(height: 16),
             Text(

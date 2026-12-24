@@ -41,75 +41,30 @@ class _MetricsPageState extends State<MetricsPage> {
 
     return PageFrame(
       title: 'Metrics',
-      subtitle:
-          'Lifetime traffic, tunnel health, peer quality, and where peers connect from.',
+      subtitle: 'Lifetime traffic, tunnel health, peer quality, and where peers connect from.',
       child: ListView(
         key: const Key('metrics-scroll'),
         children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 1100;
-              final cards = [
-                _MetricCard(
-                  key: const Key('metric-downloaded'),
-                  label: 'Downloaded',
-                  value: metrics.downloadedAvailable
-                      ? formatBytes(metrics.downloadedBytes)
-                      : 'Unavailable',
-                ),
-                _MetricCard(
-                  key: const Key('metric-uploaded'),
-                  label: 'Uploaded',
-                  value: metrics.uploadedAvailable
-                      ? formatBytes(metrics.uploadedBytes)
-                      : 'Unavailable',
-                ),
-                _MetricCard(
-                  key: const Key('metric-bandwidth'),
-                  label: 'Bandwidth',
-                  value: metrics.bandwidthAvailable
-                      ? formatBytes(metrics.bandwidthBytes)
-                      : 'Unavailable',
-                ),
-                _MetricCard(
-                  key: const Key('metric-peers'),
-                  label: 'Lifetime peers',
-                  value: metrics.lifetimePeersAvailable
-                      ? formatCount(metrics.lifetimePeers)
-                      : 'Unavailable',
-                ),
-                _PeerPoolQualityCard(
-                  summary: widget.controller.peerQuality.summary.available
-                      ? widget.controller.peerQuality.summary
-                      : metrics.peerQuality,
-                ),
-              ];
-              if (!wide) {
-                return Column(
-                  children: [
-                    for (var i = 0; i < cards.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 12),
-                      cards[i],
-                    ],
-                  ],
-                );
-              }
-              return Row(
-                children: [
-                  for (var i = 0; i < cards.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 12),
-                    Expanded(child: cards[i]),
-                  ],
-                ],
-              );
-            },
+          _MetricsKpiStrip(
+            downloaded: metrics.downloadedAvailable
+                ? formatBytes(metrics.downloadedBytes)
+                : 'Unavailable',
+            uploaded: metrics.uploadedAvailable
+                ? formatBytes(metrics.uploadedBytes)
+                : 'Unavailable',
+            bandwidth: metrics.bandwidthAvailable
+                ? formatBytes(metrics.bandwidthBytes)
+                : 'Unavailable',
+            lifetimePeers: metrics.lifetimePeersAvailable
+                ? formatCount(metrics.lifetimePeers)
+                : 'Unavailable',
           ),
           const SizedBox(height: 16),
           PeerQualitySection(controller: widget.controller),
           const SizedBox(height: 16),
           LayoutBuilder(
             builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 860;
+              final wide = constraints.maxWidth >= 760;
               final mapPanel = _MapPanel(
                 countries: countries,
                 available: countriesAvailable,
@@ -221,64 +176,86 @@ class _MetricsPageState extends State<MetricsPage> {
   }
 }
 
-class _PeerPoolQualityCard extends StatelessWidget {
-  const _PeerPoolQualityCard({required this.summary});
+const _kpiGap = 10.0;
+const _kpiMinCardWidth = 148.0;
 
-  final PeerQualitySummary summary;
+int metricsKpiColumns(double width) {
+  if (width >= _kpiMinCardWidth * 4 + _kpiGap * 3) return 4;
+  if (width >= _kpiMinCardWidth * 2 + _kpiGap) return 2;
+  return 1;
+}
+
+class _MetricsKpiStrip extends StatelessWidget {
+  const _MetricsKpiStrip({
+    required this.downloaded,
+    required this.uploaded,
+    required this.bandwidth,
+    required this.lifetimePeers,
+  });
+
+  final String downloaded;
+  final String uploaded;
+  final String bandwidth;
+  final String lifetimePeers;
 
   @override
   Widget build(BuildContext context) {
-    final ready = summary.available && summary.profiledPeers > 0;
-    return Card(
-      key: const Key('metric-peer-quality'),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Peer pool quality',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 8),
-            if (!ready)
-              Text(
-                summary.available ? 'Waiting' : 'Unavailable',
-                style: Theme.of(context).textTheme.headlineSmall,
-              )
-            else
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
+    final cards = [
+      _MetricCard(
+        key: const Key('metric-downloaded'),
+        label: 'Downloaded',
+        value: downloaded,
+      ),
+      _MetricCard(
+        key: const Key('metric-uploaded'),
+        label: 'Uploaded',
+        value: uploaded,
+      ),
+      _MetricCard(
+        key: const Key('metric-bandwidth'),
+        label: 'Bandwidth',
+        value: bandwidth,
+      ),
+      _MetricCard(
+        key: const Key('metric-peers'),
+        label: 'Lifetime peers',
+        value: lifetimePeers,
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = metricsKpiColumns(constraints.maxWidth);
+        final cardWidth = columns == 1
+            ? constraints.maxWidth
+            : (constraints.maxWidth - _kpiGap * (columns - 1)) / columns;
+        final rows = <Widget>[];
+        for (var i = 0; i < cards.length; i += columns) {
+          final end = math.min(i + columns, cards.length);
+          final slice = cards.sublist(i, end);
+          if (rows.isNotEmpty) {
+            rows.add(const SizedBox(height: _kpiGap));
+          }
+          rows.add(
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    '${summary.score}',
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(width: 6),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 2),
-                    child: Text(
-                      '/ 100',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    summary.rating,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: ContrastPalette.peerTier(
-                        context,
-                        summary.rating.toLowerCase(),
-                      ),
-                    ),
-                  ),
+                  for (var j = 0; j < slice.length; j++) ...[
+                    if (j > 0) const SizedBox(width: _kpiGap),
+                    SizedBox(width: cardWidth, child: slice[j]),
+                  ],
                 ],
               ),
-          ],
-        ),
-      ),
+            ),
+          );
+        }
+        return Column(
+          key: const Key('metrics-kpi-strip'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: rows,
+        );
+      },
     );
   }
 }
@@ -291,20 +268,41 @@ class _MetricCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Card(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text(
-              label,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+            SizedBox(
+              width: double.infinity,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
               ),
             ),
-            const SizedBox(height: 8),
-            Text(value, style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  style: theme.textTheme.headlineSmall,
+                ),
+              ),
+            ),
           ],
         ),
       ),

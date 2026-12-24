@@ -23,6 +23,10 @@
 /third_party/geoip/*.mmdb
 /third_party/geoip/*.mmdb.gz
 
+# Python
+__pycache__/
+*.pyc
+
 # Editor / OS
 .idea/
 .vscode/

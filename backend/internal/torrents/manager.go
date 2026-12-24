@@ -17,40 +17,67 @@ import (
 )
 
 type Record struct {
-	ID                string  `json:"id"`
-	Name              string  `json:"name"`
-	InfoHash          string  `json:"infoHash"`
-	Size              int64   `json:"size"`
-	Progress          float64 `json:"progress"`
-	DownSpeed         int64   `json:"downSpeed"`
-	UpSpeed           int64   `json:"upSpeed"`
-	Ratio             float64 `json:"ratio"`
-	Peers             int     `json:"peers"`
-	Tracker           string  `json:"tracker"`
-	State             string  `json:"state"`
-	Error             string  `json:"error,omitempty"`
-	SavePath          string  `json:"savePath"`
-	Private           bool    `json:"private"`
-	Magnet            string  `json:"magnet,omitempty"`
-	MetainfoAvailable bool    `json:"metainfoAvailable"`
+	ID                string   `json:"id"`
+	Name              string   `json:"name"`
+	InfoHash          string   `json:"infoHash"`
+	Size              int64    `json:"size"`
+	Progress          float64  `json:"progress"`
+	DownSpeed         int64    `json:"downSpeed"`
+	UpSpeed           int64    `json:"upSpeed"`
+	Ratio             float64  `json:"ratio"`
+	Peers             int      `json:"peers"`
+	Seeds             int      `json:"seeds"`
+	ETA               int64    `json:"eta"`
+	Availability      float64  `json:"availability"`
+	Tracker           string   `json:"tracker"`
+	State             string   `json:"state"`
+	Error             string   `json:"error,omitempty"`
+	SavePath          string   `json:"savePath"`
+	Private           bool     `json:"private"`
+	Magnet            string   `json:"magnet,omitempty"`
+	MetainfoAvailable bool     `json:"metainfoAvailable"`
+	Category          string   `json:"category,omitempty"`
+	Tags              []string `json:"tags,omitempty"`
+	DownLimit         int64    `json:"downLimit"`
+	UpLimit           int64    `json:"upLimit"`
+	SeedRatio         float64  `json:"seedRatio"`
+	Sequential        bool     `json:"sequential"`
+	Added             int64    `json:"added"`
+	Downloaded        int64    `json:"downloaded"`
+	Uploaded          int64    `json:"uploaded"`
+}
+
+type TrackerStat struct {
+	URL          string `json:"url"`
+	Status       string `json:"status"`
+	LastAnnounce int64  `json:"lastAnnounce"`
+	NextAnnounce int64  `json:"nextAnnounce"`
+	Seeders      int    `json:"seeders"`
+	Leechers     int    `json:"leechers"`
+	Peers        int    `json:"peers"`
+	Error        string `json:"error,omitempty"`
 }
 
 type item struct {
 	Record
-	Trackers    []string `json:"trackers"`
-	Magnet      string   `json:"magnet,omitempty"`
-	TorrentFile string   `json:"torrentFile,omitempty"`
-	Uploaded    int64    `json:"uploaded"`
-	Downloaded  int64    `json:"downloaded"`
-	Have        []bool   `json:"have,omitempty"`
-	SeedOnly    bool     `json:"seedOnly,omitempty"`
-	Updated     int64    `json:"updated"`
+	Trackers      []string      `json:"trackers"`
+	Magnet        string        `json:"magnet,omitempty"`
+	TorrentFile   string        `json:"torrentFile,omitempty"`
+	Have          []bool        `json:"have,omitempty"`
+	SeedOnly      bool          `json:"seedOnly,omitempty"`
+	Updated       int64         `json:"updated"`
+	FilePriority  []string      `json:"filePriority,omitempty"`
+	TrackerStats  []TrackerStat `json:"trackerStats,omitempty"`
+	ForceAnnounce bool          `json:"-"`
+	PieceLength   int64         `json:"pieceLength,omitempty"`
+	FileSizes     []int64       `json:"fileSizes,omitempty"`
 }
 
 type store struct {
 	DownloadDir string `json:"downloadDir"`
 	PeerID      string `json:"peerId,omitempty"`
 	SAMDest     string `json:"samDest,omitempty"`
+	Limits      Limits `json:"limits"`
 	Torrents    []item `json:"torrents"`
 }
 
@@ -84,6 +111,9 @@ type Manager struct {
 	swarms      map[string]*swarm
 	announced   map[string]time.Time
 	completed   map[string]bool
+	limits      Limits
+	downLim     Limiter
+	upLim       Limiter
 }
 
 func New(dir string, opt Options) *Manager {
@@ -159,9 +189,17 @@ func (m *Manager) Load() error {
 		}
 	}
 	m.samDest = st.SAMDest
+	m.limits = st.Limits
+	m.applyLimitersLocked()
 	m.items = nil
 	for i := range st.Torrents {
 		item := st.Torrents[i]
+		if item.Added == 0 {
+			item.Added = item.Updated
+		}
+		if item.Category == "" {
+			item.Category = "Uncategorized"
+		}
 		m.items = append(m.items, &item)
 	}
 	return nil
@@ -200,10 +238,27 @@ func (m *Manager) Stop() {
 
 func (m *Manager) List() []Record {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	out := make([]Record, 0, len(m.items))
+	type pair struct {
+		rec Record
+		sw  *swarm
+	}
+	rows := make([]pair, 0, len(m.items))
 	for _, it := range m.items {
-		out = append(out, it.public())
+		rows = append(rows, pair{rec: it.public(), sw: m.swarms[it.ID]})
+	}
+	m.mu.Unlock()
+	out := make([]Record, 0, len(rows))
+	for _, row := range rows {
+		rec := row.rec
+		if row.sw != nil {
+			seeds, avail, peers := row.sw.liveCounts()
+			if peers > 0 {
+				rec.Peers = peers
+			}
+			rec.Seeds = seeds
+			rec.Availability = avail
+		}
+		out = append(out, rec)
 	}
 	return out
 }
@@ -257,12 +312,17 @@ func (m *Manager) AddBytes(data []byte) (Record, error) {
 			State:    "downloading",
 			SavePath: filepath.Join(m.downloadDir, safeName(meta.Name)),
 			Private:  meta.Private,
+			Category: "Uncategorized",
+			Added:    time.Now().Unix(),
+			ETA:      -1,
 		},
-		Trackers:    meta.Trackers(),
-		TorrentFile: torrentPath,
-		Have:        make([]bool, len(meta.Pieces)),
-		Updated:     time.Now().Unix(),
+		Trackers:     meta.Trackers(),
+		TorrentFile:  torrentPath,
+		Have:         make([]bool, len(meta.Pieces)),
+		FilePriority: defaultPriorities(len(meta.Files)),
+		Updated:      time.Now().Unix(),
 	}
+	it.cacheMeta(meta)
 	m.items = append(m.items, it)
 	if err := m.saveLocked(); err != nil {
 		return Record{}, err
@@ -301,6 +361,9 @@ func (m *Manager) AddMagnet(uri string) (Record, error) {
 			State:    "checking",
 			SavePath: filepath.Join(m.downloadDir, safeName(display)),
 			Private:  true,
+			Category: "Uncategorized",
+			Added:    time.Now().Unix(),
+			ETA:      -1,
 		},
 		Trackers: trackers,
 		Magnet:   uri,
@@ -370,6 +433,12 @@ func (m *Manager) addSeed(root string, raw []byte, hash [20]byte) (Record, error
 		existing.Have = have
 		existing.Downloaded = meta.Total
 		existing.SeedOnly = true
+		existing.Category = firstNonEmpty(existing.Category, "Uncategorized")
+		if existing.Added == 0 {
+			existing.Added = time.Now().Unix()
+		}
+		existing.FilePriority = defaultPriorities(len(meta.Files))
+		existing.cacheMeta(meta)
 		existing.Updated = time.Now().Unix()
 		existing.recompute()
 		if sw := m.swarms[existing.ID]; sw != nil {
@@ -384,23 +453,28 @@ func (m *Manager) addSeed(root string, raw []byte, hash [20]byte) (Record, error
 	}
 	it := &item{
 		Record: Record{
-			ID:       id,
-			Name:     meta.Name,
-			InfoHash: hex.EncodeToString(meta.InfoHash[:]),
-			Size:     meta.Total,
-			Progress: 100,
-			Tracker:  meta.Trackers()[0],
-			State:    "seeding",
-			SavePath: root,
-			Private:  meta.Private,
+			ID:         id,
+			Name:       meta.Name,
+			InfoHash:   hex.EncodeToString(meta.InfoHash[:]),
+			Size:       meta.Total,
+			Progress:   100,
+			Tracker:    meta.Trackers()[0],
+			State:      "seeding",
+			SavePath:   root,
+			Private:    meta.Private,
+			Category:   "Uncategorized",
+			Added:      time.Now().Unix(),
+			ETA:        -1,
+			Downloaded: meta.Total,
 		},
-		Trackers:    meta.Trackers(),
-		TorrentFile: torrentPath,
-		Downloaded:  meta.Total,
-		Have:        have,
-		SeedOnly:    true,
-		Updated:     time.Now().Unix(),
+		Trackers:     meta.Trackers(),
+		TorrentFile:  torrentPath,
+		Have:         have,
+		SeedOnly:     true,
+		FilePriority: defaultPriorities(len(meta.Files)),
+		Updated:      time.Now().Unix(),
 	}
+	it.cacheMeta(meta)
 	it.recompute()
 	m.items = append(m.items, it)
 	if err := m.saveLocked(); err != nil {
@@ -483,6 +557,10 @@ func (m *Manager) tick(ctx context.Context) {
 		}
 		active[it.ID] = true
 		left := announceLeft(it)
+		last := m.announced[it.ID]
+		if it.ForceAnnounce {
+			last = time.Time{}
+		}
 		jobs = append(jobs, announceJob{
 			id:         it.ID,
 			trackers:   append([]string(nil), it.Trackers...),
@@ -492,7 +570,7 @@ func (m *Manager) tick(ctx context.Context) {
 			uploaded:   it.Uploaded,
 			left:       left,
 			complete:   it.Progress >= 100 || it.State == "seeding",
-			last:       m.announced[it.ID],
+			last:       last,
 			doneBefore: m.completed[it.ID],
 		})
 	}
@@ -518,6 +596,7 @@ func (m *Manager) tick(ctx context.Context) {
 			it.Tracker = tracker
 		} else {
 			m.announced[job.id] = time.Now()
+			it.ForceAnnounce = false
 			it.Error = ""
 			it.Tracker = tracker
 			if job.complete {
@@ -694,6 +773,10 @@ func (m *Manager) applyMeta(id string, meta *Meta, have []bool) {
 			have = it.Have
 		}
 		it.Have = append([]bool(nil), have...)
+		if len(it.FilePriority) != len(meta.Files) {
+			it.FilePriority = defaultPriorities(len(meta.Files))
+		}
+		it.cacheMeta(meta)
 		if it.SeedOnly {
 			it.Downloaded = it.Size
 			if it.State != "paused" {
@@ -703,6 +786,7 @@ func (m *Manager) applyMeta(id string, meta *Meta, have []bool) {
 			it.State = "downloading"
 		}
 		it.recompute()
+		it.refreshLiveStats()
 		if it.Progress >= 100 && it.State != "paused" {
 			it.State = "seeding"
 		}
@@ -745,8 +829,15 @@ func (m *Manager) noteStats(id string, have []bool, down, up, downSpeed, upSpeed
 	}
 	it.Peers = peers
 	it.recompute()
+	it.refreshLiveStats()
+	if it.wantedComplete() {
+		it.Progress = 100
+	}
 	if len(it.Have) > 0 && it.Progress >= 100 && it.State != "paused" {
 		it.State = "seeding"
+	}
+	if it.SeedRatio > 0 && it.Progress >= 100 && it.Ratio >= it.SeedRatio && it.State == "seeding" {
+		it.State = "paused"
 	}
 	it.Updated = time.Now().Unix()
 	_ = m.saveLocked()
@@ -809,22 +900,58 @@ func (m *Manager) announce(ctx context.Context, job announceJob) ([]string, stri
 		q.Set("event", "started")
 	}
 	var last error
+	var merged []string
+	seen := map[string]bool{}
+	okTracker := ""
+	now := time.Now()
+	stats := make([]TrackerStat, 0, len(job.trackers))
 	for _, tr := range job.trackers {
+		st := TrackerStat{URL: tr, LastAnnounce: now.Unix(), NextAnnounce: now.Add(announceEvery).Unix()}
 		if err := ValidateTracker(tr); err != nil {
+			st.Status = "error"
+			st.Error = err.Error()
+			stats = append(stats, st)
 			last = err
 			continue
 		}
 		peers, err := m.opt.Announce(ctx, tr, q)
 		if err != nil {
+			st.Status = "retrying"
+			st.Error = err.Error()
+			stats = append(stats, st)
 			last = err
 			continue
 		}
-		return peers, tr, nil
+		st.Status = "working"
+		st.Peers = len(peers)
+		stats = append(stats, st)
+		if okTracker == "" {
+			okTracker = tr
+		}
+		for _, peer := range peers {
+			if peer == "" || seen[peer] {
+				continue
+			}
+			seen[peer] = true
+			merged = append(merged, peer)
+		}
+	}
+	m.mu.Lock()
+	if it := m.byID(job.id); it != nil {
+		it.TrackerStats = stats
+	}
+	m.mu.Unlock()
+	if okTracker != "" {
+		return merged, okTracker, nil
 	}
 	if last == nil {
 		last = errors.New("tracker announce failed")
 	}
-	return nil, job.trackers[0], last
+	fail := ""
+	if len(job.trackers) > 0 {
+		fail = job.trackers[0]
+	}
+	return nil, fail, last
 }
 
 func (m *Manager) requireI2PTrackers(trackers []string) error {
@@ -862,7 +989,7 @@ func (m *Manager) saveLocked() error {
 	if err := os.MkdirAll(m.dir, 0o700); err != nil {
 		return err
 	}
-	st := store{DownloadDir: m.downloadDir, PeerID: hex.EncodeToString(m.peer[:]), SAMDest: m.samDest}
+	st := store{DownloadDir: m.downloadDir, PeerID: hex.EncodeToString(m.peer[:]), SAMDest: m.samDest, Limits: m.limits}
 	for _, it := range m.items {
 		st.Torrents = append(st.Torrents, *it)
 	}
@@ -891,6 +1018,14 @@ func (it *item) public() Record {
 	rec := it.Record
 	rec.Magnet = it.magnetURI()
 	rec.MetainfoAvailable = it.metainfoAvailable()
+	rec.Downloaded = it.Downloaded
+	rec.Uploaded = it.Uploaded
+	if rec.Category == "" {
+		rec.Category = "Uncategorized"
+	}
+	if rec.ETA == 0 && rec.Progress < 100 && rec.DownSpeed <= 0 {
+		rec.ETA = -1
+	}
 	return rec
 }
 

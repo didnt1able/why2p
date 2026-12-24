@@ -4,9 +4,27 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="$ROOT/dist"
 APPDIR="$DIST/AppDir"
-I2PD_VERSION="${I2PD_VERSION:-3.0.0.1}"
 TOOLS="${APPIMAGE_TOOLS:-/opt/appimage-tools}"
 JOBS="${JOBS:-2}"
+
+load_versions() {
+  local file="$ROOT/packaging/versions.env"
+  [[ -f "$file" ]] || return 0
+  local line key val
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ ^[A-Z0-9_]+= ]] || continue
+    key="${line%%=*}"
+    val="${line#*=}"
+    if [[ -z "${!key:-}" ]]; then
+      printf -v "$key" '%s' "$val"
+      export "$key"
+    fi
+  done < "$file"
+}
+load_versions
+
+I2PD_VERSION="${I2PD_VERSION:-3.0.0.1}"
+GEOIP_MONTH="${GEOIP_MONTH:-2026-12}"
 
 need() { command -v "$1" >/dev/null || { echo "missing $1" >&2; exit 1; }; }
 need go
@@ -53,7 +71,6 @@ fi
 echo "==> Fetching DB-IP Country Lite for local peer country lookup"
 GEOIP_DIR="$ROOT/third_party/geoip"
 GEOIP_DB="$GEOIP_DIR/dbip-country-lite.mmdb"
-GEOIP_MONTH="${GEOIP_MONTH:-2026-12}"
 mkdir -p "$GEOIP_DIR"
 if [[ ! -s "$GEOIP_DB" ]]; then
   curl -fL --retry 4 -o "$GEOIP_DIR/dbip-country-lite.mmdb.gz" \
@@ -66,9 +83,40 @@ if [[ ! -s "$GEOIP_DB" ]]; then
   exit 1
 fi
 
+resolve_app_version() {
+  if [[ -n "${APP_VERSION:-}" ]]; then
+    printf '%s\n' "$APP_VERSION"
+    return
+  fi
+  if [[ "${GITHUB_REF_TYPE:-}" == "tag" && -n "${GITHUB_REF_NAME:-}" ]]; then
+    printf '%s\n' "$GITHUB_REF_NAME"
+    return
+  fi
+  if [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then
+    printf '%s\n' "${GITHUB_REF#refs/tags/}"
+    return
+  fi
+  local exact=""
+  if exact="$(git -C "$ROOT" describe --tags --exact-match 2>/dev/null)"; then
+    printf '%s\n' "$exact"
+    return
+  fi
+  local pub=""
+  pub="$(sed -n 's/^version:[[:space:]]*//p' "$ROOT/frontend/pubspec.yaml" | head -1 | tr -d '[:space:]')"
+  pub="${pub%%+*}"
+  if [[ -n "$pub" && "$pub" != "1.0.0" ]]; then
+    printf '%s\n' "$pub"
+    return
+  fi
+  printf '%s\n' "dev"
+}
+
+APP_VERSION="$(resolve_app_version)"
+echo "==> App version $APP_VERSION"
+
 echo "==> Building Go backend"
 mkdir -p "$ROOT/backend/bin"
-(cd "$ROOT/backend" && go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/i2pd-desktop-backend ./cmd/i2pd-desktop-backend)
+(cd "$ROOT/backend" && go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X i2pd-desktop/backend/internal/version.Version=${APP_VERSION}" -o bin/i2pd-desktop-backend ./cmd/i2pd-desktop-backend)
 
 echo "==> Building Flutter Linux release"
 (cd "$ROOT/frontend" && flutter pub get && flutter analyze && flutter test && flutter build linux --release)
