@@ -126,6 +126,21 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    final calls = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      windowChannel,
+      (call) async {
+        calls.add(call.method);
+        return true;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        windowChannel,
+        null,
+      );
+    });
+
     final controller = AppController(demo: true);
     await controller.boot();
     controller.settings.minimizeToTray = true;
@@ -136,7 +151,9 @@ void main() {
     controller.notifyListeners();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(controller.exitRequested, isTrue);
+    expect(calls, containsAllInOrder(['quit', 'exit']));
+    expect(calls.where((method) => method == 'quit'), hasLength(1));
+    expect(calls.where((method) => method == 'exit'), hasLength(1));
   });
 
   testWidgets('settings updates card shows restart action', (tester) async {
