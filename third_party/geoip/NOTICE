@@ -1,9 +1,0 @@
-DB-IP Country Lite
-
-This application can bundle the free DB-IP Country Lite database for local
-IP-to-country lookups. The database is licensed under Creative Commons
-Attribution 4.0. Attribution: IP Geolocation by DB-IP (https://db-ip.com).
-
-The binary database is fetched at build time and is not stored in git.
-Peer addresses are looked up only on this machine. They are not sent to DB-IP
-or any other remote geolocation service.

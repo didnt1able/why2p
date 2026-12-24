@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=I2P Desktop
-Comment=Desktop control panel for the bundled i2pd router
-Exec=i2pd-desktop
-Icon=i2pd-desktop
-Categories=Network;Security;
-Terminal=false
-StartupNotify=true
