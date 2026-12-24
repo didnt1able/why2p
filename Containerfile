@@ -29,6 +29,7 @@ RUN cmake -S i2pd/build -B /tmp/i2pd-build \
 
 FROM debian:bookworm-slim AS go-build
 ARG GO_VERSION
+ARG APP_VERSION=dev
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
     && curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" | tar -C /usr/local -xz
@@ -37,7 +38,7 @@ WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/i2pd-desktop-backend ./cmd/i2pd-desktop-backend
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X i2pd-desktop/backend/internal/version.Version=${APP_VERSION}" -o /out/i2pd-desktop-backend ./cmd/i2pd-desktop-backend
 
 FROM debian:bookworm-slim AS flutter-build
 ARG FLUTTER_VERSION
@@ -64,6 +65,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && gzip -dc /tmp/dbip.mmdb.gz > /out/dbip-country-lite.mmdb
 
 FROM debian:bookworm-slim
+LABEL io.containers.autoupdate="registry"
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates wget \
       libboost-filesystem1.74.0 libboost-program-options1.74.0 \

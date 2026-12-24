@@ -67,6 +67,10 @@ type Client struct {
 	StopRouter     func() error
 	StartAppImage  func(path string) error
 	Exit           func(code int)
+	// SkipAppImage is set for the container WebUI. Update checks still query
+	// GitHub Releases, but a missing AppImage asset is not an error and
+	// in-place self-update stays disabled.
+	SkipAppImage bool
 
 	mu     sync.Mutex
 	status Status
@@ -149,6 +153,11 @@ func (c *Client) refreshRuntimeLocked() {
 		c.status.State = StateIdle
 	}
 	c.status.CurrentVersion = c.currentVersion()
+	if c.SkipAppImage {
+		c.status.AppImagePath = ""
+		c.status.CanSelfUpdate = false
+		return
+	}
 	path, can := DetectAppImage(c.getenv)
 	c.status.AppImagePath = path
 	c.status.CanSelfUpdate = can
@@ -251,7 +260,7 @@ func (c *Client) applyReleaseLocked(rel githubRelease) {
 	c.status.UpdateAvailable = Newer(c.status.CurrentVersion, rel.TagName)
 	if c.status.UpdateAvailable {
 		c.status.State = StateAvailable
-		if c.status.AssetURL == "" {
+		if c.status.AssetURL == "" && !c.SkipAppImage {
 			c.status.Error = "latest release is missing " + AssetFileName
 		}
 	} else {

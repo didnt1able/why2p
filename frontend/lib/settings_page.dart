@@ -257,10 +257,8 @@ class _SettingsPageState extends State<SettingsPage> {
               final hideDesktop = kIsWeb || c.webMode;
               final right = Column(
                 children: [
-                  if (!hideDesktop) ...[
-                    _updatesCard(c),
-                    const SizedBox(height: 12),
-                  ],
+                  _updatesCard(c),
+                  const SizedBox(height: 12),
                   _appearanceCard(c),
                   const SizedBox(height: 12),
                   _behaviourCard(c, s),
@@ -474,6 +472,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final u = c.updateStatus;
     final checking = u.state == 'checking';
     final downloading = u.state == 'downloading' || u.state == 'verifying';
+    final webUi = kIsWeb || c.webMode;
     return Card(
       key: const Key('updates-card'),
       child: Padding(
@@ -494,7 +493,9 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Check GitHub Releases and replace this AppImage in place.',
+              webUi
+                  ? 'Check GitHub Releases for a newer container image.'
+                  : 'Check GitHub Releases and replace this AppImage in place.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 12),
@@ -519,7 +520,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     : 'Latest release ${u.latestVersion}',
                 key: const Key('updates-latest-version'),
               ),
-              if (u.assetSize > 0)
+              if (!webUi && u.assetSize > 0)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
@@ -585,7 +586,17 @@ class _SettingsPageState extends State<SettingsPage> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
-            if (!u.canSelfUpdate &&
+            if (webUi) ...[
+              const SizedBox(height: 8),
+              Text(
+                'This container cannot replace itself. Pull a new image and restart:\n'
+                'podman auto-update\n'
+                'podman pull ghcr.io/didnt1able/why2p:latest && systemctl --user restart why2p\n'
+                'docker compose pull && docker compose up -d',
+                key: const Key('updates-container-note'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ] else if (!u.canSelfUpdate &&
                 (u.state == 'available' || u.updateAvailable)) ...[
               const SizedBox(height: 8),
               Text(

@@ -13,7 +13,7 @@ Target desktop: Bazzite / Fedora Atomic (x86_64, KDE Wayland with X11 fallback).
 - Optional NAT-PMP auto-sync for VPN port forwarding, off unless you turn it on. It binds to the VPN address, derives a point-to-point gateway when the route has no via, and renews the UDP and TCP mapping
 - System tray with minimize-to-tray, desktop notifications, and start-on-login
 - Accent colors and Light/Dark/System themes
-- Settings updater that checks GitHub Releases and can replace a writable AppImage in place
+- Settings updater that checks GitHub Releases, can replace a writable AppImage in place, and in the container WebUI reports when a newer image is available
 - Network interface picker, performance presets, VPN route diagnostics, and NAT reachability
 - `i2pd.conf` and `tunnels.conf` editors, including raw advanced editing. Tunnel Apply enables or disables a tunnel, keeps a disabled tunnel out of the file i2pd loads, and reloads the router
 - Address book, subscriptions, local `.i2p` hosts, confirmed delete, and a curated `.i2p` directory
@@ -63,7 +63,7 @@ The AppImage mount is treated as read-only. The Go API binds only to `127.0.0.1`
 
 ## Container / VPS WebUI
 
-The same backend can serve the Flutter UI in a browser. Desktop AppImage behaviour is unchanged: the Linux app still uses a local token, tray, `xdg-open`, and the AppImage updater.
+The same backend can serve the Flutter UI in a browser. Desktop AppImage behaviour is unchanged: the Linux app still uses a local token, tray, `xdg-open`, and the AppImage updater. The WebUI Settings → Updates card checks GitHub Releases and shows the current and latest versions. Containers cannot replace themselves in place; pull a new image and restart.
 
 Build and run with Podman or Docker:
 
@@ -93,4 +93,29 @@ For a public WebUI, put Caddy, Nginx, or Tailscale in front and terminate HTTPS.
 
 Persistent state lives in `/data` (i2pd, keys, eepsites, settings) and `/downloads` (torrents). On SELinux hosts such as Fedora or Bazzite, bind-mount those paths with `:Z`.
 
-Published images: `ghcr.io/didnt1able/why2p:latest` and version tags.
+Published images: `ghcr.io/didnt1able/why2p:latest` and version tags. Tagged image builds inject that semver so the WebUI update check can compare against GitHub Releases.
+
+The image is labeled `io.containers.autoupdate=registry`, so Podman can refresh it from the registry. With a Quadlet unit:
+
+```ini
+[Container]
+Image=ghcr.io/didnt1able/why2p:latest
+AutoUpdate=registry
+```
+
+Then enable the timer and, if you want an immediate refresh:
+
+```bash
+systemctl --user enable --now podman-auto-update.timer
+podman auto-update
+```
+
+Manual update:
+
+```bash
+podman pull ghcr.io/didnt1able/why2p:latest
+systemctl --user restart why2p
+# or, from a compose checkout:
+podman compose pull && podman compose up -d
+docker compose pull && docker compose up -d
+```

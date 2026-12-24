@@ -38,12 +38,15 @@ jobs:
           file: Containerfile
           load: true
           tags: why2p:ci
+          build-args: |
+            APP_VERSION=${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'dev' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Smoke-test WebUI and health
         run: |
           set -euo pipefail
+          docker inspect why2p:ci --format '{{index .Config.Labels "io.containers.autoupdate"}}' | grep -qx registry
           docker run -d --name why2p-smoke \
             -e WHY2P_WEB_PASSWORD=ci-smoke-password \
             -p 127.0.0.1:18080:8080 \
@@ -77,4 +80,6 @@ jobs:
           tags: |
             ghcr.io/didnt1able/why2p:latest
             ghcr.io/didnt1able/why2p:${{ github.ref_name }}
+          build-args: |
+            APP_VERSION=${{ github.ref_name }}
           cache-from: type=gha
