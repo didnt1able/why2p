@@ -318,6 +318,18 @@ func TestCustomBrowserPersistenceAndDetect(t *testing.T) {
 	}
 }
 
+func TestPreferredIDUsesSavedWhenRequestEmpty(t *testing.T) {
+	if got := PreferredID("zen", "firefox"); got != "zen" {
+		t.Fatalf("requested = %q", got)
+	}
+	if got := PreferredID("", " custom-nyxt "); got != "custom-nyxt" {
+		t.Fatalf("saved = %q", got)
+	}
+	if got := PreferredID("  ", "brave"); got != "brave" {
+		t.Fatalf("blank request = %q", got)
+	}
+}
+
 func TestCustomBrowserValidation(t *testing.T) {
 	if _, err := NormalizeCustom(CustomBrowser{Name: "Bad", Path: "relative-bin", Kind: KindGeneric}); err == nil {
 		t.Fatal("relative path should fail")

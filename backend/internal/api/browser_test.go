@@ -118,6 +118,80 @@ func TestBrowsersAndCustomAPI(t *testing.T) {
 	}
 }
 
+func TestPreferredBrowserPersistsInDesktopSettings(t *testing.T) {
+	s, dirs := testServer(t)
+	h := s.Handler()
+
+	put := func(body map[string]any) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(body)
+		req := httptest.NewRequest(http.MethodPut, "/v1/desktop/settings", bytes.NewReader(raw))
+		req.Header.Set("Authorization", "Bearer secret")
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		return rr
+	}
+	getSettings := func() map[string]any {
+		req := httptest.NewRequest(http.MethodGet, "/v1/desktop/settings", nil)
+		req.Header.Set("Authorization", "Bearer secret")
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("get settings: %d %s", rr.Code, rr.Body.String())
+		}
+		var payload struct {
+			Settings map[string]any `json:"settings"`
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
+			t.Fatal(err)
+		}
+		return payload.Settings
+	}
+
+	for _, id := range []string{"brave", "custom-portable-browser", "org-qutebrowser-qutebrowser"} {
+		rr := put(map[string]any{
+			"minimizeToTray": true,
+			"notifications":  true,
+			"accent":         "teal",
+			"themeMode":      "system",
+			"torrentsLayout": "classic",
+			"browserId":      id,
+		})
+		if rr.Code != http.StatusOK {
+			t.Fatalf("put %s: %d %s", id, rr.Code, rr.Body.String())
+		}
+		got := getSettings()
+		if got["browserId"] != id {
+			t.Fatalf("saved browserId = %v, want %s", got["browserId"], id)
+		}
+	}
+
+	raw, err := os.ReadFile(dirs.AppSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte(`"browserId": "org-qutebrowser-qutebrowser"`)) {
+		t.Fatalf("settings file missing browserId: %s", raw)
+	}
+
+	rr := put(map[string]any{
+		"minimizeToTray": true,
+		"notifications":  true,
+		"accent":         "teal",
+		"themeMode":      "dark",
+		"torrentsLayout": "classic",
+	})
+	if rr.Code != http.StatusOK {
+		t.Fatalf("put without browserId: %d %s", rr.Code, rr.Body.String())
+	}
+	got := getSettings()
+	if got["browserId"] != "org-qutebrowser-qutebrowser" {
+		t.Fatalf("omitted browserId was cleared: %v", got["browserId"])
+	}
+	if got["themeMode"] != "dark" {
+		t.Fatalf("themeMode = %v", got["themeMode"])
+	}
+}
+
 func TestCustomBrowserAPIRequiresAuth(t *testing.T) {
 	s, _ := testServer(t)
 	h := s.Handler()

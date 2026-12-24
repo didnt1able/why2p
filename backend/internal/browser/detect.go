@@ -428,6 +428,15 @@ func FindIn(list []Browser, id string) (Browser, bool) {
 	return Browser{}, false
 }
 
+// PreferredID returns the requested browser when set, otherwise the saved preference.
+func PreferredID(requested, saved string) string {
+	requested = strings.TrimSpace(requested)
+	if requested != "" {
+		return requested
+	}
+	return strings.TrimSpace(saved)
+}
+
 func ProfileDir(root, browserID string) string {
 	return filepath.Join(root, browserID)
 }

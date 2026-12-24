@@ -14,7 +14,6 @@ class BrowserPage extends StatefulWidget {
 
 class _BrowserPageState extends State<BrowserPage> {
   String? health;
-  String selected = '';
   String customKind = 'firefox';
   String? editingId;
   final nameCtrl = TextEditingController();
@@ -27,12 +26,7 @@ class _BrowserPageState extends State<BrowserPage> {
     super.dispose();
   }
 
-  String get _selectedId {
-    final browsers = widget.controller.browsers;
-    if (selected.isNotEmpty) return selected;
-    if (browsers.isNotEmpty) return browsers.first.id;
-    return '';
-  }
+  String get _selectedId => widget.controller.selectedBrowserId;
 
   void _fillCustom(CustomBrowser browser) {
     setState(() {
@@ -158,7 +152,8 @@ class _BrowserPageState extends State<BrowserPage> {
                           ),
                       ],
                     ),
-                    onTap: () => setState(() => selected = b.id),
+                    selected: _selectedId == b.id,
+                    onTap: () => widget.controller.selectBrowser(b.id),
                   ),
               ],
             ),

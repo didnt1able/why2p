@@ -187,7 +187,10 @@ class _AppShellState extends State<AppShell> {
           await c.run((api) => api.stop());
         case 'browser':
           await c.run(
-            (api) => api.launchBrowser(ephemeral: c.ephemeralBrowser),
+            (api) => api.launchBrowser(
+              browserId: c.selectedBrowserId,
+              ephemeral: c.ephemeralBrowser,
+            ),
           );
         case 'status':
           if (mounted) setState(() => page = 'dashboard');

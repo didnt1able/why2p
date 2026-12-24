@@ -43,7 +43,10 @@ class DashboardPage extends StatelessWidget {
         ),
         FilledButton.icon(
           onPressed: () => controller.run(
-            (api) => api.launchBrowser(ephemeral: controller.ephemeralBrowser),
+            (api) => api.launchBrowser(
+              browserId: controller.selectedBrowserId,
+              ephemeral: controller.ephemeralBrowser,
+            ),
           ),
           icon: const Icon(Icons.open_in_browser),
           label: const Text('Launch I2P Browser'),

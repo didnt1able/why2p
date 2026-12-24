@@ -410,7 +410,12 @@ class _TunnelsPageState extends State<TunnelsPage> {
       _showFeedback('Opening $url');
       return;
     }
-    await controller.run((api) => api.launchBrowser(url: url));
+    await controller.run(
+      (api) => api.launchBrowser(
+        browserId: controller.selectedBrowserId,
+        url: url,
+      ),
+    );
     _showFeedback('Opening $url');
   }
 
