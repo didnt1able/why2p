@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app_controller.dart';
 import 'contrast.dart';
 import 'models.dart';
+import 'piece_map.dart';
 import 'torrent_drop.dart';
 import 'torrent_drop_card.dart';
 import 'torrent_sort.dart';
@@ -736,33 +737,37 @@ class _TorrentsPageState extends State<TorrentsPage> {
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Wrap(
-              spacing: 4,
-              runSpacing: 4,
-              children: [
-                for (final entry in [
-                  ('all', 'All'),
-                  ('downloading', 'Downloading'),
-                  ('seeding', 'Seeding'),
-                  ('paused', 'Paused'),
-                ])
-                  FilterChip(
-                    visualDensity: VisualDensity.compact,
-                    selected: statusFilter == entry.$1,
-                    label: Text('${entry.$2} ${_counts()[entry.$1] ?? 0}'),
-                    onSelected: (_) => setState(() {
-                      statusFilter = entry.$1;
-                      categoryFilter = '';
-                      trackerFilter = '';
-                    }),
-                  ),
-              ],
+          Flexible(
+            fit: FlexFit.loose,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  for (final entry in [
+                    ('all', 'All'),
+                    ('downloading', 'Downloading'),
+                    ('seeding', 'Seeding'),
+                    ('paused', 'Paused'),
+                  ])
+                    FilterChip(
+                      visualDensity: VisualDensity.compact,
+                      selected: statusFilter == entry.$1,
+                      label: Text('${entry.$2} ${_counts()[entry.$1] ?? 0}'),
+                      onSelected: (_) => setState(() {
+                        statusFilter = entry.$1;
+                        categoryFilter = '';
+                        trackerFilter = '';
+                      }),
+                    ),
+                ],
+              ),
             ),
           ),
           const Divider(height: 12),
           Expanded(
+            flex: 2,
             child: ListView.builder(
               itemCount: visible.length,
               itemBuilder: (context, index) {
@@ -1130,7 +1135,7 @@ class _TorrentsPageState extends State<TorrentsPage> {
                 'files' => _filesTab(id, detail),
                 'peers' => _peersTab(detail),
                 'trackers' => _trackersTab(id, detail),
-                'pieces' => _piecesTab(detail),
+                'pieces' => SingleChildScrollView(child: _piecesTab(detail)),
                 'limits' => _limitsTab(item),
                 'overview' => _overviewTab(item, detail),
                 _ => _generalTab(item, detail),
@@ -1355,31 +1360,7 @@ class _TorrentsPageState extends State<TorrentsPage> {
     final pieces = detail['pieces'] is Map
         ? Map<String, dynamic>.from(detail['pieces'] as Map)
         : <String, dynamic>{};
-    final avail = [
-      for (final value in (pieces['availability'] as List? ?? []))
-        (value as num?)?.toInt() ?? 0,
-    ];
-    final count = (pieces['count'] as num?)?.toInt() ?? avail.length;
-    final have = (pieces['have'] as num?)?.toInt() ?? 0;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Pieces  $have of $count · ${formatBytes((pieces['pieceLength'] as num?)?.toInt() ?? 0)} each'),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 2,
-          runSpacing: 2,
-          children: [
-            for (var i = 0; i < (avail.isEmpty ? 48 : avail.length); i++)
-              Container(
-                width: 10,
-                height: 10,
-                color: _pieceColor(avail.isEmpty ? 0 : avail[i], have, count, i),
-              ),
-          ],
-        ),
-      ],
-    );
+    return PieceMapView(pieces: pieces);
   }
 
   Widget _limitsTab(Map<String, dynamic> item) {
@@ -1540,13 +1521,6 @@ class _TorrentsPageState extends State<TorrentsPage> {
       'normal' => 'high',
       _ => 'skip',
     };
-  }
-
-  Color _pieceColor(int avail, int have, int count, int index) {
-    final scheme = Theme.of(context).colorScheme;
-    if (count > 0 && index < have) return scheme.primary;
-    if (avail > 0) return scheme.tertiary;
-    return scheme.surfaceContainerHighest;
   }
 
   num _sum(String key) {

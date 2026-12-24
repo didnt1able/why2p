@@ -1,3 +1,5 @@
+import 'piece_map.dart';
+
 List<Map<String, dynamic>> demoTorrents() {
   return [
     _torrent(
@@ -315,16 +317,42 @@ Map<String, dynamic> demoTorrentDetail(Map<String, dynamic> item) {
         'error': 'Tracker not responding',
       },
     ],
-    'pieces': {
-      'count': 2926,
-      'pieceLength': 262144,
-      'have': ((2926 * progress) / 100).round(),
-      'bitfield': hash,
-      'availability': [
-        for (var i = 0; i < 64; i++)
-          i < (64 * progress / 100).round() ? 4 : (i % 5 == 0 ? 1 : 0),
-      ],
-    },
+    'pieces': _demoPieces(progress, hash),
+  };
+}
+
+Map<String, dynamic> _demoPieces(double progress, String hash) {
+  const count = 2926;
+  const pieceLength = 262144;
+  final target = ((count * progress) / 100).round().clamp(0, count);
+  final have = List<bool>.filled(count, false);
+  // Spread completed pieces so the map is a real non-contiguous bitfield.
+  var marked = 0;
+  var cursor = hash.hashCode.abs() % 7;
+  while (marked < target) {
+    if (!have[cursor]) {
+      have[cursor] = true;
+      marked++;
+    }
+    cursor = (cursor + 3) % count;
+  }
+  final active = <int>[];
+  if (progress < 100) {
+    for (var i = 0; i < count && active.length < 4; i++) {
+      if (!have[i]) active.add(i);
+    }
+  }
+  return {
+    'count': count,
+    'pieceLength': pieceLength,
+    'have': target,
+    'bitfield': encodePieceBitfield(have),
+    'activePieces': active,
+    'downloadingPieces': active,
+    'availability': [
+      for (var i = 0; i < count; i++)
+        have[i] ? 4 : (active.contains(i) ? 2 : (i % 5 == 0 ? 1 : 0)),
+    ],
   };
 }
 

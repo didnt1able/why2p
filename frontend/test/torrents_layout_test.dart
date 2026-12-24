@@ -89,6 +89,7 @@ void main() {
     await tester.tap(find.byKey(const Key('torrent-tab-pieces')));
     await tester.pump();
     expect(find.textContaining('Pieces'), findsWidgets);
+    expect(find.byKey(const Key('torrent-piece-map-bar')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('torrent-tab-limits')));
     await tester.pump();

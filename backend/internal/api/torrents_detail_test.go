@@ -59,6 +59,15 @@ func TestTorrentDetailEndpoints(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("pieces: %d %s", rr.Code, rr.Body.String())
 	}
+	var pieces map[string]any
+	if err := json.Unmarshal(rr.Body.Bytes(), &pieces); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"count", "pieceLength", "have", "bitfield", "activePieces", "downloadingPieces"} {
+		if _, ok := pieces[key]; !ok {
+			t.Fatalf("pieces payload missing %s: %s", key, rr.Body.String())
+		}
+	}
 	rr = get("/api/torrents/detail?id=" + rec.ID)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("detail: %d %s", rr.Code, rr.Body.String())
