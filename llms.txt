@@ -1,0 +1,50 @@
+# I2P Desktop
+
+> Linux desktop control panel for the bundled i2pd router, isolated multi-browser launcher, Eepsite Site Studio, full I2P Torrents client, Peer Quality metrics, and in-app AppImage updater.
+
+- [Page not found](/404/): The page you're looking for doesn’t exist or has moved. Check the URL, use the navigation to browse sections, or return to the homepage.
+- [Documentation](/docs/): Complete documentation for I2P Desktop v0.2.8 — architecture, installation, every screen, configuration files, local ports, and troubleshooting.
+
+## Documentation
+
+> Complete documentation for I2P Desktop v0.2.8 — architecture, installation, every screen, configuration files, local ports, and troubleshooting.
+
+- [Getting Started](/docs/getting-started/): Learn what I2P Desktop is, install the AppImage, complete your first router bootstrap, and see what changed through v0.2.8.
+- [Core Screens](/docs/screens/): Screen-by-screen guide to all 13 pages in I2P Desktop v0.2.8, organized across Overview, Routing, Browse, Host & Share, and Settings.
+- [Reference](/docs/reference/): Exact XDG file paths, local loopback ports, Go backend API routes, and troubleshooting steps for I2P Desktop v0.2.8.
+
+### Getting Started
+
+> Learn what I2P Desktop is, install the AppImage, complete your first router bootstrap, and see what changed through v0.2.8.
+
+- [Overview](/docs/getting-started/overview/): What I2P Desktop is, how its bundled i2pd router, loopback Go backend, and Flutter Linux UI fit together, and what it covers in v0.2.8.
+- [Installation & Updates](/docs/getting-started/install/): Install I2P Desktop via the official Linux x86_64 AppImage, integrate it with your desktop, and keep it up to date with the built-in AppImage updater.
+- [First Start](/docs/getting-started/first-start/): What happens on your first launch of I2P Desktop, how router bootstrap works, what each firewall state means, and how to open your first .i2p site.
+- [What's New (v0.2.0 – v0.2.8)](/docs/getting-started/whats-new/): Complete release highlights for I2P Desktop from v0.2.0 through v0.2.8, verified directly from the why2p repository.
+
+### Core Screens
+
+> Screen-by-screen guide to all 13 pages in I2P Desktop v0.2.8, organized across Overview, Routing, Browse, Host & Share, and Settings.
+
+- [Dashboard](/docs/screens/dashboard/): Monitor router health, live bandwidth, tunnel creation activity, and launch your saved I2P browser in one click.
+- [Metrics & Peer Quality](/docs/screens/metrics/): Explore the interactive peer world map, country flags, 24h/7d local bandwidth history, and Peer Quality scoring with paginated Profiled Peers.
+- [Logs](/docs/screens/logs/): Stream live i2pd and backend logs with parsed timestamps, component filtering, scroll-up auto-pause, and export.
+- [Network & Interface](/docs/screens/network/): Bind i2pd to a specific VPN or LAN interface, configure bandwidth & transit share, manage UPnP/NAT-PMP, and run route diagnostics.
+- [Tunnels](/docs/screens/tunnels/): Inspect and manage I2P client and server tunnels in a split master-detail workspace with live SAM preset status and raw tunnels.conf editing.
+- [Services & Bridges](/docs/screens/services/): Toggle local loopback proxies and application bridges including HTTP proxy, SOCKS5, SAMv3, I2CP, BOB, I2PControl, and the i2pd web console.
+- [Router & NetDB](/docs/screens/router/): Manage router mode, floodfill participation, reseed verification, .dat destination keys, and raw i2pd.conf settings.
+- [Browser & Proxies](/docs/screens/browser/): Launch isolated or ephemeral I2P browser profiles across native, Flatpak, XDG-discovered, and custom browsers — with persistent browser selection in v0.2.8.
+- [Addressbook](/docs/screens/addressbook/): Search local .i2p hostnames, manage addressbook subscriptions, add jump-service entries, and delete obsolete hosts.
+- [Directory](/docs/screens/directory/): Browse a curated catalog of .i2p sites and services and launch them directly in your configured I2P browser.
+- [Torrents](/docs/screens/torrents/): Full built-in SAMv3 I2P BitTorrent client with three switchable layouts, a fixed-height piece-map bar, drag-and-drop adding, and drag-and-drop Create & Seed.
+- [Eepsites & Site Studio](/docs/screens/eepsites/): Host multiple .b32.i2p websites without restarting i2pd, edit files with live preview, inspect access logs, deploy updates, and check vanity .i2p names.
+- [Settings & Updater](/docs/screens/settings/): Configure appearance and dark mode, check for and install AppImage updates from GitHub Releases, manage tray/autostart behavior, and export encrypted backups.
+
+### Reference
+
+> Exact XDG file paths, local loopback ports, Go backend API routes, and troubleshooting steps for I2P Desktop v0.2.8.
+
+- [Files & Directories](/docs/reference/files/): Every XDG configuration, data, cache, and log path created and managed by I2P Desktop v0.2.8.
+- [Ports & Backend API](/docs/reference/ports-and-api/): Complete table of default loopback proxy ports and Go backend HTTP endpoints in I2P Desktop v0.2.8.
+- [Troubleshooting](/docs/reference/troubleshooting/): Fix common issues with AppImage FUSE, slow bootstrap, Firewalled NAT states, VPN interface binding, browser profiles, and in-app updates.
+
