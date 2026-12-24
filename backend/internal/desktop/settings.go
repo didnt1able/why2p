@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Settings are desktop-shell preferences stored in XDG config.
@@ -16,6 +17,7 @@ type Settings struct {
 	NatPMP         bool   `json:"natpmp"`
 	NatPMPGateway  string `json:"natpmpGateway"`
 	TorrentsLayout string `json:"torrentsLayout"`
+	BrowserID      string `json:"browserId"`
 }
 
 func DefaultSettings() Settings {
@@ -44,10 +46,12 @@ func LoadSettings(path string) Settings {
 	if s.TorrentsLayout == "" {
 		s.TorrentsLayout = "classic"
 	}
+	s.BrowserID = strings.TrimSpace(s.BrowserID)
 	return s
 }
 
 func SaveSettings(path string, s Settings) error {
+	s.BrowserID = strings.TrimSpace(s.BrowserID)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}

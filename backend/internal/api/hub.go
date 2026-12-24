@@ -3,9 +3,11 @@ package api
 import (
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"i2pd-desktop/backend/internal/backup"
@@ -61,11 +63,26 @@ func (s *Server) handleDesktopSettings(w http.ResponseWriter, r *http.Request) {
 			"autostartPath": desktop.AutostartPath(),
 		})
 	case http.MethodPut:
-		var st desktop.Settings
-		if err := json.NewDecoder(r.Body).Decode(&st); err != nil {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		var payload map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		var st desktop.Settings
+		if err := json.Unmarshal(raw, &st); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		current := desktop.LoadSettings(s.Dirs.AppSettings())
+		if _, ok := payload["browserId"]; !ok {
+			st.BrowserID = current.BrowserID
+		}
+		st.BrowserID = strings.TrimSpace(st.BrowserID)
 		if err := desktop.SaveSettings(s.Dirs.AppSettings(), st); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return

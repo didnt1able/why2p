@@ -698,8 +698,9 @@ func (s *Server) handleBrowserLaunch(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	cfg := s.loadConfig()
+	saved := desktop.LoadSettings(s.Dirs.AppSettings())
 	err := browser.Launch(browser.LaunchRequest{
-		BrowserID:   body.BrowserID,
+		BrowserID:   browser.PreferredID(body.BrowserID, saved.BrowserID),
 		ProfileRoot: s.Dirs.BrowserProfile(),
 		URL:         body.URL,
 		HTTPPort:    cfg.HTTPProxy.Port,

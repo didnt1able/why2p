@@ -37,3 +37,28 @@ func TestTrayStartDoesNotPanicWithoutHost(t *testing.T) {
 	tr.Start()
 	tr.Close()
 }
+
+func TestSettingsPersistPreferredBrowser(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.json")
+	st := DefaultSettings()
+	st.BrowserID = "  custom-lab-browser  "
+	if err := SaveSettings(path, st); err != nil {
+		t.Fatal(err)
+	}
+	loaded := LoadSettings(path)
+	if loaded.BrowserID != "custom-lab-browser" {
+		t.Fatalf("browserId = %q", loaded.BrowserID)
+	}
+
+	st.BrowserID = "org-mozilla-firefox"
+	if err := SaveSettings(path, st); err != nil {
+		t.Fatal(err)
+	}
+	loaded = LoadSettings(path)
+	if loaded.BrowserID != "org-mozilla-firefox" {
+		t.Fatalf("xdg browserId = %q", loaded.BrowserID)
+	}
+	if loaded.Accent != "teal" {
+		t.Fatalf("other settings lost: %+v", loaded)
+	}
+}

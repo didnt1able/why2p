@@ -517,7 +517,10 @@ class _EepsitesPageState extends State<EepsitesPage> {
           onPressed: site.b32.isEmpty
               ? null
               : () => c.run(
-                  (api) => api.launchBrowser(url: 'http://${site.b32}/'),
+                  (api) => api.launchBrowser(
+                    browserId: c.selectedBrowserId,
+                    url: 'http://${site.b32}/',
+                  ),
                 ),
           icon: const Icon(Icons.open_in_browser, size: 18),
           label: const Text('Open'),
@@ -922,13 +925,19 @@ class _EepsitesPageState extends State<EepsitesPage> {
             ),
             OutlinedButton(
               onPressed: () => c.run(
-                (api) => api.launchBrowser(url: 'http://reg.i2p/'),
+                (api) => api.launchBrowser(
+                  browserId: c.selectedBrowserId,
+                  url: 'http://reg.i2p/',
+                ),
               ),
               child: const Text('Open reg.i2p'),
             ),
             OutlinedButton(
               onPressed: () => c.run(
-                (api) => api.launchBrowser(url: 'http://stats.i2p/'),
+                (api) => api.launchBrowser(
+                  browserId: c.selectedBrowserId,
+                  url: 'http://stats.i2p/',
+                ),
               ),
               child: const Text('Open stats.i2p'),
             ),
@@ -1298,7 +1307,12 @@ class _EepsitesPageState extends State<EepsitesPage> {
                     child: const Text('Copy payload'),
                   ),
                   OutlinedButton(
-                    onPressed: () => c.run((api) => api.launchBrowser(url: '${helper['reg'] ?? 'http://reg.i2p/'}')),
+                    onPressed: () => c.run(
+                      (api) => api.launchBrowser(
+                        browserId: c.selectedBrowserId,
+                        url: '${helper['reg'] ?? 'http://reg.i2p/'}',
+                      ),
+                    ),
                     child: const Text('Open reg.i2p'),
                   ),
                 ],

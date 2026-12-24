@@ -883,6 +883,7 @@ class AppController extends ChangeNotifier {
     if (settings.torrentsLayout.isEmpty) {
       settings.torrentsLayout = 'classic';
     }
+    settings.browserId = settings.browserId.trim();
     await refreshDiagnostics(status.config.ifname);
   }
 
@@ -1149,6 +1150,25 @@ class AppController extends ChangeNotifier {
     browsers = await client.browsers();
     customBrowsers = await client.customBrowsers();
     notifyListeners();
+  }
+
+  String get selectedBrowserId {
+    final saved = settings.browserId.trim();
+    if (saved.isNotEmpty) {
+      for (final browser in browsers) {
+        if (browser.id == saved) return saved;
+      }
+    }
+    if (browsers.isNotEmpty) return browsers.first.id;
+    return saved;
+  }
+
+  Future<void> selectBrowser(String id) async {
+    final next = id.trim();
+    if (next.isEmpty) return;
+    settings.browserId = next;
+    notifyListeners();
+    await persistSettings();
   }
 
   Future<void> saveCustomBrowser(CustomBrowser browser) async {

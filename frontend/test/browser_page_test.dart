@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:i2pd_desktop/app_controller.dart';
 import 'package:i2pd_desktop/main.dart';
+import 'package:i2pd_desktop/models.dart';
 import 'package:material_ui/material_ui.dart';
 
 Future<AppController> _pumpBrowser(
@@ -49,7 +50,24 @@ Future<void> _reveal(WidgetTester tester, Finder finder) async {
   expect(finder, findsWidgets);
 }
 
+Finder _checkedRadio(String id) {
+  return find.descendant(
+    of: find.byKey(Key('browser-tile-$id')),
+    matching: find.byIcon(Icons.radio_button_checked),
+  );
+}
+
 void main() {
+  test('desktop settings round-trip preferred browser id', () {
+    final settings = DesktopSettings.fromJson({
+      'browserId': 'custom-nyxt',
+      'themeMode': 'dark',
+    });
+    expect(settings.browserId, 'custom-nyxt');
+    expect(settings.toJson()['browserId'], 'custom-nyxt');
+    expect(DesktopSettings.fromJson(settings.toJson()).browserId, 'custom-nyxt');
+  });
+
   testWidgets('browser page shows source badges, engine family, and custom form', (
     tester,
   ) async {
@@ -119,5 +137,58 @@ void main() {
     await tester.drag(find.byKey(const Key('browser-list')), const Offset(0, -400));
     await tester.pump();
     _expectNoOverflow(tester, 'browser compact scrolled');
+  });
+
+  testWidgets('changing the browser persists across tab switches', (tester) async {
+    final controller = await _pumpBrowser(tester);
+    expect(controller.selectedBrowserId, 'firefox');
+    expect(_checkedRadio('firefox'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('browser-tile-librewolf')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(controller.settings.browserId, 'librewolf');
+    expect(controller.selectedBrowserId, 'librewolf');
+    expect(_checkedRadio('librewolf'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('nav-dashboard')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('nav-browser')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(controller.selectedBrowserId, 'librewolf');
+    expect(_checkedRadio('librewolf'), findsOneWidget);
+    expect(_checkedRadio('firefox'), findsNothing);
+  });
+
+  testWidgets('saved custom, discovered, and flatpak browsers restore on open', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    for (final id in ['custom-nyxt', 'qutebrowser', 'zen']) {
+      final controller = AppController(demo: true);
+      await controller.boot();
+      controller.settings.browserId = id;
+      controller.setTheme(ThemeMode.dark);
+      await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const Key('nav-browser')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(controller.selectedBrowserId, id);
+      await _reveal(tester, find.byKey(Key('browser-tile-$id')));
+      expect(_checkedRadio(id), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    }
   });
 }

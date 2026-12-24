@@ -134,6 +134,7 @@ class _DirectoryPageState extends State<DirectoryPage> {
                           FilledButton(
                             onPressed: () => widget.controller.run(
                               (api) => api.launchBrowser(
+                                browserId: widget.controller.selectedBrowserId,
                                 url: 'http://${site.host}/',
                                 ephemeral: widget.controller.ephemeralBrowser,
                               ),
