@@ -322,16 +322,22 @@ Future<void> copyWithFeedback(
 }
 
 class CopyChip extends StatelessWidget {
-  const CopyChip({super.key, required this.label, required this.value});
+  const CopyChip({
+    super.key,
+    required this.label,
+    required this.value,
+    this.copyValue,
+  });
   final String label;
   final String value;
+  final String? copyValue;
 
   @override
   Widget build(BuildContext context) {
     return ActionChip(
       avatar: const Icon(Icons.copy, size: 16),
       label: Text('$label  $value'),
-      onPressed: () => copyWithFeedback(context, value),
+      onPressed: () => copyWithFeedback(context, copyValue ?? value),
     );
   }
 }

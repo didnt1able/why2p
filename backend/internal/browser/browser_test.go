@@ -156,6 +156,21 @@ func TestQutebrowserAndGenericLaunch(t *testing.T) {
 	if !strings.Contains(joined, "--env=HTTP_PROXY=http://127.0.0.1:4444") {
 		t.Fatalf("flatpak generic launch should pass proxy env: %v", prepared.Args)
 	}
+	if strings.Contains(joined, "content.proxy") {
+		t.Fatalf("epiphany should not get qutebrowser proxy flags: %v", prepared.Args)
+	}
+}
+
+func TestGenericLaunchArgsStayUnenforced(t *testing.T) {
+	epi := Browser{ID: "epiphany", Name: "GNOME Web", Kind: KindGeneric, Path: "/usr/bin/epiphany"}
+	prepared := PrepareLaunch(epi, LaunchRequest{HTTPPort: 4444, URL: "http://reg.i2p/"}, "/tmp/epi-profile")
+	if len(prepared.Args) != 1 || prepared.Args[0] != "http://reg.i2p/" {
+		t.Fatalf("epiphany args = %v", prepared.Args)
+	}
+	env := envMap(prepared.Env)
+	if env["HTTP_PROXY"] != "http://127.0.0.1:4444" {
+		t.Fatalf("HTTP_PROXY = %s", env["HTTP_PROXY"])
+	}
 }
 
 func TestParseDesktopFileAndDiscovery(t *testing.T) {

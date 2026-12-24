@@ -239,7 +239,7 @@ func TestSeedOnlyStorageOpensReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := openStorage(meta, src, false, true)
+	st, err := openStorage(meta, src, false, true, filepath.Dir(src))
 	if err != nil {
 		t.Fatal(err)
 	}

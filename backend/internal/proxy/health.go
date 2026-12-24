@@ -30,10 +30,11 @@ func Check(httpPort, socksPort int) Health {
 
 func PAC(httpPort int) string {
 	return fmt.Sprintf(`function FindProxyForURL(url, host) {
-  if (dnsDomainIs(host, ".i2p") || shExpMatch(host, "*.i2p")) {
-    return "PROXY 127.0.0.1:%d";
+  host = host.toLowerCase();
+  if (host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]") {
+    return "DIRECT";
   }
-  return "DIRECT";
+  return "PROXY 127.0.0.1:%d";
 }
 `, httpPort)
 }

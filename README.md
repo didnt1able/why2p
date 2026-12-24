@@ -29,7 +29,7 @@ Target desktop: Bazzite / Fedora Atomic (x86_64, KDE Wayland with X11 fallback).
 
 ## Build
 
-Requirements: Go 1.22+, Flutter Linux desktop SDK, CMake, a C++20 compiler, Boost, OpenSSL, zlib, and AppImage tools (`linuxdeploy`, `appimagetool`).
+Requirements: Go 1.27.5+, Flutter Linux desktop SDK, CMake, a C++20 compiler, Boost, OpenSSL, zlib, and AppImage tools (`linuxdeploy`, `appimagetool`).
 
 ```bash
 ./scripts/build_appimage.sh

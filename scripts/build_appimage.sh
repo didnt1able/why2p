@@ -172,12 +172,22 @@ if [[ -d "$APPDIR/usr/lib/i2pd-desktop/lib" ]]; then
 fi
 
 echo "==> Fetching AppImage tools if needed"
-if [[ ! -x "$TOOLS/appimagetool/AppRun" ]]; then
+APPIMAGETOOL_VERSION="1.9.1"
+APPIMAGETOOL_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage"
+APPIMAGETOOL_MARKER="$TOOLS/appimagetool.sha256"
+cached_digest=""
+if [[ -f "$APPIMAGETOOL_MARKER" ]]; then
+  cached_digest="$(tr -d '[:space:]' < "$APPIMAGETOOL_MARKER")"
+fi
+if [[ ! -x "$TOOLS/appimagetool/AppRun" || "$cached_digest" != "$APPIMAGETOOL_SHA256" ]]; then
   mkdir -p "$TOOLS"
-  curl -fL --retry 4 -o "$TOOLS/appimagetool-x86_64.AppImage" \
-    https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+  rm -rf "$TOOLS/appimagetool" "$TOOLS/appimagetool-x86_64.AppImage" "$APPIMAGETOOL_MARKER"
+  curl -fL --retry 4 -o "$TOOLS/appimagetool-x86_64.AppImage" "$APPIMAGETOOL_URL"
+  echo "${APPIMAGETOOL_SHA256}  $TOOLS/appimagetool-x86_64.AppImage" | sha256sum -c -
   chmod +x "$TOOLS/appimagetool-x86_64.AppImage"
   (cd "$TOOLS" && ./appimagetool-x86_64.AppImage --appimage-extract >/dev/null && rm -rf appimagetool && mv squashfs-root appimagetool)
+  printf '%s\n' "$APPIMAGETOOL_SHA256" > "$APPIMAGETOOL_MARKER"
 fi
 
 echo "==> Creating AppImage"
