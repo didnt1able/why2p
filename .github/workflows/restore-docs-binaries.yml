@@ -1,0 +1,76 @@
+name: Restore docs binaries
+
+on:
+  push:
+    branches: [gh-pages]
+
+permissions:
+  contents: write
+  pages: write
+
+jobs:
+  restore:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+      - name: Decode binaries and drop non-site files
+        run: |
+          set -euo pipefail
+          test -s .site-manifest.txt
+          test -s SHA256SUMS.txt
+          cp .site-manifest.txt /tmp/manifest.txt
+          cp SHA256SUMS.txt /tmp/SHA256SUMS.txt
+          if [ -d _b64 ]; then
+            while IFS= read -r -d '' f; do
+              rel="${f#_b64/}"
+              out="${rel%.b64}"
+              mkdir -p "$(dirname "$out")"
+              base64 -d "$f" > "$out"
+            done < <(find _b64 -type f -name '*.b64' -print0)
+            rm -rf _b64
+          fi
+          touch .nojekyll
+          # Remove anything that is not part of the published site (branch was created from main)
+          while IFS= read -r -d '' f; do
+            rel="${f#./}"
+            case "$rel" in
+              .github/workflows/restore-docs-binaries.yml) ;;
+              *) if ! grep -qxF -- "$rel" /tmp/manifest.txt; then rm -f -- "$f"; fi ;;
+            esac
+          done < <(find . -path ./.git -prune -o -type f -print0)
+          find . -mindepth 1 -type d -empty ! -path './.git*' ! -path './.github*' -delete
+          # Verify every site file matches the local build byte-for-byte
+          sha256sum -c /tmp/SHA256SUMS.txt
+          missing=0
+          while IFS= read -r p; do [ -f "$p" ] || { echo "MISSING $p"; missing=1; }; done < /tmp/manifest.txt
+          test "$missing" = 0
+          echo "--- tree after restore"
+          find . -path ./.git -prune -o -type f -print | sort
+      - name: Commit decoded site
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Decode docs binaries for GitHub Pages [skip ci]" || echo "nothing to commit"
+          git push origin HEAD:gh-pages
+      - name: Ensure GitHub Pages serves gh-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          api="https://api.github.com/repos/${GITHUB_REPOSITORY}/pages"
+          code=$(curl -s -o pages.json -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$api")
+          echo "GET pages -> $code"; cat pages.json; echo
+          if [ "$code" = "404" ]; then
+            code=$(curl -s -o resp.json -w '%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$api" -d '{"source":{"branch":"gh-pages","path":"/"},"build_type":"legacy"}')
+            echo "POST pages -> $code"; cat resp.json; echo
+          else
+            code=$(curl -s -o resp.json -w '%{http_code}' -X PUT -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$api" -d '{"source":{"branch":"gh-pages","path":"/"},"build_type":"legacy"}')
+            echo "PUT pages -> $code"; cat resp.json; echo
+          fi
+          code=$(curl -s -o pages.json -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$api")
+          echo "GET pages after -> $code"; cat pages.json; echo
