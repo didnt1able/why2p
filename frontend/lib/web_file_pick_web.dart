@@ -15,6 +15,9 @@ Future<PickedBytes?> pickTorrentBytes() async {
     ..type = 'file'
     ..accept = '.torrent,application/x-bittorrent';
   final completer = Completer<PickedBytes?>();
+  input.oncancel = (web.Event _) {
+    if (!completer.isCompleted) completer.complete(null);
+  }.toJS;
   input.onchange = (web.Event _) {
     final files = input.files;
     if (files == null || files.length == 0) {

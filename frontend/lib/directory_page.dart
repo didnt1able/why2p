@@ -132,12 +132,9 @@ class _DirectoryPageState extends State<DirectoryPage> {
                         children: [
                           Chip(label: Text(site.category)),
                           FilledButton(
-                            onPressed: () => widget.controller.run(
-                              (api) => api.launchBrowser(
-                                browserId: widget.controller.selectedBrowserId,
-                                url: 'http://${site.host}/',
-                                ephemeral: widget.controller.ephemeralBrowser,
-                              ),
+                            onPressed: () => widget.controller.openI2PUrl(
+                              'http://${site.host}/',
+                              ephemeral: widget.controller.ephemeralBrowser,
                             ),
                             child: const Text('Open in I2P Browser'),
                           ),

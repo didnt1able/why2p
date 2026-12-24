@@ -81,7 +81,7 @@ The default publish binds are localhost-only:
 - SOCKS5: `127.0.0.1:4447`
 - SAM: `127.0.0.1:7656`
 
-Open the I2P router port `45678` TCP+UDP on the VPS firewall. Keep the proxies on loopback. From a laptop:
+Open the I2P router port `45678` TCP+UDP on the VPS firewall. HTTP, SOCKS5, and SAM stay on loopback inside the container unless you set `WHY2P_EXPOSE_PROXIES=true`. Docker and Podman port maps reach the container interface, so enable that opt-in before using the published proxy ports. Keep the host publishes on `127.0.0.1`. From a laptop:
 
 ```bash
 ssh -N -L 8080:127.0.0.1:8080 -L 4444:127.0.0.1:4444 -L 4447:127.0.0.1:4447 user@YOUR.VPS.HOST
@@ -89,7 +89,7 @@ ssh -N -L 8080:127.0.0.1:8080 -L 4444:127.0.0.1:4444 -L 4447:127.0.0.1:4447 user
 
 Then open `http://127.0.0.1:8080` and point a browser at the forwarded HTTP proxy `127.0.0.1:4444` to visit `.i2p` sites.
 
-For a public WebUI, put Caddy, Nginx, or Tailscale in front and terminate HTTPS. The session cookie is marked `Secure` when the request is TLS or `X-Forwarded-Proto: https`. If `WHY2P_WEB_PASSWORD` is unset and the server listens on a non-loopback address, a random password is generated at startup and printed in the container logs.
+For a public WebUI, put Caddy, Nginx, or Tailscale in front and terminate HTTPS. The session cookie is marked `Secure` when the request is TLS or `X-Forwarded-Proto: https`. Cookie-authenticated writes also require a matching `Origin` or `Sec-Fetch-Site: same-origin`. If you terminate TLS on a reverse proxy, set `WHY2P_TRUSTED_PROXIES` to that proxy's address so login rate limiting can use the real client IP. If `WHY2P_WEB_PASSWORD` is unset and the server listens on a non-loopback address, a random password is generated at startup and printed in the container logs.
 
 Persistent state lives in `/data` (i2pd, keys, eepsites, settings) and `/downloads` (torrents). On SELinux hosts such as Fedora or Bazzite, bind-mount those paths with `:Z`.
 

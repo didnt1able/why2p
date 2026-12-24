@@ -92,6 +92,8 @@ func TestAuthStatusLoginLogoutAndCookie(t *testing.T) {
 
 	req = httptest.NewRequest(http.MethodPost, "/v1/auth/logout", nil)
 	req.AddCookie(cookie[0])
+	req.Header.Set("Origin", "http://example.com")
+	req.Host = "example.com"
 	rr = httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
@@ -228,6 +230,119 @@ func TestEnsureWebPasswordGuard(t *testing.T) {
 	pw, generated = EnsureWebPassword("", "0.0.0.0:8080", "", "")
 	if generated || pw != "" {
 		t.Fatalf("desktop mode should not generate: %q %v", pw, generated)
+	}
+}
+
+func TestCookieCSRFAndBearerWrites(t *testing.T) {
+	s, _ := testServer(t)
+	s.WebMode = true
+	s.WebPassword = "correct-horse"
+	h := s.Handler()
+
+	login := httptest.NewRequest(http.MethodPost, "/v1/auth/login", strings.NewReader(`{"password":"correct-horse"}`))
+	loginRR := httptest.NewRecorder()
+	h.ServeHTTP(loginRR, login)
+	if loginRR.Code != http.StatusOK {
+		t.Fatalf("login: %d %s", loginRR.Code, loginRR.Body.String())
+	}
+	cookie := loginRR.Result().Cookies()[0]
+
+	cross := httptest.NewRequest(http.MethodPost, "/v1/router/stop", nil)
+	cross.AddCookie(cookie)
+	cross.Host = "why2p.example"
+	cross.Header.Set("Origin", "http://evil.example")
+	crossRR := httptest.NewRecorder()
+	h.ServeHTTP(crossRR, cross)
+	if crossRR.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin cookie POST: %d %s", crossRR.Code, crossRR.Body.String())
+	}
+
+	same := httptest.NewRequest(http.MethodPost, "/v1/router/stop", nil)
+	same.AddCookie(cookie)
+	same.Host = "why2p.example"
+	same.Header.Set("Origin", "http://why2p.example")
+	sameRR := httptest.NewRecorder()
+	h.ServeHTTP(sameRR, same)
+	if sameRR.Code == http.StatusForbidden || sameRR.Code == http.StatusUnauthorized {
+		t.Fatalf("same-origin cookie POST: %d %s", sameRR.Code, sameRR.Body.String())
+	}
+
+	bearer := httptest.NewRequest(http.MethodPost, "/v1/router/stop", nil)
+	bearer.Header.Set("Authorization", "Bearer secret")
+	bearer.Header.Set("Origin", "http://evil.example")
+	bearerRR := httptest.NewRecorder()
+	h.ServeHTTP(bearerRR, bearer)
+	if bearerRR.Code == http.StatusForbidden || bearerRR.Code == http.StatusUnauthorized {
+		t.Fatalf("bearer POST: %d %s", bearerRR.Code, bearerRR.Body.String())
+	}
+}
+
+func TestLoginBodyLimit(t *testing.T) {
+	s, _ := testServer(t)
+	s.WebPassword = "correct-horse"
+	h := s.Handler()
+	huge := `{"password":"` + strings.Repeat("a", 9000) + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/auth/login", strings.NewReader(huge))
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusRequestEntityTooLarge && rr.Code != http.StatusBadRequest {
+		t.Fatalf("oversized login: %d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestTrustedProxyClientIP(t *testing.T) {
+	s, _ := testServer(t)
+	s.TrustedProxies = []string{"192.0.2.10", "10.0.0.0/8"}
+
+	untrusted := httptest.NewRequest(http.MethodGet, "/", nil)
+	untrusted.RemoteAddr = "203.0.113.9:4444"
+	untrusted.Header.Set("X-Forwarded-For", "198.51.100.7")
+	if got := s.clientIP(untrusted); got != "203.0.113.9" {
+		t.Fatalf("untrusted remote should ignore XFF, got %s", got)
+	}
+
+	trusted := httptest.NewRequest(http.MethodGet, "/", nil)
+	trusted.RemoteAddr = "192.0.2.10:443"
+	trusted.Header.Set("X-Forwarded-For", "198.51.100.7, 10.0.0.8")
+	if got := s.clientIP(trusted); got != "198.51.100.7" {
+		t.Fatalf("trusted proxy client IP = %s", got)
+	}
+}
+
+func TestStaticWebDirDot(t *testing.T) {
+	s, _ := testServer(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<html>dot-root</html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "app.js"), []byte("console.log(1)"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+
+	s.WebDir = "."
+	s.WebMode = true
+	h := s.Handler()
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || !bytes.Contains(rr.Body.Bytes(), []byte("dot-root")) {
+		t.Fatalf("web-dir . index: %d %s", rr.Code, rr.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/app.js", nil)
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || !bytes.Contains(rr.Body.Bytes(), []byte("console.log")) {
+		t.Fatalf("web-dir . asset: %d %s", rr.Code, rr.Body.String())
 	}
 }
 

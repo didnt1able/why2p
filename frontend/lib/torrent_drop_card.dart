@@ -6,9 +6,14 @@ import 'fs_stub.dart';
 import 'torrent_drop.dart';
 
 bool get desktopFileDropEnabled {
-  if (kIsWeb) return true;
+  if (kIsWeb) return false;
   if (isFlutterTest) return false;
   return isDesktopOS;
+}
+
+bool fileDropEnabled({required bool allowWebDrop}) {
+  if (kIsWeb) return allowWebDrop;
+  return desktopFileDropEnabled;
 }
 
 Future<List<DroppedPath>> droppedPathsFromDetails(DropDetails details) async {
@@ -62,12 +67,14 @@ class TorrentDropCard extends StatefulWidget {
     required this.builder,
     this.onError,
     this.acceptedKinds = const {DropItemKind.file, DropItemKind.directory},
+    this.allowWebDrop = false,
   });
 
   final Future<void> Function(List<DroppedPath> paths) onDropped;
   final Widget Function(bool hovering) builder;
   final Future<void> Function(Object error)? onError;
   final Set<DropItemKind> acceptedKinds;
+  final bool allowWebDrop;
 
   @override
   State<TorrentDropCard> createState() => TorrentDropCardState();
@@ -121,7 +128,7 @@ class TorrentDropCardState extends State<TorrentDropCard> {
       child: widget.builder(hovering),
     );
 
-    if (!desktopFileDropEnabled) return highlighted;
+    if (!fileDropEnabled(allowWebDrop: widget.allowWebDrop)) return highlighted;
 
     return DropTarget(
       acceptedKinds: widget.acceptedKinds,

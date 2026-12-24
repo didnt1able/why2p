@@ -124,7 +124,27 @@ func EnsureFilesMode(dirs xdg.Dirs, containerBinds bool) error {
 		}
 	}
 	if containerBinds {
-		return HardenContainerBinds(dirs)
+		return HardenContainerBinds(dirs, false)
+	}
+	return HardenLocalBinds(dirs)
+}
+
+func EnsureFilesModeExpose(dirs xdg.Dirs, webMode, exposeProxies bool) error {
+	if err := dirs.Ensure(); err != nil {
+		return err
+	}
+	if _, err := os.Stat(dirs.I2PDConf()); os.IsNotExist(err) {
+		if err := DefaultI2PDConf(dirs, RandomPassword()).Save(dirs.I2PDConf()); err != nil {
+			return err
+		}
+	}
+	if _, err := os.Stat(dirs.TunnelsConf()); os.IsNotExist(err) {
+		if err := os.WriteFile(dirs.TunnelsConf(), []byte(DefaultTunnelsConf()), 0o600); err != nil {
+			return err
+		}
+	}
+	if webMode {
+		return HardenContainerBinds(dirs, exposeProxies)
 	}
 	return HardenLocalBinds(dirs)
 }
@@ -182,9 +202,9 @@ func HardenLocalBinds(dirs xdg.Dirs) error {
 	return f.Save(dirs.I2PDConf())
 }
 
-// HardenContainerBinds keeps management listeners on loopback and publishes
-// the HTTP, SOCKS, and SAM proxies on all interfaces so container port maps work.
-func HardenContainerBinds(dirs xdg.Dirs) error {
+// HardenContainerBinds keeps management listeners on loopback. HTTP, SOCKS, and
+// SAM proxies stay on loopback unless exposeProxies is set.
+func HardenContainerBinds(dirs xdg.Dirs, exposeProxies bool) error {
 	f, err := iniconf.Load(dirs.I2PDConf())
 	if err != nil {
 		return err
@@ -201,10 +221,14 @@ func HardenContainerBinds(dirs xdg.Dirs) error {
 	force("", "logfile", dirs.I2PDLog())
 	force("", "pidfile", dirs.PIDFile())
 	force("", "tunconf", dirs.TunnelsConf())
+	proxyAddr := "127.0.0.1"
+	if exposeProxies {
+		proxyAddr = "0.0.0.0"
+	}
 	force("http", "address", "127.0.0.1")
-	force("httpproxy", "address", "0.0.0.0")
-	force("socksproxy", "address", "0.0.0.0")
-	force("sam", "address", "0.0.0.0")
+	force("httpproxy", "address", proxyAddr)
+	force("socksproxy", "address", proxyAddr)
+	force("sam", "address", proxyAddr)
 	force("i2cp", "address", "127.0.0.1")
 	force("bob", "address", "127.0.0.1")
 	force("i2pcontrol", "enabled", "true")

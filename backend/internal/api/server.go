@@ -37,23 +37,25 @@ import (
 )
 
 type Server struct {
-	Dirs        xdg.Dirs
-	Token       string
-	WebPassword string
-	WebDir      string
-	WebMode     bool
-	Proc        *process.Manager
-	Logs        *logs.Reader
-	PACPort     int
-	Eepsites    *eepsite.Manager
-	Tray        *desktop.Tray
-	Torrents    *torrents.Manager
-	PortMap     *natpmp.Runner
-	Metrics     *metrics.Collector
-	Updater     *updater.Client
-	Sessions    *sessionStore
-	LoginLimit  *loginLimiter
-	readySent   bool
+	Dirs           xdg.Dirs
+	Token          string
+	WebPassword    string
+	WebDir         string
+	WebMode        bool
+	Proc           *process.Manager
+	Logs           *logs.Reader
+	PACPort        int
+	Eepsites       *eepsite.Manager
+	Tray           *desktop.Tray
+	Torrents       *torrents.Manager
+	PortMap        *natpmp.Runner
+	Metrics        *metrics.Collector
+	Updater        *updater.Client
+	Sessions       *sessionStore
+	LoginLimit     *loginLimiter
+	TrustedProxies []string
+	ExposeProxies  bool
+	readySent      bool
 
 	mu          sync.Mutex
 	metricsOnce sync.Once
@@ -145,8 +147,16 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.authenticated(r) {
+		if s.bearerAuthenticated(r) {
+			next(w, r)
+			return
+		}
+		if !s.cookieAuthenticated(r) {
 			writeErr(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		if unsafeMethod(r.Method) && !originAllowed(r) {
+			writeErr(w, http.StatusForbidden, "cross-origin request rejected")
 			return
 		}
 		next(w, r)
@@ -910,7 +920,7 @@ func ListenAPI(addr string, allowPublic bool) (net.Listener, error) {
 
 func (s *Server) hardenBinds() error {
 	if s.WebMode {
-		return config.HardenContainerBinds(s.Dirs)
+		return config.HardenContainerBinds(s.Dirs, s.ExposeProxies)
 	}
 	return config.HardenLocalBinds(s.Dirs)
 }

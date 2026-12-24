@@ -97,4 +97,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD wget -qO- http://127.0.0.1:8080/v1/health | grep -q '"ok":true' || exit 1
 
 ENTRYPOINT ["/usr/local/bin/i2pd-desktop-backend"]
-CMD ["--web-dir", "/usr/share/why2p/web", "--listen", "0.0.0.0:8080", "--i2pd", "/usr/local/bin/i2pd"]
+CMD ["--i2pd", "/usr/local/bin/i2pd"]

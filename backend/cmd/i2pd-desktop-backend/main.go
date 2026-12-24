@@ -33,6 +33,7 @@ func main() {
 	tokenFlag := flag.String("token", "", "bearer token (generated if empty)")
 	webDirFlag := flag.String("web-dir", "", "directory of built Flutter web files to serve")
 	webPasswordFlag := flag.String("web-password", "", "password for the WebUI login")
+	exposeProxiesFlag := flag.Bool("expose-proxies", false, "bind HTTP/SOCKS/SAM proxies on all interfaces")
 	parentPID := flag.Int("parent-pid", 0, "exit when this parent PID disappears")
 	autostart := flag.Bool("autostart", true, "start i2pd on launch")
 	i2pdBin := flag.String("i2pd", "", "path to i2pd binary")
@@ -52,6 +53,7 @@ func main() {
 
 	webDir := firstNonEmpty(*webDirFlag, os.Getenv("WHY2P_WEB_DIR"))
 	webMode := webDir != ""
+	exposeProxies := *exposeProxiesFlag || envTruthy(os.Getenv("WHY2P_EXPOSE_PROXIES"))
 	listenAddr := *listen
 	if !flagWasSet("listen") {
 		if envListen := strings.TrimSpace(os.Getenv("WHY2P_LISTEN")); envListen != "" {
@@ -79,7 +81,7 @@ func main() {
 	if *takeoverOnly {
 		os.Exit(0)
 	}
-	if err := config.EnsureFilesMode(dirs, webMode); err != nil {
+	if err := config.EnsureFilesModeExpose(dirs, webMode, exposeProxies); err != nil {
 		fatal(err)
 	}
 	process.RaiseOpenFileLimit()
@@ -188,18 +190,20 @@ func main() {
 	})
 
 	srv := &api.Server{
-		Dirs:        dirs,
-		Token:       token,
-		WebPassword: webPassword,
-		WebDir:      webDir,
-		WebMode:     webMode,
-		Proc:        proc,
-		Logs:        logs.New(dirs.I2PDLog()),
-		PACPort:     atoi(portStr),
-		Eepsites:    sites,
-		Tray:        tray,
-		Torrents:    tm,
-		PortMap:     runner,
+		Dirs:           dirs,
+		Token:          token,
+		WebPassword:    webPassword,
+		WebDir:         webDir,
+		WebMode:        webMode,
+		ExposeProxies:  exposeProxies,
+		TrustedProxies: parseTrustedProxyEnv(os.Getenv("WHY2P_TRUSTED_PROXIES")),
+		Proc:           proc,
+		Logs:           logs.New(dirs.I2PDLog()),
+		PACPort:        atoi(portStr),
+		Eepsites:       sites,
+		Tray:           tray,
+		Torrents:       tm,
+		PortMap:        runner,
 	}
 	runner.SetRefresh(srv.PortMapTarget)
 	srv.SyncPortMap()
@@ -269,6 +273,26 @@ func flagWasSet(name string) bool {
 		}
 	})
 	return found
+}
+
+func envTruthy(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+func parseTrustedProxyEnv(spec string) []string {
+	var out []string
+	for _, part := range strings.Split(spec, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
 }
 
 func firstNonEmpty(values ...string) string {

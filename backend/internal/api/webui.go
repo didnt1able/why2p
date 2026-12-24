@@ -44,13 +44,17 @@ func (s *Server) serveWebUI(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusMethodNotAllowed, "GET required")
 		return
 	}
-	root := filepath.Clean(s.WebDir)
+	root, err := filepath.Abs(filepath.Clean(s.WebDir))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
 	rel := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 	if rel == "." || rel == "" {
 		rel = "index.html"
 	}
-	full := filepath.Join(root, filepath.FromSlash(rel))
-	if !strings.HasPrefix(full, root+string(os.PathSeparator)) && full != root {
+	full, err := filepath.Abs(filepath.Join(root, filepath.FromSlash(rel)))
+	if err != nil || !containedPath(root, full) {
 		http.NotFound(w, r)
 		return
 	}
@@ -69,6 +73,14 @@ func (s *Server) serveWebUI(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", ctype)
 	}
 	http.ServeFile(w, r, full)
+}
+
+func containedPath(root, full string) bool {
+	rel, err := filepath.Rel(root, full)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
 }
 
 func setWebCacheHeaders(w http.ResponseWriter, rel string) {

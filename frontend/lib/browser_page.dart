@@ -356,7 +356,13 @@ class _BrowserPageState extends State<BrowserPage> {
         widget.controller.status.proxies['http'] ?? '127.0.0.1:4444';
     final socks = widget.controller.status.proxies['socks'] ?? '127.0.0.1:4447';
     final sam = widget.controller.status.proxies['sam'] ?? '127.0.0.1:7656';
-    final host = Uri.base.host.isEmpty ? 'YOUR.VPS.HOST' : Uri.base.host;
+    final pageHost = Uri.base.host;
+    final host = pageHost.isEmpty ||
+            pageHost == '127.0.0.1' ||
+            pageHost == 'localhost' ||
+            pageHost == '::1'
+        ? '<your-vps-host>'
+        : pageHost;
     final tunnel =
         'ssh -N -L 4444:127.0.0.1:4444 -L 4447:127.0.0.1:4447 user@$host';
     return PageFrame(

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'api_client.dart';
 import 'backend_launcher.dart';
 import 'models.dart';
+import 'open_url.dart';
 import 'torrent_demo.dart';
 
 class AppController extends ChangeNotifier {
@@ -793,6 +794,23 @@ class AppController extends ChangeNotifier {
     } catch (e) {
       return 'Could not sign in';
     }
+  }
+
+  Future<void> openI2PUrl(String url, {bool ephemeral = false}) async {
+    final target = url.trim();
+    if (target.isEmpty) return;
+    if (demo) return;
+    if (kIsWeb || webMode) {
+      await openExternalUrl(target);
+      return;
+    }
+    await run(
+      (api) => api.launchBrowser(
+        browserId: selectedBrowserId,
+        url: target,
+        ephemeral: ephemeral,
+      ),
+    );
   }
 
   Future<void> logout() async {

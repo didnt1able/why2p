@@ -133,12 +133,9 @@ class _AddressbookPageState extends State<AddressbookPage> {
   }
 
   Future<void> _open(String hostName) async {
-    await widget.controller.run(
-      (api) => api.launchBrowser(
-        browserId: widget.controller.selectedBrowserId,
-        url: 'http://$hostName/',
-        ephemeral: widget.controller.ephemeralBrowser,
-      ),
+    await widget.controller.openI2PUrl(
+      'http://$hostName/',
+      ephemeral: widget.controller.ephemeralBrowser,
     );
   }
 

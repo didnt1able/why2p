@@ -17,6 +17,12 @@ services:
       WHY2P_DOWNLOADS_DIR: /downloads
       WHY2P_LISTEN: 0.0.0.0:8080
       WHY2P_WEB_DIR: /usr/share/why2p/web
+      # Proxies stay on container loopback unless you opt in. Docker/Podman port
+      # maps reach the container interface, so set this to true before using the
+      # published 4444/4447/7656 ports. Host publishes remain 127.0.0.1.
+      WHY2P_EXPOSE_PROXIES: ${WHY2P_EXPOSE_PROXIES:-false}
+      # Optional comma-separated IPs/CIDRs for reverse-proxy login rate limiting.
+      WHY2P_TRUSTED_PROXIES: ${WHY2P_TRUSTED_PROXIES:-}
     ports:
       # Keep the WebUI on localhost and put Caddy, Nginx, or Tailscale in front.
       # To expose it directly, change 127.0.0.1:8080:8080 to 8080:8080 and use HTTPS.

@@ -589,12 +589,7 @@ class _EepsitesPageState extends State<EepsitesPage> {
         OutlinedButton.icon(
           onPressed: site.b32.isEmpty
               ? null
-              : () => c.run(
-                  (api) => api.launchBrowser(
-                    browserId: c.selectedBrowserId,
-                    url: 'http://${site.b32}/',
-                  ),
-                ),
+              : () => c.openI2PUrl('http://${site.b32}/'),
           icon: const Icon(Icons.open_in_browser, size: 18),
           label: const Text('Open'),
         ),
@@ -1014,21 +1009,11 @@ class _EepsitesPageState extends State<EepsitesPage> {
               child: const Text('Register .i2p'),
             ),
             OutlinedButton(
-              onPressed: () => c.run(
-                (api) => api.launchBrowser(
-                  browserId: c.selectedBrowserId,
-                  url: 'http://reg.i2p/',
-                ),
-              ),
+              onPressed: () => c.openI2PUrl('http://reg.i2p/'),
               child: const Text('Open reg.i2p'),
             ),
             OutlinedButton(
-              onPressed: () => c.run(
-                (api) => api.launchBrowser(
-                  browserId: c.selectedBrowserId,
-                  url: 'http://stats.i2p/',
-                ),
-              ),
+              onPressed: () => c.openI2PUrl('http://stats.i2p/'),
               child: const Text('Open stats.i2p'),
             ),
             OutlinedButton(
@@ -1490,11 +1475,8 @@ class _EepsitesPageState extends State<EepsitesPage> {
                     child: const Text('Copy payload'),
                   ),
                   OutlinedButton(
-                    onPressed: () => c.run(
-                      (api) => api.launchBrowser(
-                        browserId: c.selectedBrowserId,
-                        url: '${helper['reg'] ?? 'http://reg.i2p/'}',
-                      ),
+                    onPressed: () => c.openI2PUrl(
+                      '${helper['reg'] ?? 'http://reg.i2p/'}',
                     ),
                     child: const Text('Open reg.i2p'),
                   ),

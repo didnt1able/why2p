@@ -6,12 +6,17 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
+	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
 )
+
+const loginBodyLimit = 8 << 10
 
 const sessionCookieName = "why2p_session"
 
@@ -110,12 +115,126 @@ func requestIsTLS(r *http.Request) bool {
 	return strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
 }
 
-func clientIP(r *http.Request) string {
+func remoteHost(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		return strings.Trim(r.RemoteAddr, "[]")
+	}
+	return strings.Trim(host, "[]")
+}
+
+func parseTrustedProxies(spec string) []string {
+	var out []string
+	for _, part := range strings.Split(spec, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+func ipInTrustedList(ipStr string, trusted []string) bool {
+	ip := net.ParseIP(ipStr)
+	if ip == nil {
+		return false
+	}
+	for _, item := range trusted {
+		if strings.Contains(item, "/") {
+			_, network, err := net.ParseCIDR(item)
+			if err == nil && network.Contains(ip) {
+				return true
+			}
+			continue
+		}
+		if parsed := net.ParseIP(item); parsed != nil && parsed.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) trustedProxies() []string {
+	if len(s.TrustedProxies) > 0 {
+		return s.TrustedProxies
+	}
+	return parseTrustedProxies(os.Getenv("WHY2P_TRUSTED_PROXIES"))
+}
+
+func (s *Server) clientIP(r *http.Request) string {
+	remote := remoteHost(r)
+	trusted := s.trustedProxies()
+	if len(trusted) == 0 || !ipInTrustedList(remote, trusted) {
+		return remote
+	}
+	xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For"))
+	if xff == "" {
+		return remote
+	}
+	parts := strings.Split(xff, ",")
+	for i := len(parts) - 1; i >= 0; i-- {
+		hop := strings.TrimSpace(parts[i])
+		if hop == "" {
+			continue
+		}
+		if host, _, err := net.SplitHostPort(hop); err == nil {
+			hop = host
+		}
+		hop = strings.Trim(hop, "[]")
+		if !ipInTrustedList(hop, trusted) {
+			return hop
+		}
+	}
+	left := strings.TrimSpace(parts[0])
+	if host, _, err := net.SplitHostPort(left); err == nil {
+		left = host
+	}
+	if left != "" {
+		return strings.Trim(left, "[]")
+	}
+	return remote
+}
+
+func unsafeMethod(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	default:
+		return false
+	}
+}
+
+func requestHost(r *http.Request) string {
+	host := r.Host
+	if host == "" {
+		host = r.URL.Host
 	}
 	return host
+}
+
+func originAllowed(r *http.Request) bool {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin != "" {
+		u, err := url.Parse(origin)
+		if err != nil || u.Host == "" {
+			return false
+		}
+		return strings.EqualFold(u.Host, requestHost(r))
+	}
+	switch strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))) {
+	case "same-origin", "none":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Server) bearerAuthenticated(r *http.Request) bool {
+	return secretEqual(s.bearerToken(r), s.Token)
+}
+
+func (s *Server) cookieAuthenticated(r *http.Request) bool {
+	return s.sessions().valid(s.sessionToken(r))
 }
 
 func (s *Server) sessions() *sessionStore {
@@ -153,10 +272,10 @@ func (s *Server) sessionToken(r *http.Request) string {
 }
 
 func (s *Server) authenticated(r *http.Request) bool {
-	if secretEqual(s.bearerToken(r), s.Token) {
+	if s.bearerAuthenticated(r) {
 		return true
 	}
-	return s.sessions().valid(s.sessionToken(r))
+	return s.cookieAuthenticated(r)
 }
 
 func (s *Server) authRequired() bool {
@@ -183,14 +302,20 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusMethodNotAllowed, "POST required")
 		return
 	}
-	if !s.limiter().allow(clientIP(r)) {
+	if !s.limiter().allow(s.clientIP(r)) {
 		writeErr(w, http.StatusTooManyRequests, "too many login attempts")
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, loginBodyLimit)
 	var body struct {
 		Password string `json:"password"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeErr(w, http.StatusRequestEntityTooLarge, "request too large")
+			return
+		}
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}

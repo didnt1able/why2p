@@ -41,16 +41,17 @@ class DashboardPage extends StatelessWidget {
           label: reach.isEmpty ? 'Reachable' : reach,
           ok: running && s.router.ready,
         ),
-        FilledButton.icon(
-          onPressed: () => controller.run(
-            (api) => api.launchBrowser(
-              browserId: controller.selectedBrowserId,
-              ephemeral: controller.ephemeralBrowser,
+        if (!controller.webMode)
+          FilledButton.icon(
+            onPressed: () => controller.run(
+              (api) => api.launchBrowser(
+                browserId: controller.selectedBrowserId,
+                ephemeral: controller.ephemeralBrowser,
+              ),
             ),
+            icon: const Icon(Icons.open_in_browser),
+            label: const Text('Launch I2P Browser'),
           ),
-          icon: const Icon(Icons.open_in_browser),
-          label: const Text('Launch I2P Browser'),
-        ),
       ],
       child: ListView(
         key: const Key('dashboard-list'),

@@ -461,6 +461,7 @@ class _TorrentsPageState extends State<TorrentsPage> {
         ),
         TorrentDropCard(
           key: const Key('torrent-drop-open'),
+          allowWebDrop: true,
           onDropped: _dropTorrentFiles,
           onError: (error) =>
               _note(Future.value('Could not add torrent: ${torrentActionError(error)}')),
