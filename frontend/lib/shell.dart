@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'addressbook_page.dart';
@@ -127,7 +129,13 @@ class _AppShellState extends State<AppShell> {
     if (c.connecting) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncTray());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (c.exitRequested) {
+        unawaited(_quitForUpdate());
+        return;
+      }
+      _syncTray();
+    });
     final extended = MediaQuery.sizeOf(context).width > 1180;
     return AppNav(
       open: _open,
@@ -158,6 +166,20 @@ class _AppShellState extends State<AppShell> {
         ),
       ),
     );
+  }
+
+  bool _exitingForUpdate = false;
+
+  Future<void> _quitForUpdate() async {
+    if (!mounted || _exitingForUpdate) return;
+    _exitingForUpdate = true;
+    try {
+      await windowChannel.invokeMethod('quit');
+    } catch (_) {}
+    await widget.controller.shutdown();
+    try {
+      await windowChannel.invokeMethod('exit');
+    } catch (_) {}
   }
 
   Future<void> _syncTray() async {

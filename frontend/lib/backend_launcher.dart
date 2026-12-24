@@ -69,7 +69,7 @@ class BackendLauncher {
       }),
     );
 
-    return ready.future.timeout(const Duration(seconds: 12));
+    return ready.future.timeout(const Duration(seconds: 25));
   }
 
   Future<void> stop() async {
