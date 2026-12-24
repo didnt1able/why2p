@@ -358,18 +358,31 @@ class _TorrentsPageState extends State<TorrentsPage> {
     );
   }
 
+  double _fittedInspectorHeight(double maxHeight, {double reserved = 350}) {
+    final available = maxHeight - reserved;
+    if (available >= inspectorExtent) return inspectorExtent;
+    return available.clamp(140.0, inspectorExtent);
+  }
+
   Widget _classicLayout() {
-    return Column(
-      key: const Key('torrents-list'),
-      children: [
-        _toolbar(showLimits: true, showSearch: true),
-        const SizedBox(height: 8),
-        _filterPills(),
-        const SizedBox(height: 8),
-        Expanded(child: _transferTable()),
-        _splitHandle(),
-        SizedBox(height: inspectorExtent, child: _inspector(side: false)),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return Column(
+          key: const Key('torrents-list'),
+          children: [
+            _toolbar(showLimits: true, showSearch: true),
+            const SizedBox(height: 8),
+            _filterPills(),
+            const SizedBox(height: 8),
+            Expanded(child: _transferTable()),
+            _splitHandle(),
+            SizedBox(
+              height: _fittedInspectorHeight(constraints.maxHeight),
+              child: _inspector(side: false),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -398,32 +411,39 @@ class _TorrentsPageState extends State<TorrentsPage> {
   }
 
   Widget _railLayout() {
-    return Column(
-      key: const Key('torrents-list'),
-      children: [
-        _toolbar(showLimits: true, showSearch: true),
-        const SizedBox(height: 8),
-        Expanded(
-          child: Row(
-            children: [
-              SizedBox(width: 196, child: _filterRail()),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  children: [
-                    Expanded(child: _transferTable()),
-                    _splitHandle(),
-                    SizedBox(
-                      height: inspectorExtent.clamp(180, 320),
-                      child: _inspector(side: false),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return Column(
+          key: const Key('torrents-list'),
+          children: [
+            _toolbar(showLimits: true, showSearch: true),
+            const SizedBox(height: 8),
+            Expanded(
+              child: Row(
+                children: [
+                  SizedBox(width: 196, child: _filterRail()),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Expanded(child: _transferTable()),
+                        _splitHandle(),
+                        SizedBox(
+                          height: _fittedInspectorHeight(
+                            constraints.maxHeight,
+                            reserved: 120,
+                          ).clamp(120, 320),
+                          child: _inspector(side: false),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
-      ],
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -938,11 +958,19 @@ class _TorrentsPageState extends State<TorrentsPage> {
               ),
             ],
           );
-          if (constraints.maxWidth >= 1080) return table;
-          return SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SizedBox(width: 1080, height: constraints.maxHeight, child: table),
-          );
+          final tableHeight = constraints.maxHeight < 120
+              ? 120.0
+              : constraints.maxHeight;
+          Widget body = constraints.maxWidth >= 1080
+              ? SizedBox(height: tableHeight, child: table)
+              : SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(width: 1080, height: tableHeight, child: table),
+                );
+          if (constraints.maxHeight < 120) {
+            body = SingleChildScrollView(child: body);
+          }
+          return body;
         },
       ),
     );

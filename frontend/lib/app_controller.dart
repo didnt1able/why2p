@@ -87,6 +87,8 @@ class AppController extends ChangeNotifier {
   Future<void> boot() async {
     if (demo) {
       connecting = false;
+      themeMode = ThemeMode.dark;
+      settings.themeMode = 'dark';
       updateStatus = UpdateStatus.demoUpToDate();
       metrics = MetricsSnapshot.unavailable(
         'Demo mode does not invent router metrics.',
@@ -153,56 +155,152 @@ class AppController extends ChangeNotifier {
       ];
       eepsites = [
         Eepsite(
-          id: 'demo-site',
-          name: 'Demo Site',
-          slug: 'demo-site',
+          id: 'field-notes',
+          name: 'Field Notes',
+          slug: 'field-notes',
           mode: 'static',
-          root: '/tmp/demo-site',
-          localPort: 18090,
-          keys: 'demo.dat',
+          root: '/tmp/field-notes',
+          localPort: 41207,
+          keys: 'field-notes.dat',
           running: true,
-          b32: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.b32.i2p',
-          destination: 'DEMOBASE64DESTINATION',
-          localUrl: 'http://127.0.0.1:18090/',
+          b32: 'op1r13hg4m35rgarzfh5jbeoetj2sqy3ahvpk3scfaz6ghqkpcxa.b32.i2p',
+          destination: 'FIELDNOTESDESTINATION',
+          localUrl: 'http://127.0.0.1:41207/',
+          vanityHost: 'fieldnotes.i2p',
+          directoryListing: false,
+          custom404: '404.html',
+          readOnly: true,
+          rateLimit: 120,
+          securityHeaders: true,
+          requestsPerMin: 14.2,
+          sparkline: const [2, 3, 2, 4, 5, 4, 6, 7, 6, 8, 9, 11],
+          health: 'built',
+          tunnel: 'eepsite-field-notes',
         ),
         Eepsite(
-          id: 'demo-proxy',
-          name: 'Demo Proxy',
-          slug: 'demo-proxy',
+          id: 'why2p-docs',
+          name: 'why2p Docs',
+          slug: 'why2p-docs',
+          mode: 'static',
+          root: '/tmp/why2p-docs',
+          localPort: 41208,
+          keys: 'why2p-docs.dat',
+          running: true,
+          b32: 'pbsh3tr5nz2ruk3q4b32i2pexampledocsxxxxxxxxxxxxxxxxxx.b32.i2p',
+          destination: 'WHY2PDOCSDESTINATION',
+          localUrl: 'http://127.0.0.1:41208/',
+          vanityHost: 'why2p.i2p',
+          requestsPerMin: 6.8,
+          sparkline: const [1, 1, 2, 2, 3, 2, 3, 4, 3, 4, 5, 4],
+          health: 'built',
+        ),
+        Eepsite(
+          id: 'chibisafe',
+          name: 'Chibisafe',
+          slug: 'chibisafe',
           mode: 'proxy',
           proxyPort: 24424,
-          localPort: 18092,
-          keys: 'proxy.dat',
+          localPort: 41209,
+          keys: 'chibisafe.dat',
           running: true,
-          b32: 'cccccccccccccccccccccccccccccccccccccccccccccccccccc.b32.i2p',
-          destination: 'DEMOPROXYDESTINATION',
-          localUrl: 'http://127.0.0.1:18092/',
+          b32: 'fdtq4r5oeg2ojkyza4b32i2pexampleproxyxxxxxxxxxxxxxxxx.b32.i2p',
+          destination: 'CHIBISAFEDESTINATION',
+          localUrl: 'http://127.0.0.1:41209/',
           rewriteOrigin: true,
+          requestsPerMin: 3.1,
+          sparkline: const [1, 0, 1, 2, 1, 1, 2, 2, 1, 2, 3, 2],
+          health: 'built',
+        ),
+        Eepsite(
+          id: 'iso-mirror',
+          name: 'ISO Mirror',
+          slug: 'iso-mirror',
+          mode: 'static',
+          root: '/tmp/iso-mirror',
+          localPort: 41210,
+          keys: 'iso-mirror.dat',
+          running: true,
+          b32: 'aakuoyldps4ohgfya4b32i2pexamplemirrorxxxxxxxxxxxxxxx.b32.i2p',
+          destination: 'ISOMIRRORDESTINATION',
+          localUrl: 'http://127.0.0.1:41210/',
+          vanityHost: 'mirror.i2p',
+          directoryListing: true,
+          requestsPerMin: 1.4,
+          sparkline: const [0, 1, 0, 1, 1, 0, 1, 1, 2, 1, 1, 1],
+          health: 'built',
+        ),
+        Eepsite(
+          id: 'photo-journal',
+          name: 'Photo Journal',
+          slug: 'photo-journal',
+          mode: 'static',
+          root: '/tmp/photo-journal',
+          localPort: 41211,
+          keys: 'photo-journal.dat',
+          running: false,
+          b32: 'qstovze46b4poybvq4b32i2pexamplephotoxxxxxxxxxxxxxxxx.b32.i2p',
+          destination: 'PHOTOJOURNALDESTINATION',
+          localUrl: 'http://127.0.0.1:41211/',
+          sparkline: const [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+          health: 'stopped',
+        ),
+        Eepsite(
+          id: 'stats-dashboard',
+          name: 'Stats Dashboard',
+          slug: 'stats-dashboard',
+          mode: 'proxy',
+          proxyPort: 3000,
+          localPort: 41212,
+          keys: 'stats-dashboard.dat',
+          running: true,
+          b32: 'rxwik77uma4v2avma4b32i2pexamplestatsxxxxxxxxxxxxxxxx.b32.i2p',
+          destination: 'STATSDASHDESTINATION',
+          localUrl: 'http://127.0.0.1:41212/',
+          rewriteOrigin: true,
+          requestsPerMin: 0.6,
+          sparkline: const [1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1],
+          health: 'degraded',
         ),
       ];
       keys = [
         DestKey(
-          name: 'demo.dat',
-          path: '/tmp/demo.dat',
-          b32: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.b32.i2p',
-          destination: 'DEMOBASE64DESTINATION',
+          name: 'field-notes.dat',
+          path: '/tmp/field-notes.dat',
+          b32: 'op1r13hg4m35rgarzfh5jbeoetj2sqy3ahvpk3scfaz6ghqkpcxa.b32.i2p',
+          destination: 'FIELDNOTESDESTINATION',
+        ),
+        DestKey(
+          name: 'why2p-docs.dat',
+          path: '/tmp/why2p-docs.dat',
+          b32: 'pbsh3tr5nz2ruk3q4b32i2pexampledocsxxxxxxxxxxxxxxxxxx.b32.i2p',
+          destination: 'WHY2PDOCSDESTINATION',
         ),
       ];
       demoFiles = {
-        'demo-site:index.html': '<h1>Welcome to your eepsite</h1><p>Edit this page in Eepsite Studio.</p>',
-        'demo-site:style.css': 'body{font-family:Georgia,serif}',
+        'field-notes:index.html':
+            '<h1>Field Notes</h1><p>Trail logs and sunrise sketches.</p>',
+        'field-notes:style.css': 'body{font-family:Georgia,serif}',
+        'field-notes:404.html': '<h1>Not found</h1><p>That trail is unmarked.</p>',
+        'why2p-docs:index.html': '<h1>why2p Docs</h1><p>Local I2P notes.</p>',
       };
       demoStats = {
-        'demo-site': {
-          'hits': 12,
-          'bytes': 4096,
+        'field-notes': _demoFieldNotesStats(),
+        'why2p-docs': {
+          'hits': 820,
+          'bytes': 2400000,
+          'requestsPerMin': 6.8,
+          'requests24h': 820,
+          'bytes24h': 2400000,
+          'errors24h': 4,
+          'sparkline': [1, 1, 2, 2, 3, 2, 3, 4, 3, 4, 5, 4],
           'recent': [
             {
-              'time': '2026-12-21T00:00:00Z',
+              'time': '2026-12-23T18:20:01Z',
               'method': 'GET',
               'path': '/',
               'status': 200,
-              'bytes': 128,
+              'bytes': 2048,
+              'durationMs': 18,
             },
           ],
         },
@@ -1484,8 +1582,185 @@ class AppController extends ChangeNotifier {
   }
 
   Future<Map<String, dynamic>> siteStats(String id) async {
-    if (demo) return demoStats[id] ?? {'hits': 0, 'bytes': 0, 'recent': []};
+    if (demo) {
+      return demoStats[id] ??
+          {
+            'hits': 0,
+            'bytes': 0,
+            'recent': [],
+            'requestsPerMin': 0,
+            'requests24h': 0,
+            'bytes24h': 0,
+            'errors24h': 0,
+            'sparkline': List<int>.filled(12, 0),
+            'chart6h': [],
+          };
+    }
     return api!.eepsiteStats(id);
+  }
+
+  Future<Map<String, dynamic>> eepsiteLive({String id = ''}) async {
+    if (demo) {
+      final site = eepsites.cast<Eepsite?>().firstWhere(
+        (s) => s?.id == id,
+        orElse: () => eepsites.isEmpty ? null : eepsites.first,
+      );
+      final stats = await siteStats(site?.id ?? id);
+      return {
+        'sites': [
+          for (final s in eepsites)
+            {
+              'id': s.id,
+              'requestsPerMin': s.requestsPerMin,
+              'sparkline': s.sparkline,
+              'health': s.health,
+            },
+        ],
+        'stats': stats,
+        'health': {
+          'name': site?.tunnel.isNotEmpty == true
+              ? site!.tunnel
+              : 'eepsite-${site?.slug ?? id}',
+          'status': site?.health.isNotEmpty == true
+              ? site!.health
+              : (site?.running == true ? 'built' : 'stopped'),
+          'inboundLength': int.tryParse(site?.inboundLength ?? '3') ?? 3,
+          'inboundQuantity': int.tryParse(site?.inboundQuantity ?? '5') ?? 5,
+          'outboundLength': int.tryParse(site?.outboundLength ?? '3') ?? 3,
+          'outboundQuantity': int.tryParse(site?.outboundQuantity ?? '5') ?? 5,
+          'activeInbound': site?.running == true ? 5 : 0,
+          'activeOutbound': site?.running == true ? 5 : 0,
+          'activeTunnels': site?.running == true ? 10 : 0,
+          'leaseSet': site?.running == true ? 'published' : 'unpublished',
+          'localServer': '127.0.0.1:${site?.localPort ?? 0}',
+          'signatureType': 'EdDSA-SHA512-Ed25519 (7)',
+        },
+        'vanity': {
+          'host': site?.vanityHost ?? '',
+          'resolved': (site?.vanityHost ?? '').isNotEmpty,
+          'match': site?.vanityHost == 'fieldnotes.i2p',
+          'detail': site?.vanityHost == 'fieldnotes.i2p'
+              ? 'addressbook resolves this hostname to the site destination'
+              : 'hostname is not registered yet',
+        },
+        'totals': {
+          'running': eepsites.where((s) => s.running).length,
+          'stopped': eepsites.where((s) => !s.running).length,
+          'requestsPerMin': eepsites.fold<double>(
+            0,
+            (n, s) => n + s.requestsPerMin,
+          ),
+          'servedPerSec': 184 * 1024,
+          'builtTunnels': eepsites.where((s) => s.health == 'built').length,
+          'sitesFolder': '~/.local/share/why2p/eepsites',
+        },
+        'sitesFolder': '~/.local/share/why2p/eepsites',
+      };
+    }
+    return api!.eepsiteLive(id: id);
+  }
+
+  Future<void> updateEepsiteSettings(Map<String, dynamic> body) async {
+    if (demo) {
+      final id = '${body['id']}';
+      for (final site in eepsites) {
+        if (site.id != id) continue;
+        if (body['rewriteOrigin'] is bool) {
+          site.rewriteOrigin = body['rewriteOrigin'] as bool;
+        }
+        if (body['directoryListing'] is bool) {
+          site.directoryListing = body['directoryListing'] as bool;
+        }
+        if (body['custom404'] is String) {
+          site.custom404 = body['custom404'] as String;
+        }
+        if (body['readOnly'] is bool) site.readOnly = body['readOnly'] as bool;
+        if (body['rateLimit'] is int) site.rateLimit = body['rateLimit'] as int;
+        if (body['securityHeaders'] is bool) {
+          site.securityHeaders = body['securityHeaders'] as bool;
+        }
+        if (body['vanityHost'] is String) {
+          site.vanityHost = body['vanityHost'] as String;
+        }
+        if (body['inboundLength'] is String) {
+          site.inboundLength = body['inboundLength'] as String;
+        }
+        if (body['outboundLength'] is String) {
+          site.outboundLength = body['outboundLength'] as String;
+        }
+        if (body['inboundQuantity'] is String) {
+          site.inboundQuantity = body['inboundQuantity'] as String;
+        }
+        if (body['outboundQuantity'] is String) {
+          site.outboundQuantity = body['outboundQuantity'] as String;
+        }
+      }
+      notifyListeners();
+      return;
+    }
+    await run((api) async {
+      await api.updateEepsite(body);
+    });
+  }
+
+  Future<void> rebuildEepsite(String id) async {
+    if (demo) {
+      for (final site in eepsites) {
+        if (site.id == id) {
+          site.running = true;
+          site.health = 'built';
+        }
+      }
+      notifyListeners();
+      return;
+    }
+    await run((api) => api.rebuildEepsite(id));
+  }
+
+  Future<void> deployEepsitePaths(String id, List<String> paths) async {
+    if (demo) {
+      for (final path in paths) {
+        final name = path.split('/').last;
+        demoFiles['$id:$name'] = demoFiles['$id:$name'] ?? '';
+      }
+      notifyListeners();
+      return;
+    }
+    await run((api) async {
+      await api.deployEepsitePaths(id, paths);
+    });
+  }
+
+  Future<Map<String, dynamic>> checkEepsiteVanity(
+    String id, {
+    String host = '',
+  }) async {
+    if (demo) {
+      final live = await eepsiteLive(id: id);
+      return Map<String, dynamic>.from(live['vanity'] as Map? ?? {});
+    }
+    return api!.eepsiteVanity(id, host: host);
+  }
+
+  Future<void> clearEepsiteLogs(String id) async {
+    if (demo) {
+      demoStats[id] = {
+        'hits': 0,
+        'bytes': 0,
+        'recent': [],
+        'sparkline': List<int>.filled(12, 0),
+      };
+      notifyListeners();
+      return;
+    }
+    await run((api) => api.clearEepsiteLogs(id));
+  }
+
+  Future<void> backupKey(String name, String path) async {
+    if (demo) return;
+    await run((api) async {
+      await api.backupKey(name, path);
+    });
   }
 
   Future<void> studioAction(Map<String, dynamic> body) async {
@@ -2034,4 +2309,98 @@ class AppController extends ChangeNotifier {
     _updatePoll?.cancel();
     super.dispose();
   }
+}
+
+Map<String, dynamic> _demoFieldNotesStats() {
+  final chart = <Map<String, dynamic>>[];
+  for (var i = 0; i < 72; i++) {
+    final hour = 12 + (i * 5) ~/ 60;
+    final minute = (i * 5) % 60;
+    chart.add({
+      't': i,
+      'label':
+          '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}',
+      'requests': 8 + (i % 7) + (i > 50 ? i - 50 : 0),
+      'bytes': 12000 + i * 400,
+      'errors': i % 17 == 0 ? 1 : 0,
+    });
+  }
+  return {
+    'hits': 8412,
+    'bytes': 212 * 1024 * 1024,
+    'requestsPerMin': 14.2,
+    'requests24h': 8412,
+    'bytes24h': 212 * 1024 * 1024,
+    'errors24h': 151,
+    'errorRate': 0.018,
+    'servedPerSec': 184 * 1024,
+    'sparkline': [2, 3, 2, 4, 5, 4, 6, 7, 6, 8, 9, 11],
+    'chart6h': chart,
+    'recent': [
+      {
+        'time': '2026-12-23T18:33:41Z',
+        'method': 'GET',
+        'path': '/',
+        'status': 200,
+        'bytes': 4200,
+        'durationMs': 38,
+      },
+      {
+        'time': '2026-12-23T18:33:41Z',
+        'method': 'GET',
+        'path': '/style.css',
+        'status': 200,
+        'bytes': 2300,
+        'durationMs': 21,
+      },
+      {
+        'time': '2026-12-23T18:33:42Z',
+        'method': 'GET',
+        'path': '/img/ridge-sunrise.webp',
+        'status': 200,
+        'bytes': 184000,
+        'durationMs': 612,
+      },
+      {
+        'time': '2026-12-23T18:33:47Z',
+        'method': 'GET',
+        'path': '/posts/winter-trails.html',
+        'status': 200,
+        'bytes': 6800,
+        'durationMs': 44,
+      },
+      {
+        'time': '2026-12-23T18:33:52Z',
+        'method': 'GET',
+        'path': '/feed.xml',
+        'status': 304,
+        'bytes': 0,
+        'durationMs': 9,
+      },
+      {
+        'time': '2026-12-23T18:34:03Z',
+        'method': 'GET',
+        'path': '/posts/old-cabin.html',
+        'status': 404,
+        'bytes': 1200,
+        'durationMs': 12,
+      },
+      {
+        'time': '2026-12-23T18:34:10Z',
+        'method': 'GET',
+        'path': '/.env',
+        'status': 404,
+        'bytes': 1200,
+        'durationMs': 8,
+      },
+      {
+        'time': '2026-12-23T18:34:18Z',
+        'method': 'GET',
+        'path': '/about.html',
+        'status': 200,
+        'bytes': 3400,
+        'durationMs': 27,
+      },
+    ],
+  };
 }

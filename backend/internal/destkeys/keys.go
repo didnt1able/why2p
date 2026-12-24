@@ -242,3 +242,31 @@ func Import(dir, src, name string) (Info, error) {
 	}
 	return ParseFile(dst)
 }
+
+// Backup copies a destination key file to destPath for safekeeping.
+func Backup(dir, name, destPath string) (Info, error) {
+	norm, err := NormalizeName(name)
+	if err != nil {
+		return Info{}, err
+	}
+	src := filepath.Join(dir, norm)
+	info, err := ParseFile(src)
+	if err != nil {
+		return Info{}, err
+	}
+	if strings.TrimSpace(destPath) == "" {
+		return Info{}, fmt.Errorf("backup path is required")
+	}
+	if err := os.MkdirAll(filepath.Dir(destPath), 0o700); err != nil {
+		return Info{}, err
+	}
+	raw, err := os.ReadFile(src)
+	if err != nil {
+		return Info{}, err
+	}
+	if err := os.WriteFile(destPath, raw, 0o600); err != nil {
+		return Info{}, err
+	}
+	info.Path = destPath
+	return info, nil
+}
