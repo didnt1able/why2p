@@ -6,8 +6,9 @@ import 'package:material_ui/material_ui.dart';
 
 Future<AppController> _pumpSettings(
   WidgetTester tester,
-  UpdateStatus status,
-) async {
+  UpdateStatus status, {
+  bool webMode = false,
+}) async {
   tester.view.physicalSize = const Size(1500, 1400);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
@@ -15,6 +16,8 @@ Future<AppController> _pumpSettings(
 
   final controller = AppController(demo: true);
   await controller.boot();
+  controller.webMode = webMode;
+  controller.authenticated = true;
   controller.setTheme(ThemeMode.dark);
   controller.updateStatus = status;
   await tester.pumpWidget(I2pdDesktopApp(controller: controller));
@@ -193,5 +196,64 @@ void main() {
     expect(find.text('Open release page'), findsOneWidget);
     expect(find.byKey(const Key('updates-appimage-note')), findsOneWidget);
     expect(find.byKey(const Key('updates-install')), findsNothing);
+  });
+
+  testWidgets('settings updates card checks GitHub in WebUI mode', (
+    tester,
+  ) async {
+    await _pumpSettings(
+      tester,
+      UpdateStatus(
+        currentVersion: 'v0.4.1',
+        latestVersion: 'v0.4.1',
+        state: 'up_to_date',
+        canSelfUpdate: false,
+      ),
+      webMode: true,
+    );
+    expect(find.byKey(const Key('updates-card')), findsOneWidget);
+    expect(find.byKey(const Key('updates-current-version')), findsOneWidget);
+    expect(find.text('v0.4.1'), findsWidgets);
+    expect(find.text('Up to date'), findsOneWidget);
+    expect(find.byKey(const Key('updates-check')), findsOneWidget);
+    expect(find.text('Check for updates'), findsOneWidget);
+    expect(find.byKey(const Key('updates-container-note')), findsOneWidget);
+    expect(find.textContaining('podman compose pull'), findsOneWidget);
+    expect(find.textContaining('podman auto-update'), findsOneWidget);
+    expect(find.byKey(const Key('updates-install')), findsNothing);
+    expect(find.byKey(const Key('updates-appimage-note')), findsNothing);
+  });
+
+  testWidgets('settings updates card shows container update instructions', (
+    tester,
+  ) async {
+    await _pumpSettings(
+      tester,
+      UpdateStatus(
+        currentVersion: 'v0.4.1',
+        latestVersion: 'v0.4.2',
+        updateAvailable: true,
+        releaseName: 'v0.4.2',
+        releaseUrl: 'https://github.com/didnt1able/why2p/releases/tag/v0.4.2',
+        releaseNotes: 'WebUI container update checker.',
+        canSelfUpdate: false,
+        state: 'available',
+      ),
+      webMode: true,
+    );
+    expect(find.text('Update available'), findsOneWidget);
+    expect(find.text('Latest release v0.4.2'), findsOneWidget);
+    expect(find.byKey(const Key('updates-open-release')), findsOneWidget);
+    expect(find.text('Open release page'), findsOneWidget);
+    expect(find.byKey(const Key('updates-container-note')), findsOneWidget);
+    expect(find.textContaining('podman compose pull'), findsOneWidget);
+    expect(find.textContaining('docker compose pull'), findsOneWidget);
+    expect(find.textContaining('podman auto-update'), findsOneWidget);
+    expect(find.byKey(const Key('updates-install')), findsNothing);
+    expect(find.byKey(const Key('updates-asset-size')), findsNothing);
+    await tester.tap(find.byKey(const Key('updates-notes-toggle')));
+    await tester.pump();
+    expect(find.byKey(const Key('updates-notes')), findsOneWidget);
+    expect(find.text('WebUI container update checker.'), findsOneWidget);
   });
 }

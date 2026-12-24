@@ -7,7 +7,12 @@ services:
     build:
       context: .
       dockerfile: Containerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
     image: ghcr.io/didnt1able/why2p:latest
+    # Image label io.containers.autoupdate=registry lets Podman auto-update
+    # refresh this service. Manual update: podman compose pull && podman compose up -d
+    # (or docker compose pull && docker compose up -d).
     container_name: why2p
     restart: unless-stopped
     env_file:

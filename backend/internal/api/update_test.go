@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -77,6 +78,142 @@ func TestUpdateCheckAndInstallRefusal(t *testing.T) {
 	h.ServeHTTP(rr, req)
 	if rr.Code != http.StatusConflict {
 		t.Fatalf("install should refuse non-AppImage: %d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func webUpdateServer(t *testing.T, current, latest string, assets []map[string]any) (*Server, *httptest.Server) {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"tag_name":     latest,
+			"name":         latest,
+			"html_url":     "https://github.com/didnt1able/why2p/releases/tag/" + latest,
+			"body":         "release notes",
+			"published_at": "2026-12-23T00:00:00Z",
+			"assets":       assets,
+		})
+	})
+	gh := httptest.NewServer(mux)
+	t.Cleanup(gh.Close)
+
+	s, _ := testServer(t)
+	s.WebMode = true
+	s.Updater = updater.New()
+	s.Updater.HTTP = gh.Client()
+	s.Updater.HTTP.Timeout = 5 * time.Second
+	s.Updater.ReleasesURL = gh.URL + "/releases/latest"
+	s.Updater.CurrentVersion = current
+	s.Updater.Getenv = func(string) string { return "" }
+	return s, gh
+}
+
+func decodeUpdateStatus(t *testing.T, rr *httptest.ResponseRecorder) updater.Status {
+	t.Helper()
+	var st updater.Status
+	if err := json.Unmarshal(rr.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+func TestWebModeUpdateCheckUpToDate(t *testing.T) {
+	s, _ := webUpdateServer(t, "v0.4.1", "v0.4.1", nil)
+	h := s.Handler()
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/update/check", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("check: %d %s", rr.Code, rr.Body.String())
+	}
+	st := decodeUpdateStatus(t, rr)
+	if st.State != updater.StateUpToDate || st.UpdateAvailable {
+		t.Fatalf("expected up_to_date, got %+v", st)
+	}
+	if st.CanSelfUpdate {
+		t.Fatal("web mode must report canSelfUpdate false")
+	}
+	if st.CurrentVersion != "v0.4.1" || st.LatestVersion != "v0.4.1" {
+		t.Fatalf("versions = %+v", st)
+	}
+	if st.Error != "" {
+		t.Fatalf("unexpected error: %s", st.Error)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/v1/update/status", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status: %d %s", rr.Code, rr.Body.String())
+	}
+	st = decodeUpdateStatus(t, rr)
+	if st.State != updater.StateUpToDate || st.CurrentVersion != "v0.4.1" || st.CanSelfUpdate {
+		t.Fatalf("cached status = %+v", st)
+	}
+}
+
+func TestWebModeUpdateCheckAvailableWithoutAppImage(t *testing.T) {
+	s, _ := webUpdateServer(t, "v0.4.1", "v0.4.2", []map[string]any{})
+	h := s.Handler()
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/update/check", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("check: %d %s", rr.Code, rr.Body.String())
+	}
+	st := decodeUpdateStatus(t, rr)
+	if st.State != updater.StateAvailable || !st.UpdateAvailable {
+		t.Fatalf("expected available, got %+v", st)
+	}
+	if st.CanSelfUpdate {
+		t.Fatal("web mode must report canSelfUpdate false")
+	}
+	if st.Error != "" {
+		t.Fatalf("missing AppImage must not be an error in web mode: %+v", st)
+	}
+	if st.LatestVersion != "v0.4.2" || st.ReleaseURL == "" || st.ReleaseNotes == "" || st.PublishedAt == "" || st.ReleaseName == "" {
+		t.Fatalf("missing release metadata: %+v", st)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/v1/update/status", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	st = decodeUpdateStatus(t, rr)
+	if st.State != updater.StateAvailable || st.LatestVersion != "v0.4.2" || st.CanSelfUpdate || st.Error != "" {
+		t.Fatalf("cached status = %+v", st)
+	}
+}
+
+func TestWebModeUpdateInstallAndRestartRejected(t *testing.T) {
+	s, _ := webUpdateServer(t, "v0.4.1", "v0.4.2", nil)
+	h := s.Handler()
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/update/install", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("install: %d %s", rr.Code, rr.Body.String())
+	}
+	if !strings.Contains(rr.Body.String(), "container") {
+		t.Fatalf("install error should mention containers: %s", rr.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/v1/update/restart", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("restart: %d %s", rr.Code, rr.Body.String())
+	}
+	if !strings.Contains(rr.Body.String(), "container") {
+		t.Fatalf("restart error should mention containers: %s", rr.Body.String())
 	}
 }
 

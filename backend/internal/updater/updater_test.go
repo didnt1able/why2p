@@ -131,6 +131,99 @@ func TestCheckFindsUpdateFromMockGitHub(t *testing.T) {
 	}
 }
 
+func TestCheckMissingAppImageAssetIsError(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"tag_name":     "v0.2.2",
+			"name":         "v0.2.2",
+			"html_url":     "https://github.com/didnt1able/why2p/releases/tag/v0.2.2",
+			"body":         "Container image only.",
+			"published_at": "2026-12-23T13:16:56Z",
+			"assets":       []map[string]any{},
+		})
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, "v0.2.1", "")
+	st := c.Check(context.Background())
+	if st.State != StateAvailable || !st.UpdateAvailable {
+		t.Fatalf("expected available update, got %+v", st)
+	}
+	if !strings.Contains(st.Error, AssetFileName) {
+		t.Fatalf("desktop check should report a missing AppImage: %+v", st)
+	}
+}
+
+func TestCheckSkipAppImageIgnoresMissingAsset(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"tag_name":     "v0.2.2",
+			"name":         "v0.2.2",
+			"html_url":     "https://github.com/didnt1able/why2p/releases/tag/v0.2.2",
+			"body":         "Container image only.",
+			"published_at": "2026-12-23T13:16:56Z",
+			"assets":       []map[string]any{},
+		})
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, "v0.2.1", "")
+	c.SetSkipAppImage(true)
+	st := c.Check(context.Background())
+	if st.State != StateAvailable || !st.UpdateAvailable {
+		t.Fatalf("expected available update, got %+v", st)
+	}
+	if st.Error != "" {
+		t.Fatalf("container check should ignore a missing AppImage: %+v", st)
+	}
+	if st.CanSelfUpdate {
+		t.Fatal("container check must keep canSelfUpdate false")
+	}
+	if st.CurrentVersion != "v0.2.1" || st.LatestVersion != "v0.2.2" {
+		t.Fatalf("versions current=%s latest=%s", st.CurrentVersion, st.LatestVersion)
+	}
+	if st.ReleaseNotes == "" || st.ReleaseURL == "" || st.PublishedAt == "" {
+		t.Fatalf("missing release metadata: %+v", st)
+	}
+}
+
+func TestCheckSkipAppImageUpToDate(t *testing.T) {
+	payload := elfPayload("same")
+	srv := mockGitHub(t, "v0.2.1", payload, "sha256:"+sha256Hex(payload))
+	c := testClient(t, srv, "v0.2.1", "")
+	c.SetSkipAppImage(true)
+	st := c.Check(context.Background())
+	if st.State != StateUpToDate || st.UpdateAvailable {
+		t.Fatalf("expected up_to_date, got %+v", st)
+	}
+	if st.CanSelfUpdate {
+		t.Fatal("container check must keep canSelfUpdate false")
+	}
+}
+
+func TestSetSkipAppImageConcurrentSnapshot(t *testing.T) {
+	c := New()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200; i++ {
+			c.SetSkipAppImage(true)
+			_ = c.Snapshot()
+		}
+	}()
+	for i := 0; i < 200; i++ {
+		c.SetSkipAppImage(true)
+		_ = c.Snapshot()
+	}
+	<-done
+	st := c.Snapshot()
+	if st.CanSelfUpdate {
+		t.Fatal("container snapshot must keep canSelfUpdate false")
+	}
+}
+
 func TestCheckUpToDate(t *testing.T) {
 	payload := elfPayload("same")
 	srv := mockGitHub(t, "v0.2.1", payload, "sha256:"+sha256Hex(payload))

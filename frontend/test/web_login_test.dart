@@ -36,7 +36,7 @@ void main() {
     expect(find.text('Sign in to the WebUI on this server.'), findsOneWidget);
   });
 
-  testWidgets('webMode hides tray, updater, and open-folder actions', (
+  testWidgets('webMode hides tray and open-folder actions', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1500, 1400);
@@ -60,7 +60,10 @@ void main() {
     await tester.tap(find.byKey(const Key('nav-settings')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byKey(const Key('updates-card')), findsNothing);
+    expect(find.byKey(const Key('updates-card')), findsOneWidget);
+    expect(find.byKey(const Key('updates-check')), findsOneWidget);
+    expect(find.byKey(const Key('updates-container-note')), findsOneWidget);
+    expect(find.byKey(const Key('updates-install')), findsNothing);
     expect(find.text('Minimize to tray'), findsNothing);
     expect(find.byKey(const Key('web-sign-out')), findsOneWidget);
 
