@@ -5,6 +5,7 @@ import 'app_controller.dart';
 import 'contrast.dart';
 import 'models.dart';
 import 'piece_map.dart';
+import 'share_path_dialog.dart';
 import 'torrent_drop.dart';
 import 'torrent_drop_card.dart';
 import 'torrent_sort.dart';
@@ -90,10 +91,9 @@ class _TorrentsPageState extends State<TorrentsPage> {
   }
 
   Future<void> _chooseSharePath() async {
-    final path = await _askPath(
-      title: 'Share a file or folder',
-      label: 'File or folder to share',
-      confirm: 'Create torrent',
+    final path = await showDialog<String>(
+      context: context,
+      builder: (ctx) => const SharePathDialog(),
     );
     if (path == null) return;
     await _note(c.createI2PTorrent(path));

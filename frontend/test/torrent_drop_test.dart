@@ -62,6 +62,30 @@ void main() {
     expect(decision.message, 'Drop a file or folder to share');
   });
 
+  test('share dialog drop uses the first usable path', () {
+    final decision = decideShareDialogDrop(const [
+      DroppedPath('file:///tmp/share-folder', isDirectory: true),
+      DroppedPath('/tmp/notes.txt'),
+    ]);
+    expect(decision, isNotNull);
+    expect(decision!.path, '/tmp/share-folder');
+    expect(decision.isDirectory, isTrue);
+    expect(decision.note, contains('first of 2'));
+  });
+
+  test('share dialog drop ignores empty paths', () {
+    expect(decideShareDialogDrop(const [DroppedPath('   ')]), isNull);
+  });
+
+  test('typed share paths treat a trailing slash as a folder', () {
+    expect(sharePathLooksLikeDirectory('/tmp/project/'), isTrue);
+    expect(sharePathLooksLikeDirectory('/tmp/notes.txt'), isFalse);
+    expect(
+      sharePathLooksLikeDirectory('/tmp/share-folder', hintedDirectory: true),
+      isTrue,
+    );
+  });
+
   test('formats API drop errors for the snackbar', () {
     expect(
       torrentActionError(Exception('API 400: {"error":"trailing bencode"}')),

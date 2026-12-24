@@ -98,6 +98,45 @@ TorrentDropDecision decideShareDrop(List<DroppedPath> items) {
   return TorrentDropDecision(accepted: accepted);
 }
 
+class ShareDialogDrop {
+  const ShareDialogDrop({
+    required this.path,
+    required this.isDirectory,
+    this.note,
+  });
+
+  final String path;
+  final bool isDirectory;
+  final String? note;
+}
+
+ShareDialogDrop? decideShareDialogDrop(List<DroppedPath> items) {
+  final usable = <DroppedPath>[];
+  for (final item in items) {
+    final path = normalizeDroppedPath(item.path);
+    if (path.isEmpty) continue;
+    usable.add(DroppedPath(path, isDirectory: item.isDirectory));
+  }
+  if (usable.isEmpty) return null;
+  final first = usable.first;
+  final extra = usable.length - 1;
+  return ShareDialogDrop(
+    path: first.path,
+    isDirectory: looksLikeDirectory(first),
+    note: extra > 0
+        ? 'Using the first of ${usable.length} dropped items.'
+        : null,
+  );
+}
+
+bool sharePathLooksLikeDirectory(String path, {bool hintedDirectory = false}) {
+  if (hintedDirectory) return true;
+  final trimmed = path.trim();
+  if (trimmed.isEmpty) return false;
+  if (trimmed.endsWith('/') || trimmed.endsWith(r'\')) return true;
+  return looksLikeDirectory(DroppedPath(normalizeDroppedPath(trimmed)));
+}
+
 String torrentActionError(Object error) {
   final text = error.toString();
   final jsonStart = text.indexOf('{');
