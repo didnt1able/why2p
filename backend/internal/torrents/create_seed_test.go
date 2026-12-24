@@ -16,7 +16,7 @@ func TestCreateAndSeedWhileLoopRunning(t *testing.T) {
 	downloadDir := filepath.Join(root, "dl")
 	m := New(filepath.Join(root, "state"), Options{DownloadDir: downloadDir})
 	m.Start()
-	defer m.Stop()
+	t.Cleanup(m.Stop)
 	time.Sleep(50 * time.Millisecond)
 
 	fileSrc := filepath.Join(root, "single.txt")
@@ -77,7 +77,7 @@ func TestCreatedTorrentAnnouncesLeftZero(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Start()
-	defer m.Stop()
+	t.Cleanup(m.Stop)
 	waitFor(t, 8*time.Second, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
@@ -108,7 +108,7 @@ func TestCreateSeedsReadOnlySourceWithoutMutation(t *testing.T) {
 	}
 	m := New(filepath.Join(root, "state"), Options{DownloadDir: filepath.Join(root, "dl")})
 	m.Start()
-	defer m.Stop()
+	t.Cleanup(m.Stop)
 	rec, err := m.Create(src, []string{"http://tracker2.postman.i2p/announce.php"}, filepath.Join(root, "readonly.torrent"), true)
 	if err != nil {
 		t.Fatal(err)
@@ -203,7 +203,7 @@ func TestPauseResumeAndReloadPreserveCreatedSeeder(t *testing.T) {
 	}
 	assertCreatedSeeder(t, again, rec.ID, src, int64(len(payload)))
 	again.Start()
-	defer again.Stop()
+	t.Cleanup(again.Stop)
 	assertPieceReads(t, again, rec.ID, payload)
 	assertCreatedSeeder(t, again, rec.ID, src, int64(len(payload)))
 	assertNoPlaceholder(t, downloadDir, "persist.txt")

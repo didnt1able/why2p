@@ -28,7 +28,7 @@ func TestLivePublicSwarmMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Start()
-	defer m.Stop()
+	t.Cleanup(m.Stop)
 	deadline := time.Now().Add(4 * time.Minute)
 	var last Record
 	for time.Now().Before(deadline) {

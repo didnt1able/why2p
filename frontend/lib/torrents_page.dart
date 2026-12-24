@@ -366,9 +366,7 @@ class _TorrentsPageState extends State<TorrentsPage> {
         const SizedBox(height: 8),
         _filterPills(),
         const SizedBox(height: 8),
-        Expanded(child: _transferTable()),
-        _splitHandle(),
-        SizedBox(height: inspectorExtent, child: _inspector(side: false)),
+        Expanded(child: _tableWithInspector(inspectorExtent)),
       ],
     );
   }
@@ -409,15 +407,8 @@ class _TorrentsPageState extends State<TorrentsPage> {
               SizedBox(width: 196, child: _filterRail()),
               const SizedBox(width: 10),
               Expanded(
-                child: Column(
-                  children: [
-                    Expanded(child: _transferTable()),
-                    _splitHandle(),
-                    SizedBox(
-                      height: inspectorExtent.clamp(180, 320),
-                      child: _inspector(side: false),
-                    ),
-                  ],
+                child: _tableWithInspector(
+                  inspectorExtent.clamp(180, 320).toDouble(),
                 ),
               ),
             ],
@@ -1010,6 +1001,29 @@ class _TorrentsPageState extends State<TorrentsPage> {
           child: const Text('Remove'),
         ),
       ],
+    );
+  }
+
+  Widget _tableWithInspector(double preferredHeight) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const handle = 8.0;
+        final available = constraints.maxHeight;
+        final showHandle = available >= handle;
+        final maxInspector = (available - (showHandle ? handle : 0)).clamp(
+          0.0,
+          double.infinity,
+        );
+        final height = preferredHeight.clamp(0.0, maxInspector).toDouble();
+        return Column(
+          children: [
+            Expanded(child: _transferTable()),
+            if (showHandle) _splitHandle(),
+            if (height > 0)
+              SizedBox(height: height, child: _inspector(side: false)),
+          ],
+        );
+      },
     );
   }
 
