@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -176,10 +177,11 @@ class ApiClient {
   Future<void> saveCustomBrowser(CustomBrowser browser) =>
       _send('PUT', '/v1/browsers/custom', browser.toJson());
 
-  Future<void> removeCustomBrowser(String id) =>
-      _send('DELETE', '/v1/browsers/custom?id=${Uri.encodeQueryComponent(id)}', {
-        'id': id,
-      });
+  Future<void> removeCustomBrowser(String id) => _send(
+    'DELETE',
+    '/v1/browsers/custom?id=${Uri.encodeQueryComponent(id)}',
+    {'id': id},
+  );
 
   Future<void> launchBrowser({
     String browserId = '',
@@ -293,16 +295,18 @@ class ApiClient {
     String id,
     List<String> paths, {
     String dest = '',
-  }) => _sendJson('POST', '/v1/eepsites/deploy?id=${Uri.encodeQueryComponent(id)}', {
-    'id': id,
-    'paths': paths,
-    'path': dest,
-  });
+  }) => _sendJson(
+    'POST',
+    '/v1/eepsites/deploy?id=${Uri.encodeQueryComponent(id)}',
+    {'id': id, 'paths': paths, 'path': dest},
+  );
 
-  Future<Map<String, dynamic>> eepsiteVanity(String id, {String host = ''}) =>
-      _get(
-        '/v1/eepsites/vanity?id=${Uri.encodeQueryComponent(id)}&host=${Uri.encodeQueryComponent(host)}',
-      );
+  Future<Map<String, dynamic>> eepsiteVanity(
+    String id, {
+    String host = '',
+  }) => _get(
+    '/v1/eepsites/vanity?id=${Uri.encodeQueryComponent(id)}&host=${Uri.encodeQueryComponent(host)}',
+  );
 
   Future<void> clearEepsiteLogs(String id) =>
       _post('/v1/eepsites/logs/clear?id=${Uri.encodeQueryComponent(id)}');
@@ -398,8 +402,10 @@ class ApiClient {
   Future<void> saveDesktopSettings(DesktopSettings settings) =>
       _send('PUT', '/v1/desktop/settings', settings.toJson());
 
-  Future<Map<String, dynamic>> desktopEvents({bool wait = false}) =>
-      _get('/v1/desktop/events${wait ? '?wait=1' : ''}');
+  Future<Map<String, dynamic>> desktopEvents({bool wait = false}) => _get(
+    '/v1/desktop/events${wait ? '?wait=1' : ''}',
+    timeout: wait ? _desktopEventsWaitTimeout : _timeout,
+  );
 
   Future<Map<String, dynamic>> torrents() => _get('/api/torrents');
 
@@ -419,7 +425,7 @@ class ApiClient {
     if (name.isNotEmpty) {
       query.write('&name=${Uri.encodeQueryComponent(name)}');
     }
-    return _sendJson('POST', query.toString(), {});
+    return _sendJson('POST', query.toString(), {}, timeout: null);
   }
 
   Future<Map<String, dynamic>> torrentClients() =>
@@ -485,7 +491,10 @@ class ApiClient {
       _sendJson('POST', '/api/torrents/trackers', {'id': id, 'url': url});
 
   Future<Map<String, dynamic>> removeTorrentTracker(String id, String url) =>
-      _sendJson('POST', '/api/torrents/trackers/remove', {'id': id, 'url': url});
+      _sendJson('POST', '/api/torrents/trackers/remove', {
+        'id': id,
+        'url': url,
+      });
 
   Future<void> torrentRecheck(String id) =>
       _post('/api/torrents/recheck?id=${Uri.encodeQueryComponent(id)}');
@@ -549,19 +558,43 @@ class ApiClient {
   );
 
   static const _timeout = Duration(seconds: 20);
+  static const _desktopEventsWaitTimeout = Duration(seconds: 35);
 
-  Future<Map<String, dynamic>> _get(String path) async {
-    final res = await http
-        .get(Uri.parse('$baseUrl$path'), headers: _headers)
-        .timeout(_timeout);
+  Future<T> _withTimeout<T>(Future<T> future, Duration? timeout) async {
+    if (timeout == null) return future;
+    final expired = Completer<void>();
+    final timer = Timer(timeout, () {
+      if (!expired.isCompleted) expired.complete();
+    });
+    try {
+      return await Future.any<T>([
+        future,
+        expired.future.then((_) {
+          throw TimeoutException('API request timed out', timeout);
+        }),
+      ]);
+    } finally {
+      timer.cancel();
+    }
+  }
+
+  Future<Map<String, dynamic>> _get(
+    String path, {
+    Duration? timeout = _timeout,
+  }) async {
+    final res = await _withTimeout(
+      http.get(Uri.parse('$baseUrl$path'), headers: _headers),
+      timeout,
+    );
     _ensure(res);
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
   Future<void> _post(String path) async {
-    final res = await http
-        .post(Uri.parse('$baseUrl$path'), headers: _headers)
-        .timeout(_timeout);
+    final res = await _withTimeout(
+      http.post(Uri.parse('$baseUrl$path'), headers: _headers),
+      _timeout,
+    );
     _ensure(res);
   }
 
@@ -576,14 +609,14 @@ class ApiClient {
   Future<Map<String, dynamic>> _sendJson(
     String method,
     String path,
-    Map<String, dynamic> body,
-  ) async {
+    Map<String, dynamic> body, {
+    Duration? timeout = _timeout,
+  }) async {
     final req = http.Request(method, Uri.parse('$baseUrl$path'))
       ..headers.addAll(_headers)
       ..body = jsonEncode(body);
-    final res = await http.Response.fromStream(
-      await req.send().timeout(_timeout),
-    ).timeout(_timeout);
+    final streamed = await _withTimeout(req.send(), timeout);
+    final res = await _withTimeout(http.Response.fromStream(streamed), timeout);
     _ensure(res);
     if (res.body.isEmpty) return {};
     return jsonDecode(res.body) as Map<String, dynamic>;

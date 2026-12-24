@@ -1670,22 +1670,6 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  void adoptConfig(AppRouterConfig next) {
-    status.config.copyFrom(next);
-  }
-
-  Future<void> refreshAfterSave() async {
-    try {
-      await refreshStatus();
-    } catch (_) {}
-    try {
-      await refreshAll();
-    } catch (e) {
-      error = '$e';
-      notifyListeners();
-    }
-  }
-
   Future<String?> saveRouterConfig(AppRouterConfig cfg) async {
     if (demo) {
       status.config.copyFrom(cfg);
@@ -1700,7 +1684,6 @@ class AppController extends ChangeNotifier {
       status.config.copyFrom(saved);
       error = null;
       notifyListeners();
-      unawaited(refreshAfterSave());
       return null;
     } catch (e) {
       error = '$e';
@@ -1740,7 +1723,6 @@ class AppController extends ChangeNotifier {
       }
       error = null;
       notifyListeners();
-      unawaited(refreshAfterSave());
       return '${json['message'] ?? 'Applied'}';
     } catch (e) {
       error = '$e';

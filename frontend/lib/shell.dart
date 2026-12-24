@@ -568,11 +568,13 @@ class _NetworkPageState extends State<NetworkPage> {
   String ifname6 = '';
   bool _applyingPreset = false;
   bool _saving = false;
+  late AppRouterConfig _savedBaseline;
+  String _savedGateway = '';
 
   @override
   void initState() {
     super.initState();
-    _sync();
+    _sync(resetGateway: true);
     widget.controller.addListener(_onController);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) widget.controller.refreshDiagnostics(ifname);
@@ -602,11 +604,16 @@ class _NetworkPageState extends State<NetworkPage> {
     }
   }
 
-  void _sync() {
+  bool get _gatewayDirty => natGateway.text.trim() != _savedGateway.trim();
+
+  void _sync({bool resetGateway = false}) {
     cfg = AppRouterConfig.fromJson(widget.controller.status.config.toJson());
     port.text = cfg.port;
     host.text = cfg.host;
-    natGateway.text = widget.controller.settings.natpmpGateway;
+    if (resetGateway || !_gatewayDirty) {
+      natGateway.text = widget.controller.settings.natpmpGateway;
+      _savedGateway = natGateway.text;
+    }
     address4.text = cfg.address4;
     address6.text = cfg.address6;
     bandwidth.text = cfg.bandwidth;
@@ -615,6 +622,7 @@ class _NetworkPageState extends State<NetworkPage> {
     ifname = cfg.ifname;
     ifname4 = cfg.ifname4;
     ifname6 = cfg.ifname6;
+    _savedBaseline = AppRouterConfig.fromJson(cfg.toJson());
   }
 
   Future<void> _applyPreset(String id) async {
@@ -646,7 +654,7 @@ class _NetworkPageState extends State<NetworkPage> {
   }
 
   bool get _dirty {
-    final saved = widget.controller.status.config;
+    final saved = _savedBaseline;
     return port.text.trim() != saved.port.trim() ||
         host.text.trim() != saved.host.trim() ||
         address4.text.trim() != saved.address4.trim() ||
@@ -733,7 +741,7 @@ class _NetworkPageState extends State<NetworkPage> {
       banner: _dirty
           ? UnsavedChangesBanner(
               message: 'Unsaved network changes. Saving restarts the router.',
-              onDiscard: () => setState(_sync),
+              onDiscard: () => setState(() => _sync(resetGateway: true)),
               onSave: _save,
             )
           : null,
@@ -905,6 +913,7 @@ class _NetworkPageState extends State<NetworkPage> {
                   TextField(
                     key: const Key('natpmp-gateway'),
                     controller: natGateway,
+                    onChanged: (_) => setState(() {}),
                     decoration: const InputDecoration(
                       labelText: 'NAT-PMP gateway',
                       hintText: 'Blank uses the VPN gateway, such as 10.2.0.1',
