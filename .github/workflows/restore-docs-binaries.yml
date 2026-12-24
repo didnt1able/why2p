@@ -8,6 +8,7 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  deployments: write
 
 jobs:
   restore:
@@ -103,3 +104,31 @@ jobs:
           curl -s -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${GITHUB_REPOSITORY}/deployments?per_page=5" | grep -E '"(id|environment|original_environment|sha|ref|created_at)"' || true
           curl -s -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${GITHUB_REPOSITORY}/environments" | grep -E '"name"' || true
           if [ "$OUTCOME" != "success" ]; then exit 1; fi
+
+  cleanup-github-pages-env:
+    needs: deploy-docs
+    if: always() && needs.deploy-docs.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Remove github-pages deployments and environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sleep 75
+          set -uo pipefail
+          api="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          H=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
+          ids=$(curl -s "${H[@]}" "$api/deployments?environment=github-pages&per_page=100" | python3 -c 'import sys,json; print(" ".join(str(d["id"]) for d in json.load(sys.stdin)))')
+          echo "github-pages deployment ids: $ids"
+          for id in $ids; do
+            code=$(curl -s -o r1.json -w '%{http_code}' -X POST "${H[@]}" "$api/deployments/$id/statuses" -d '{"state":"inactive"}')
+            echo "POST inactive $id -> $code"; [ "$code" = 201 ] || cat r1.json; echo
+            code=$(curl -s -o r2.json -w '%{http_code}' -X DELETE "${H[@]}" "$api/deployments/$id")
+            echo "DELETE deployment $id -> $code"; [ "$code" = 204 ] || cat r2.json; echo
+          done
+          code=$(curl -s -o r3.json -w '%{http_code}' -X DELETE "${H[@]}" "$api/environments/github-pages")
+          echo "DELETE environment github-pages -> $code"; cat r3.json; echo
+          echo "--- deployments after"
+          curl -s "${H[@]}" "$api/deployments?per_page=100" | python3 -c 'import sys,json; [print(d["id"], d["environment"], d["sha"][:10], d["created_at"]) for d in json.load(sys.stdin)]'
+          echo "--- environments after"
+          curl -s "${H[@]}" "$api/environments" | python3 -c 'import sys,json; d=json.load(sys.stdin); print([e["name"] for e in d["environments"]])'
