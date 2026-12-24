@@ -65,6 +65,25 @@ type Server struct {
 	history     []BandwidthSample
 	reachLabel  string
 	reachSince  time.Time
+
+	controlMu   sync.Mutex
+	control     *i2pcontrol.Client
+	controlPort int
+	controlPass string
+
+	routerMu    sync.Mutex
+	routerCache routerRead
+}
+
+type routerRead struct {
+	at          time.Time
+	stats       i2pcontrol.RouterStats
+	controlOK   bool
+	outcome     reachability.Outcome
+	live        webtunnels.Snapshot
+	running     bool
+	consolePort int
+	controlPort int
 }
 
 type BandwidthSample struct {
@@ -815,7 +834,16 @@ func (s *Server) controlClient(cfg config.RouterConfig) *i2pcontrol.Client {
 			password = p
 		}
 	}
-	return i2pcontrol.New("127.0.0.1", cfg.I2PControl.Port, password)
+	port := cfg.I2PControl.Port
+	s.controlMu.Lock()
+	defer s.controlMu.Unlock()
+	if s.control != nil && s.controlPort == port && s.controlPass == password {
+		return s.control
+	}
+	s.control = i2pcontrol.New("127.0.0.1", port, password)
+	s.controlPort = port
+	s.controlPass = password
+	return s.control
 }
 
 func (s *Server) restartIfRunning() {

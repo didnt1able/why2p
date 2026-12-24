@@ -13,8 +13,33 @@ import (
 	"i2pd-desktop/backend/internal/webtunnels"
 )
 
+const routerReadCacheFor = 750 * time.Millisecond
+
 func (s *Server) readRouter(cfg config.RouterConfig) (i2pcontrol.RouterStats, bool, reachability.Outcome, webtunnels.Snapshot) {
 	running := s.Proc != nil && s.Proc.Running()
+	s.routerMu.Lock()
+	defer s.routerMu.Unlock()
+	if time.Since(s.routerCache.at) < routerReadCacheFor &&
+		s.routerCache.running == running &&
+		s.routerCache.consolePort == cfg.WebConsole.Port &&
+		s.routerCache.controlPort == cfg.I2PControl.Port {
+		return s.routerCache.stats, s.routerCache.controlOK, s.routerCache.outcome, s.routerCache.live
+	}
+	stats, controlOK, out, live := s.readRouterUncached(cfg, running)
+	s.routerCache = routerRead{
+		at:          time.Now(),
+		stats:       stats,
+		controlOK:   controlOK,
+		outcome:     out,
+		live:        live,
+		running:     running,
+		consolePort: cfg.WebConsole.Port,
+		controlPort: cfg.I2PControl.Port,
+	}
+	return stats, controlOK, out, live
+}
+
+func (s *Server) readRouterUncached(cfg config.RouterConfig, running bool) (i2pcontrol.RouterStats, bool, reachability.Outcome, webtunnels.Snapshot) {
 	var stats i2pcontrol.RouterStats
 	controlOK := false
 	if running {

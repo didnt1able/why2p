@@ -12,27 +12,27 @@ import (
 
 // PeerQualitySummary is the pool-level view shown on the Metrics tab.
 type PeerQualitySummary struct {
-	Available              bool    `json:"available"`
-	Reason                 string  `json:"reason,omitempty"`
-	Score                  int     `json:"score"`
-	Rating                 string  `json:"rating,omitempty"`
-	ProfiledPeers          int     `json:"profiledPeers"`
-	ActiveSessions         int     `json:"activeSessions"`
-	GoodCount              int     `json:"goodCount"`
-	FairCount              int     `json:"fairCount"`
-	PoorCount              int     `json:"poorCount"`
-	UnreachableCount       int     `json:"unreachableCount"`
-	GoodPercent            int     `json:"goodPercent"`
-	FairPercent            int     `json:"fairPercent"`
-	PoorPercent            int     `json:"poorPercent"`
-	UnreachablePercent     int     `json:"unreachablePercent"`
-	TunnelAgreed           int     `json:"tunnelAgreed"`
-	TunnelDeclined         int     `json:"tunnelDeclined"`
-	TunnelNonReplied       float64 `json:"tunnelNonReplied"`
-	TunnelAcceptanceRate   float64 `json:"tunnelAcceptanceRate"`
-	StaleProfiles          int     `json:"staleProfiles"`
-	ReturnedPeers          int     `json:"returnedPeers"`
-	Truncated              bool    `json:"truncated"`
+	Available            bool    `json:"available"`
+	Reason               string  `json:"reason,omitempty"`
+	Score                int     `json:"score"`
+	Rating               string  `json:"rating,omitempty"`
+	ProfiledPeers        int     `json:"profiledPeers"`
+	ActiveSessions       int     `json:"activeSessions"`
+	GoodCount            int     `json:"goodCount"`
+	FairCount            int     `json:"fairCount"`
+	PoorCount            int     `json:"poorCount"`
+	UnreachableCount     int     `json:"unreachableCount"`
+	GoodPercent          int     `json:"goodPercent"`
+	FairPercent          int     `json:"fairPercent"`
+	PoorPercent          int     `json:"poorPercent"`
+	UnreachablePercent   int     `json:"unreachablePercent"`
+	TunnelAgreed         int     `json:"tunnelAgreed"`
+	TunnelDeclined       int     `json:"tunnelDeclined"`
+	TunnelNonReplied     float64 `json:"tunnelNonReplied"`
+	TunnelAcceptanceRate float64 `json:"tunnelAcceptanceRate"`
+	StaleProfiles        int     `json:"staleProfiles"`
+	ReturnedPeers        int     `json:"returnedPeers"`
+	Truncated            bool    `json:"truncated"`
 }
 
 // PeerQualityPeer is one profiled router merged with a live transport session.
@@ -376,12 +376,13 @@ func (c *Collector) rememberIdentCountryLocked(ident, code string) {
 }
 
 // PeerQuality returns the current peer-quality snapshot, scanning disk if needed.
+// Scans are cached for profileScanEvery so the desktop poll loop cannot force a
+// full peerProfiles walk on every request and stall the metrics mutex.
 func (c *Collector) PeerQuality(dataDir string, limit int) PeerQualitySnapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.loadLocked()
 	if dataDir != "" {
-		c.lastPeerQualityScan = time.Time{}
 		c.scanPeerQualityLocked(dataDir)
 	}
 	return c.peerQualityLocked(time.Now(), limit)

@@ -90,6 +90,7 @@ class AppController extends ChangeNotifier {
   bool logsLive = false;
   Timer? _poll;
   bool _quitting = false;
+  bool _refreshingStatus = false;
   bool exitRequested = false;
 
   int get activeTorrentCount => torrents.where((item) {
@@ -1162,6 +1163,8 @@ class AppController extends ChangeNotifier {
   Future<void> refreshStatus() async {
     final client = api;
     if (client == null) return;
+    if (_refreshingStatus) return;
+    _refreshingStatus = true;
     try {
       status = await client.status();
       if (status.webMode) webMode = true;
@@ -1202,6 +1205,8 @@ class AppController extends ChangeNotifier {
       }
     } catch (e) {
       error = '$e';
+    } finally {
+      _refreshingStatus = false;
     }
     notifyListeners();
   }

@@ -3,11 +3,13 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -555,6 +557,98 @@ func TestMetricsPeersAndClearStale(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(profileDir, "profile-aaaafresh.txt")); err != nil {
 		t.Fatal("fresh profile missing")
+	}
+}
+
+func TestPeerPollsDoNotRescanOnEveryRequest(t *testing.T) {
+	s, dirs := testServer(t)
+	h := s.Handler()
+	profileDir := filepath.Join(dirs.I2PDData(), "peerProfiles", "pa")
+	if err := os.MkdirAll(profileDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := "lastupdatetimestamp=" + itoa(time.Now().Unix()) + "\n[participation]\nagreed=4\ndeclined=1\nnonreplied=0\n[usage]\nconnected=true\n"
+	for i := 0; i < 40; i++ {
+		name := filepath.Join(profileDir, "profile-hash"+itoa(int64(i))+".txt")
+		if err := os.WriteFile(name, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	authGet := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", "Bearer secret")
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		return rr
+	}
+	if rr := authGet("/v1/metrics/peers"); rr.Code != http.StatusOK {
+		t.Fatalf("peers: %d %s", rr.Code, rr.Body.String())
+	}
+
+	start := time.Now()
+	for i := 0; i < 12; i++ {
+		if rr := authGet("/v1/status"); rr.Code != http.StatusOK {
+			t.Fatalf("status: %d %s", rr.Code, rr.Body.String())
+		}
+		if rr := authGet("/v1/metrics"); rr.Code != http.StatusOK {
+			t.Fatalf("metrics: %d %s", rr.Code, rr.Body.String())
+		}
+		if rr := authGet("/v1/metrics/peers"); rr.Code != http.StatusOK {
+			t.Fatalf("peers: %d %s", rr.Code, rr.Body.String())
+		}
+		req := httptest.NewRequest(http.MethodGet, "/v1/health", nil)
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("health: %d", rr.Code)
+		}
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("cached status/metrics/peers polls took %s", elapsed)
+	}
+}
+
+func TestReadRouterCachesConsoleFetches(t *testing.T) {
+	s, dirs := testServer(t)
+	var hits atomic.Int32
+	console := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write([]byte("<html>Network status: OK</html>"))
+	}))
+	defer console.Close()
+	_, portText, err := net.SplitHostPort(strings.TrimPrefix(console.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Proc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Proc.Stop(2 * time.Second)
+	f, err := iniconf.Load(dirs.I2PDConf())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Set("http", "enabled", "true")
+	f.Set("http", "address", "127.0.0.1")
+	f.Set("http", "port", portText)
+	if err := f.Save(dirs.I2PDConf()); err != nil {
+		t.Fatal(err)
+	}
+
+	h := s.Handler()
+	for _, path := range []string{"/v1/status", "/v1/metrics", "/v1/metrics/peers"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", "Bearer secret")
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, rr.Code, rr.Body.String())
+		}
+	}
+	// status/metrics/peers each used to refetch the console independently.
+	if got := hits.Load(); got > 4 {
+		t.Fatalf("console fetched %d times for one poll cycle", got)
 	}
 }
 

@@ -196,6 +196,36 @@ func TestPeerQualityMergeAndSummary(t *testing.T) {
 	}
 }
 
+func TestPeerQualityCachesProfileScan(t *testing.T) {
+	root := t.TempDir()
+	dirs := xdg.Dirs{Data: filepath.Join(root, "data")}
+	if err := os.MkdirAll(dirs.Data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(root, "i2pd")
+	writeProfile(t, data, "firsthash1111", sampleProfile)
+
+	c := New(dirs)
+	first := c.PeerQuality(data, 20)
+	if first.ProfiledPeers != 1 {
+		t.Fatalf("first scan %+v", first.PeerQualitySummary)
+	}
+
+	writeProfile(t, data, "secondhash222", sampleProfile)
+	cached := c.PeerQuality(data, 20)
+	if cached.ProfiledPeers != 1 {
+		t.Fatalf("cached scan should not walk disk again immediately, got %d peers", cached.ProfiledPeers)
+	}
+
+	c.mu.Lock()
+	c.lastPeerQualityScan = time.Now().Add(-profileScanEvery - time.Second)
+	c.mu.Unlock()
+	fresh := c.PeerQuality(data, 20)
+	if fresh.ProfiledPeers != 2 {
+		t.Fatalf("expired cache should rescan, got %d peers", fresh.ProfiledPeers)
+	}
+}
+
 func TestPeerQualityMissingProfilesIsEmpty(t *testing.T) {
 	root := t.TempDir()
 	dirs := xdg.Dirs{Data: filepath.Join(root, "data")}
