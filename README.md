@@ -22,7 +22,7 @@ Target desktop: Bazzite / Fedora Atomic (x86_64, KDE Wayland with X11 fallback).
 - Reverse-proxy eepsites can rewrite Host/Origin/Referer so local apps accept I2P logins
 - `.dat` destination key management
 - HTTP / SOCKS5 / SAM / I2CP / BOB / I2PControl / web console toggles
-- Isolated I2P browser launch, including ephemeral sessions that wipe the temporary profile
+- Isolated I2P browser launch for native, Flatpak, discovered, and custom browsers, including ephemeral sessions that wipe the temporary profile
 - Encrypted backup and restore of keys, configs, addressbook files, and eepsites
 - Local PAC file and proxy health check
 - Runtime state in XDG directories (`~/.config/i2pd-desktop/`, `~/.local/share/i2pd-desktop/`)

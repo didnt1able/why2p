@@ -56,11 +56,14 @@ func (d Dirs) Ensure() error {
 func (d Dirs) I2PDConf() string    { return filepath.Join(d.Config, "i2pd.conf") }
 func (d Dirs) TunnelsConf() string { return filepath.Join(d.Config, "tunnels.conf") }
 func (d Dirs) AppSettings() string { return filepath.Join(d.Config, "app.json") }
-func (d Dirs) I2PDData() string    { return filepath.Join(d.Data, "i2pd") }
-func (d Dirs) I2PDLog() string     { return filepath.Join(d.Log, "i2pd.log") }
-func (d Dirs) BackendLog() string  { return filepath.Join(d.Log, "backend.log") }
-func (d Dirs) PIDFile() string     { return filepath.Join(d.Data, "i2pd.pid") }
-func (d Dirs) AppLock() string     { return filepath.Join(d.Data, "app.lock") }
+func (d Dirs) CustomBrowsers() string {
+	return filepath.Join(d.Config, "browsers.json")
+}
+func (d Dirs) I2PDData() string   { return filepath.Join(d.Data, "i2pd") }
+func (d Dirs) I2PDLog() string    { return filepath.Join(d.Log, "i2pd.log") }
+func (d Dirs) BackendLog() string { return filepath.Join(d.Log, "backend.log") }
+func (d Dirs) PIDFile() string    { return filepath.Join(d.Data, "i2pd.pid") }
+func (d Dirs) AppLock() string    { return filepath.Join(d.Data, "app.lock") }
 func (d Dirs) BrowserProfile() string {
 	return filepath.Join(d.Data, "browser-profile")
 }
