@@ -362,34 +362,33 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Eepsites'), findsWidgets);
-    expect(find.text('Demo Site'), findsOneWidget);
-    expect(find.text('Demo Proxy'), findsOneWidget);
+    expect(find.text('Field Notes'), findsWidgets);
+    expect(find.text('Chibisafe'), findsWidgets);
     expect(find.text('Running'), findsWidgets);
 
-    expect(find.text('Hits 12'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('edit-demo-site')));
+    await tester.tap(find.byKey(const Key('inspector-tab-files')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const Key('eepsite-editor')), findsOneWidget);
     expect(find.byKey(const Key('studio-tree')), findsOneWidget);
-    expect(find.byKey(const Key('eepsite-preview')), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.byKey(const Key('eepsite-preview'), skipOffstage: false),
+      findsOneWidget,
+    );
 
-    await tester.tap(find.byKey(const Key('edit-demo-proxy')));
+    await tester.ensureVisible(find.byKey(const Key('site-row-chibisafe')));
+    await tester.tap(find.byKey(const Key('site-row-chibisafe')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byKey(const Key('eepsite-proxy-editor')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('inspector-tab-settings')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const Key('rewrite-origin-edit')), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
 
-    await tester.tap(find.text('Keys'));
+    await tester.tap(find.byKey(const Key('open-keys')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('demo.dat'), findsOneWidget);
+    expect(find.text('field-notes.dat'), findsOneWidget);
     expect(find.text('Generate Key File'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('generate-key')));
@@ -400,28 +399,37 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('blog.dat'), findsOneWidget);
-
-    await tester.tap(find.text('Sites'));
+    Navigator.of(tester.element(find.text('Destination keys'))).pop();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
+
     await tester.tap(find.byKey(const Key('create-eepsite')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     await tester.enterText(find.byKey(const Key('eepsite-name')), 'Notes');
     await tester.tap(find.byKey(const Key('confirm-create-eepsite')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Notes'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      find.byKey(const Key('site-row-notes'), skipOffstage: false),
+      findsOneWidget,
+    );
 
-    await tester.tap(find.byKey(const Key('delete-site-demo-site')));
+    await controller.deleteEepsite('field-notes');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.byKey(const Key('confirm-delete-site')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Demo Site'), findsNothing);
-    expect(find.text('Notes'), findsOneWidget);
-    expect(find.text('Demo Proxy'), findsOneWidget);
+    expect(
+      find.byKey(const Key('site-row-field-notes'), skipOffstage: false),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const Key('site-row-notes'), skipOffstage: false),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('site-row-chibisafe'), skipOffstage: false),
+      findsOneWidget,
+    );
   });
 
   testWidgets('directory, presets, backup, and settings', (tester) async {

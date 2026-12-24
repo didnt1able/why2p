@@ -51,6 +51,11 @@ type Site struct {
 	LocalPort        int    `json:"localPort"`
 	Keys             string `json:"keys"`
 	DirectoryListing bool   `json:"directoryListing"`
+	Custom404        string `json:"custom404,omitempty"`
+	ReadOnly         bool   `json:"readOnly"`
+	RateLimit        int    `json:"rateLimit"`
+	SecurityHeaders  bool   `json:"securityHeaders"`
+	VanityHost       string `json:"vanityHost,omitempty"`
 	Running          bool   `json:"running"`
 	InboundLength    string `json:"inboundLength,omitempty"`
 	OutboundLength   string `json:"outboundLength,omitempty"`
@@ -60,6 +65,9 @@ type Site struct {
 	Destination      string `json:"destination,omitempty"`
 	LocalURL         string `json:"localUrl,omitempty"`
 	Tunnel           string `json:"tunnel,omitempty"`
+	RequestsPerMin   float64 `json:"requestsPerMin,omitempty"`
+	Sparkline        []int   `json:"sparkline,omitempty"`
+	Health           string  `json:"health,omitempty"`
 }
 
 type persisted struct {
@@ -79,9 +87,10 @@ type Manager struct {
 	tunnelsPath string
 	restart     func() error
 
-	mu    sync.Mutex
-	sites []Site
-	live  map[string]*live
+	mu     sync.Mutex
+	sites  []Site
+	live   map[string]*live
+	limits map[string]*rateWindow
 }
 
 func New(configPath, sitesRoot, keysDir, tunnelsPath string, restart func() error) *Manager {
@@ -92,6 +101,7 @@ func New(configPath, sitesRoot, keysDir, tunnelsPath string, restart func() erro
 		tunnelsPath: tunnelsPath,
 		restart:     restart,
 		live:        map[string]*live{},
+		limits:      map[string]*rateWindow{},
 	}
 }
 
@@ -187,6 +197,17 @@ func (m *Manager) List() []Site {
 		m.decorateLocked(&m.sites[i])
 		out[i] = m.sites[i]
 		out[i].Running = m.live[m.sites[i].ID] != nil
+		st := snapshotStats(out[i].ID)
+		out[i].RequestsPerMin = st.RequestsPerMin
+		out[i].Sparkline = st.Sparkline
+		switch {
+		case !out[i].Running:
+			out[i].Health = "stopped"
+		case m.live[out[i].ID] != nil:
+			out[i].Health = "built"
+		default:
+			out[i].Health = "degraded"
+		}
 	}
 	return out
 }
@@ -221,12 +242,27 @@ type CreateRequest struct {
 	Start            bool   `json:"start"`
 	Template         string `json:"template"`
 	RewriteOrigin    *bool  `json:"rewriteOrigin"`
+	Custom404        string `json:"custom404"`
+	ReadOnly         bool   `json:"readOnly"`
+	RateLimit        int    `json:"rateLimit"`
+	SecurityHeaders  *bool  `json:"securityHeaders"`
+	VanityHost       string `json:"vanityHost"`
 }
 
 // UpdateRequest changes mutable eepsite settings.
 type UpdateRequest struct {
-	ID            string `json:"id"`
-	RewriteOrigin *bool  `json:"rewriteOrigin"`
+	ID               string  `json:"id"`
+	RewriteOrigin    *bool   `json:"rewriteOrigin"`
+	DirectoryListing *bool   `json:"directoryListing"`
+	Custom404        *string `json:"custom404"`
+	ReadOnly         *bool   `json:"readOnly"`
+	RateLimit        *int    `json:"rateLimit"`
+	SecurityHeaders  *bool   `json:"securityHeaders"`
+	VanityHost       *string `json:"vanityHost"`
+	InboundLength    *string `json:"inboundLength"`
+	OutboundLength   *string `json:"outboundLength"`
+	InboundQuantity  *string `json:"inboundQuantity"`
+	OutboundQuantity *string `json:"outboundQuantity"`
 }
 
 func (m *Manager) Create(req CreateRequest) (Site, error) {
@@ -316,11 +352,19 @@ func (m *Manager) Create(req CreateRequest) (Site, error) {
 		LocalPort:        port,
 		Keys:             keys,
 		DirectoryListing: req.DirectoryListing,
+		Custom404:        strings.TrimSpace(req.Custom404),
+		ReadOnly:         req.ReadOnly,
+		RateLimit:        req.RateLimit,
+		SecurityHeaders:  true,
+		VanityHost:       normalizeI2PHost(req.VanityHost),
 		InboundLength:    defaultHop(req.InboundLength, "3"),
 		OutboundLength:   defaultHop(req.OutboundLength, "3"),
 		InboundQuantity:  defaultHop(req.InboundQuantity, "5"),
 		OutboundQuantity: defaultHop(req.OutboundQuantity, "5"),
 		Running:          req.Start,
+	}
+	if req.SecurityHeaders != nil {
+		site.SecurityHeaders = *req.SecurityHeaders
 	}
 	if mode == "proxy" {
 		if req.RewriteOrigin == nil {
@@ -389,19 +433,64 @@ func (m *Manager) Update(req UpdateRequest) (Site, error) {
 	if err != nil {
 		return Site{}, err
 	}
+	restart := false
+	hopsChanged := false
 	if req.RewriteOrigin != nil {
 		if site.Mode != "proxy" {
 			return Site{}, fmt.Errorf("rewriteOrigin is only available for proxy eepsites")
 		}
 		site.RewriteOrigin = req.RewriteOrigin
-		wasLive := m.live[site.ID] != nil
-		if wasLive {
-			m.stopLocked(site.ID)
-			if err := m.startLocked(site); err != nil {
-				return Site{}, err
-			}
-			site.Running = true
+		restart = true
+	}
+	if req.DirectoryListing != nil {
+		site.DirectoryListing = *req.DirectoryListing
+		restart = true
+	}
+	if req.Custom404 != nil {
+		site.Custom404 = strings.TrimSpace(*req.Custom404)
+		restart = true
+	}
+	if req.ReadOnly != nil {
+		site.ReadOnly = *req.ReadOnly
+		restart = true
+	}
+	if req.RateLimit != nil {
+		if *req.RateLimit < 0 {
+			return Site{}, fmt.Errorf("rate limit must be zero or positive")
 		}
+		site.RateLimit = *req.RateLimit
+		restart = true
+	}
+	if req.SecurityHeaders != nil {
+		site.SecurityHeaders = *req.SecurityHeaders
+		restart = true
+	}
+	if req.VanityHost != nil {
+		site.VanityHost = normalizeI2PHost(*req.VanityHost)
+	}
+	if req.InboundLength != nil {
+		site.InboundLength = defaultHop(*req.InboundLength, "3")
+		hopsChanged = true
+	}
+	if req.OutboundLength != nil {
+		site.OutboundLength = defaultHop(*req.OutboundLength, "3")
+		hopsChanged = true
+	}
+	if req.InboundQuantity != nil {
+		site.InboundQuantity = defaultHop(*req.InboundQuantity, "5")
+		hopsChanged = true
+	}
+	if req.OutboundQuantity != nil {
+		site.OutboundQuantity = defaultHop(*req.OutboundQuantity, "5")
+		hopsChanged = true
+	}
+	wasLive := m.live[site.ID] != nil
+	if restart && wasLive {
+		m.stopLocked(site.ID)
+		if err := m.startLocked(site); err != nil {
+			return Site{}, err
+		}
+		site.Running = true
 	}
 	m.sites[idx] = *site
 	if err := m.saveLocked(); err != nil {
@@ -412,6 +501,11 @@ func (m *Manager) Update(req UpdateRequest) (Site, error) {
 	}
 	m.decorateLocked(site)
 	site.Running = m.live[site.ID] != nil
+	if hopsChanged {
+		if err := m.applyRouterLocked(); err != nil {
+			return *site, err
+		}
+	}
 	return *site, nil
 }
 
@@ -460,6 +554,8 @@ func (m *Manager) Delete(id string) error {
 	}
 	applyErr := m.applyRouterLocked()
 	m.stopLocked(id)
+	clearStats(id)
+	delete(m.limits, id)
 	m.sites = append(m.sites[:idx], m.sites[idx+1:]...)
 	if err := m.saveLocked(); err != nil {
 		return err
@@ -635,33 +731,9 @@ func (m *Manager) handlerFor(site Site) (http.Handler, error) {
 		}
 		inner = proxy
 	} else {
-		inner = staticHandler(site.Root, site.DirectoryListing)
+		inner = staticHandler(site)
 	}
-	id := site.ID
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Del("Server")
-		rec := &hitRecorder{ResponseWriter: &stripServer{ResponseWriter: w}, status: 200}
-		inner.ServeHTTP(rec, r)
-		w.Header().Del("Server")
-		recordHit(id, r.Method, r.URL.Path, rec.status, rec.bytes)
-	}), nil
-}
-
-type hitRecorder struct {
-	http.ResponseWriter
-	status int
-	bytes  int
-}
-
-func (h *hitRecorder) WriteHeader(code int) {
-	h.status = code
-	h.ResponseWriter.WriteHeader(code)
-}
-
-func (h *hitRecorder) Write(b []byte) (int, error) {
-	n, err := h.ResponseWriter.Write(b)
-	h.bytes += n
-	return n, err
+	return m.wrapSiteHandler(site, inner), nil
 }
 
 type stripServer struct{ http.ResponseWriter }
@@ -676,7 +748,9 @@ func (w *stripServer) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
-func staticHandler(root string, listing bool) http.Handler {
+func staticHandler(site Site) http.Handler {
+	root := site.Root
+	listing := site.DirectoryListing
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rel := path.Clean("/" + r.URL.Path)
 		full, err := safeJoin(root, strings.TrimPrefix(rel, "/"))
@@ -845,7 +919,7 @@ func freePort() (int, error) {
 
 // ServeForTest exposes the static handler for unit tests.
 func ServeForTest(root string, listing bool) http.Handler {
-	return staticHandler(root, listing)
+	return staticHandler(Site{Root: root, DirectoryListing: listing})
 }
 
 // CopyFile is a small helper used by import flows.

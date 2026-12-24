@@ -929,11 +929,19 @@ class _TorrentsPageState extends State<TorrentsPage> {
               ),
             ],
           );
-          if (constraints.maxWidth >= 1080) return table;
-          return SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SizedBox(width: 1080, height: constraints.maxHeight, child: table),
-          );
+          final tableHeight = constraints.maxHeight < 120
+              ? 120.0
+              : constraints.maxHeight;
+          Widget body = constraints.maxWidth >= 1080
+              ? SizedBox(height: tableHeight, child: table)
+              : SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(width: 1080, height: tableHeight, child: table),
+                );
+          if (constraints.maxHeight < 120) {
+            body = SingleChildScrollView(child: body);
+          }
+          return body;
         },
       ),
     );

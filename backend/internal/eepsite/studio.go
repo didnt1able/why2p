@@ -6,23 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
-	"time"
 )
-
-type AccessEvent struct {
-	Time   string `json:"time"`
-	Method string `json:"method"`
-	Path   string `json:"path"`
-	Status int    `json:"status"`
-	Bytes  int    `json:"bytes"`
-}
-
-type SiteStats struct {
-	Hits   int           `json:"hits"`
-	Bytes  int64         `json:"bytes"`
-	Recent []AccessEvent `json:"recent"`
-}
 
 type FileNode struct {
 	Name string     `json:"name"`
@@ -30,9 +14,6 @@ type FileNode struct {
 	Dir  bool       `json:"dir"`
 	Kids []FileNode `json:"children,omitempty"`
 }
-
-var statsMu sync.Mutex
-var siteStats = map[string]*SiteStats{}
 
 func Templates() map[string]map[string]string {
 	return map[string]map[string]string{
@@ -202,33 +183,4 @@ func (m *Manager) ImportAsset(id, src, destRel string) error {
 	defer out.Close()
 	_, err = io.Copy(out, in)
 	return err
-}
-
-func (m *Manager) Stats(id string) SiteStats {
-	statsMu.Lock()
-	defer statsMu.Unlock()
-	if st := siteStats[id]; st != nil {
-		cp := *st
-		cp.Recent = append([]AccessEvent{}, st.Recent...)
-		return cp
-	}
-	return SiteStats{Recent: []AccessEvent{}}
-}
-
-func recordHit(id, method, path string, status, n int) {
-	statsMu.Lock()
-	defer statsMu.Unlock()
-	st := siteStats[id]
-	if st == nil {
-		st = &SiteStats{}
-		siteStats[id] = st
-	}
-	st.Hits++
-	st.Bytes += int64(n)
-	st.Recent = append(st.Recent, AccessEvent{
-		Time: time.Now().Format(time.RFC3339), Method: method, Path: path, Status: status, Bytes: n,
-	})
-	if len(st.Recent) > 40 {
-		st.Recent = st.Recent[len(st.Recent)-40:]
-	}
 }
