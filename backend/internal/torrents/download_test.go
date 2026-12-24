@@ -52,7 +52,7 @@ func TestAnnounceRequiresDestinationAndDownloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed.Start()
-	defer seed.Stop()
+	t.Cleanup(seed.Stop)
 
 	leecherRoot := t.TempDir()
 	leecher := New(filepath.Join(leecherRoot, "state"), Options{
@@ -67,7 +67,7 @@ func TestAnnounceRequiresDestinationAndDownloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	leecher.Start()
-	defer leecher.Stop()
+	t.Cleanup(leecher.Stop)
 
 	dest := filepath.Join(leecherRoot, "dl", "note.txt")
 	waitFor(t, 20*time.Second, func() bool {
@@ -102,7 +102,7 @@ func TestMagnetFetchesMetadataAndDownloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed.Start()
-	defer seed.Stop()
+	t.Cleanup(seed.Stop)
 
 	leecherRoot := t.TempDir()
 	leecher := New(filepath.Join(leecherRoot, "state"), Options{
@@ -114,7 +114,7 @@ func TestMagnetFetchesMetadataAndDownloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	leecher.Start()
-	defer leecher.Stop()
+	t.Cleanup(leecher.Stop)
 
 	dest := filepath.Join(leecherRoot, "dl", "magnet.txt")
 	waitFor(t, 25*time.Second, func() bool {

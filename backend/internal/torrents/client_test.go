@@ -138,7 +138,7 @@ func TestForceRecheckDoesNotTruncateSource(t *testing.T) {
 	}
 	m := New(filepath.Join(root, "state"), Options{DownloadDir: filepath.Join(root, "dl")})
 	m.Start()
-	defer m.Stop()
+	t.Cleanup(m.Stop)
 	rec, err := m.Create(src, []string{"http://tracker2.postman.i2p/announce.php"}, filepath.Join(root, "seed.torrent"), true)
 	if err != nil {
 		t.Fatal(err)

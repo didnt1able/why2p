@@ -114,6 +114,8 @@ type Manager struct {
 	limits      Limits
 	downLim     Limiter
 	upLim       Limiter
+	wg          sync.WaitGroup
+	stopped     bool
 }
 
 func New(dir string, opt Options) *Manager {
@@ -214,26 +216,54 @@ func (m *Manager) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
 	m.ctx = ctx
+	m.stopped = false
+	m.wg.Add(1)
 	m.mu.Unlock()
 	_ = os.MkdirAll(m.DownloadDir(), 0o755)
-	go m.loop(ctx)
+	go func() {
+		defer m.wg.Done()
+		m.loop(ctx)
+	}()
 }
 
 func (m *Manager) Stop() {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.cancel != nil {
 		m.cancel()
 		m.cancel = nil
 	}
-	if m.session != nil {
-		_ = m.session.Close()
-		m.session = nil
-	}
+	m.stopped = true
+	sess := m.session
+	m.session = nil
 	m.accepting = false
+	swarms := make([]*swarm, 0, len(m.swarms))
 	for _, sw := range m.swarms {
+		swarms = append(swarms, sw)
+	}
+	m.swarms = map[string]*swarm{}
+	m.mu.Unlock()
+	if sess != nil {
+		_ = sess.Close()
+	}
+	for _, sw := range swarms {
 		sw.close()
 	}
+	m.wg.Wait()
+}
+
+func (m *Manager) spawn(fn func()) bool {
+	m.mu.Lock()
+	if m.stopped || m.cancel == nil {
+		m.mu.Unlock()
+		return false
+	}
+	m.wg.Add(1)
+	m.mu.Unlock()
+	go func() {
+		defer m.wg.Done()
+		fn()
+	}()
+	return true
 }
 
 func (m *Manager) List() []Record {
@@ -443,7 +473,7 @@ func (m *Manager) addSeed(root string, raw []byte, hash [20]byte) (Record, error
 		existing.recompute()
 		if sw := m.swarms[existing.ID]; sw != nil {
 			delete(m.swarms, existing.ID)
-			go sw.close()
+			sw.close()
 		}
 		if err := m.saveLocked(); err != nil {
 			return Record{}, err
@@ -545,6 +575,9 @@ func (m *Manager) loop(ctx context.Context) {
 }
 
 func (m *Manager) tick(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
 	m.ensureSession(ctx)
 	m.ensureSwarms()
 	m.mu.Lock()
@@ -664,6 +697,11 @@ func (m *Manager) ensureSession(ctx context.Context) {
 		return
 	}
 	m.mu.Lock()
+	if m.stopped || m.cancel == nil {
+		m.mu.Unlock()
+		_ = sess.Close()
+		return
+	}
 	if m.session != nil && m.session.Alive() {
 		m.mu.Unlock()
 		_ = sess.Close()
@@ -678,8 +716,10 @@ func (m *Manager) ensureSession(ctx context.Context) {
 	startAccept := !m.accepting
 	m.accepting = true
 	m.mu.Unlock()
-	if startAccept {
-		go m.acceptLoop()
+	if startAccept && !m.spawn(m.acceptLoop) {
+		m.mu.Lock()
+		m.accepting = false
+		m.mu.Unlock()
 	}
 }
 
@@ -706,7 +746,9 @@ func (m *Manager) acceptLoop() {
 			time.Sleep(300 * time.Millisecond)
 			continue
 		}
-		go m.handleIncoming(conn, dest)
+		if !m.spawn(func() { m.handleIncoming(conn, dest) }) {
+			_ = conn.Close()
+		}
 	}
 }
 

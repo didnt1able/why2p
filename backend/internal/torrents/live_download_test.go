@@ -35,7 +35,7 @@ func TestLiveSAMTorrentDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed.Start()
-	defer seed.Stop()
+	t.Cleanup(seed.Stop)
 
 	leecherRoot := t.TempDir()
 	leecher := New(filepath.Join(leecherRoot, "state"), Options{DownloadDir: filepath.Join(leecherRoot, "dl"), Endpoints: endpoints})
@@ -44,7 +44,7 @@ func TestLiveSAMTorrentDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 	leecher.Start()
-	defer leecher.Stop()
+	t.Cleanup(leecher.Stop)
 
 	dest := filepath.Join(leecherRoot, "dl", "live.txt")
 	deadline := time.Now().Add(3 * time.Minute)

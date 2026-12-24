@@ -86,6 +86,9 @@ func (m *Manager) swarmFor(id string) *swarm {
 func (m *Manager) ensureSwarms() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.stopped {
+		return
+	}
 	if m.swarms == nil {
 		m.swarms = map[string]*swarm{}
 	}
@@ -107,11 +110,15 @@ func (m *Manager) ensureSwarms() {
 			copy(sw.hash[:], raw)
 		}
 		m.swarms[it.ID] = sw
-		go sw.bootstrap()
+		m.wg.Add(1)
+		go func() {
+			defer m.wg.Done()
+			sw.bootstrap()
+		}()
 	}
 	for id, sw := range m.swarms {
 		if !live[id] {
-			go sw.close()
+			sw.close()
 			delete(m.swarms, id)
 		}
 	}
@@ -225,10 +232,14 @@ func (sw *swarm) install(meta *Meta, info []byte, save string, have []bool, crea
 		peers = append(peers, peer)
 	}
 	sw.mu.Unlock()
+	sw.mu.Lock()
 	for _, peer := range peers {
 		if peer.bitfield == nil && len(peer.rawBits) > 0 {
 			peer.bitfield = parseBitfield(peer.rawBits, len(meta.Pieces))
 		}
+	}
+	sw.mu.Unlock()
+	for _, peer := range peers {
 		_ = writeMessage(peer.conn, msgInterested, nil)
 		sw.fill(peer)
 		sw.requestMeta(peer)
@@ -297,7 +308,11 @@ func (sw *swarm) step(sess *Session) {
 		sw.dialing[dest] = true
 		sw.mu.Unlock()
 		count++
-		go sw.dial(sess, dest)
+		if !sw.m.spawn(func() { sw.dial(sess, dest) }) {
+			sw.mu.Lock()
+			delete(sw.dialing, dest)
+			sw.mu.Unlock()
+		}
 	}
 	sw.mu.Lock()
 	peers := make([]*peerState, 0, len(sw.peers))
@@ -628,11 +643,11 @@ func (sw *swarm) handleMessage(peer *peerState, id byte, payload []byte) error {
 		if sw.meta != nil {
 			n = len(sw.meta.Pieces)
 		}
-		sw.mu.Unlock()
 		peer.rawBits = append([]byte(nil), payload...)
 		if n > 0 {
 			peer.bitfield = parseBitfield(payload, n)
 		}
+		sw.mu.Unlock()
 	case msgRequest:
 		index, begin, length, err := parseRequest(payload)
 		if err != nil {

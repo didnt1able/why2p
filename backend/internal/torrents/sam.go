@@ -33,6 +33,35 @@ type samConn struct {
 
 func (c *samConn) Read(p []byte) (int, error) { return c.r.Read(p) }
 
+type cancelConn struct {
+	net.Conn
+	stop func()
+	once sync.Once
+}
+
+func (c *cancelConn) Close() error {
+	c.once.Do(c.stop)
+	return c.Conn.Close()
+}
+
+func closeOnCancel(ctx context.Context, conn net.Conn) func() {
+	if ctx == nil || ctx.Done() == nil {
+		return func() {}
+	}
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = conn.Close()
+		case <-done:
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() { close(done) })
+	}
+}
+
 // OpenSession creates a loopback SAMv3 STREAM session. priv may be a saved
 // private destination; empty creates a transient destination.
 func OpenSession(ctx context.Context, samAddr, priv string) (*Session, error) {
@@ -132,17 +161,20 @@ func (s *Session) Dial(ctx context.Context, destination string) (net.Conn, error
 	if err != nil {
 		return nil, err
 	}
+	stop := closeOnCancel(ctx, conn)
 	line, err := samCommandTimeout(conn, reader, fmt.Sprintf("STREAM CONNECT ID=%s DESTINATION=%s SILENT=false\n", s.id, dest), 90*time.Second)
 	if err != nil {
+		stop()
 		_ = conn.Close()
 		return nil, err
 	}
 	if !samOK(line, "STREAM STATUS") {
+		stop()
 		_ = conn.Close()
 		return nil, fmt.Errorf("sam: %s", strings.TrimSpace(line))
 	}
 	_ = conn.SetDeadline(time.Time{})
-	return &samConn{Conn: conn, r: reader}, nil
+	return &samConn{Conn: &cancelConn{Conn: conn, stop: stop}, r: reader}, nil
 }
 
 // Accept waits for one inbound I2P stream and returns the peer destination.
@@ -154,6 +186,7 @@ func (s *Session) Accept(ctx context.Context) (net.Conn, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	stop := closeOnCancel(ctx, conn)
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
 	} else {
@@ -161,20 +194,23 @@ func (s *Session) Accept(ctx context.Context) (net.Conn, string, error) {
 	}
 	line, err := samCommandTimeout(conn, reader, fmt.Sprintf("STREAM ACCEPT ID=%s SILENT=false\n", s.id), 90*time.Second)
 	if err != nil {
+		stop()
 		_ = conn.Close()
 		return nil, "", err
 	}
 	if !samOK(line, "STREAM STATUS") {
+		stop()
 		_ = conn.Close()
 		return nil, "", fmt.Errorf("sam: %s", strings.TrimSpace(line))
 	}
 	peer, err := reader.ReadString('\n')
 	if err != nil {
+		stop()
 		_ = conn.Close()
 		return nil, "", err
 	}
 	_ = conn.SetDeadline(time.Time{})
-	return &samConn{Conn: conn, r: reader}, strings.TrimSpace(peer), nil
+	return &samConn{Conn: &cancelConn{Conn: conn, stop: stop}, r: reader}, strings.TrimSpace(peer), nil
 }
 
 func (s *Session) resolve(ctx context.Context, destination string) (string, error) {
