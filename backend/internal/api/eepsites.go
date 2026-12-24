@@ -271,7 +271,9 @@ func (s *Server) handleEepsiteOpen(w http.ResponseWriter, r *http.Request) {
 			if path == "" {
 				path = s.Dirs.EepsitesDir()
 			}
-			_ = exec.Command("xdg-open", path).Start()
+			if !s.WebMode {
+				_ = exec.Command("xdg-open", path).Start()
+			}
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": path})
 			return
 		}

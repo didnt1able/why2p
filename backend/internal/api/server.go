@@ -37,18 +37,23 @@ import (
 )
 
 type Server struct {
-	Dirs      xdg.Dirs
-	Token     string
-	Proc      *process.Manager
-	Logs      *logs.Reader
-	PACPort   int
-	Eepsites  *eepsite.Manager
-	Tray      *desktop.Tray
-	Torrents  *torrents.Manager
-	PortMap   *natpmp.Runner
-	Metrics   *metrics.Collector
-	Updater   *updater.Client
-	readySent bool
+	Dirs        xdg.Dirs
+	Token       string
+	WebPassword string
+	WebDir      string
+	WebMode     bool
+	Proc        *process.Manager
+	Logs        *logs.Reader
+	PACPort     int
+	Eepsites    *eepsite.Manager
+	Tray        *desktop.Tray
+	Torrents    *torrents.Manager
+	PortMap     *natpmp.Runner
+	Metrics     *metrics.Collector
+	Updater     *updater.Client
+	Sessions    *sessionStore
+	LoginLimit  *loginLimiter
+	readySent   bool
 
 	mu          sync.Mutex
 	metricsOnce sync.Once
@@ -69,6 +74,7 @@ type StatusResponse struct {
 	Config       config.RouterConfig    `json:"config"`
 	ControlOK    bool                   `json:"controlOk"`
 	ControlErr   string                 `json:"controlErr,omitempty"`
+	WebMode      bool                   `json:"webMode"`
 	History      []BandwidthSample      `json:"history"`
 	Proxies      map[string]string      `json:"proxies"`
 	Paths        map[string]string      `json:"paths"`
@@ -79,6 +85,10 @@ type StatusResponse struct {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", s.handleHealth)
+	mux.HandleFunc("/v1/health", s.handleHealth)
+	mux.HandleFunc("/v1/auth/status", s.handleAuthStatus)
+	mux.HandleFunc("/v1/auth/login", s.handleAuthLogin)
+	mux.HandleFunc("/v1/auth/logout", s.handleAuthLogout)
 	mux.HandleFunc("/proxy.pac", s.handlePAC)
 	mux.HandleFunc("/v1/status", s.auth(s.handleStatus))
 	mux.HandleFunc("/v1/metrics", s.auth(s.handleMetrics))
@@ -130,16 +140,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/update/install", s.auth(s.handleUpdateInstall))
 	mux.HandleFunc("/v1/update/restart", s.auth(s.handleUpdateRestart))
 	s.registerHub(mux)
-	return mux
+	return s.withWebUI(mux)
 }
 
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if got == "" {
-			got = r.URL.Query().Get("token")
-		}
-		if s.Token == "" || got != s.Token {
+		if !s.authenticated(r) {
 			writeErr(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
@@ -163,6 +169,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		Process: s.Proc.Snapshot(),
 		Config:  cfg,
 		History: s.copyHistory(),
+		WebMode: s.WebMode,
 		Proxies: map[string]string{
 			"http":       fmt.Sprintf("127.0.0.1:%d", cfg.HTTPProxy.Port),
 			"socks":      fmt.Sprintf("127.0.0.1:%d", cfg.SOCKSProxy.Port),
@@ -316,7 +323,7 @@ func (s *Server) handleConfigRaw(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		_ = config.HardenLocalBinds(s.Dirs)
+		_ = s.hardenBinds()
 		if body.Restart && s.Proc.Running() {
 			_ = s.Proc.Restart()
 		}
@@ -697,6 +704,10 @@ func (s *Server) handleBrowserLaunch(w http.ResponseWriter, r *http.Request) {
 		Ephemeral bool   `json:"ephemeral"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
+	if s.WebMode {
+		writeErr(w, http.StatusBadRequest, "browser launch is unavailable in web mode")
+		return
+	}
 	cfg := s.loadConfig()
 	saved := desktop.LoadSettings(s.Dirs.AppSettings())
 	err := browser.Launch(browser.LaunchRequest{
@@ -740,6 +751,10 @@ func (s *Server) handleOpenDir(w http.ResponseWriter, r *http.Request) {
 	case "logs":
 		path = s.Dirs.Log
 	}
+	if s.WebMode {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": path, "opened": false})
+		return
+	}
 	_ = exec.Command("xdg-open", path).Start()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": path})
 }
@@ -761,7 +776,7 @@ func (s *Server) saveConfig(cfg config.RouterConfig, restart bool) error {
 	if err := f.Save(s.Dirs.I2PDConf()); err != nil {
 		return err
 	}
-	if err := config.HardenLocalBinds(s.Dirs); err != nil {
+	if err := s.hardenBinds(); err != nil {
 		return err
 	}
 	if restart && s.Proc.Running() {
@@ -881,6 +896,23 @@ func ListenLocal(addr string) (net.Listener, error) {
 		return nil, fmt.Errorf("API must bind to 127.0.0.1")
 	}
 	return net.Listen("tcp", addr)
+}
+
+func ListenAPI(addr string, allowPublic bool) (net.Listener, error) {
+	if !allowPublic {
+		return ListenLocal(addr)
+	}
+	if addr == "" {
+		addr = "0.0.0.0:8080"
+	}
+	return net.Listen("tcp", addr)
+}
+
+func (s *Server) hardenBinds() error {
+	if s.WebMode {
+		return config.HardenContainerBinds(s.Dirs)
+	}
+	return config.HardenLocalBinds(s.Dirs)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

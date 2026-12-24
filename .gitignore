@@ -32,3 +32,6 @@ __pycache__/
 .vscode/
 *.swp
 .DS_Store
+
+# Local container secrets
+.env

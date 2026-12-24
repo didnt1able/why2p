@@ -555,7 +555,7 @@ class _EepsitesPageState extends State<EepsitesPage> {
             onPressed: () => c.setEepsiteRunning(site.id, !site.running),
             child: Text(site.running ? 'Stop' : 'Start'),
           ),
-          if (site.mode == 'static')
+          if (site.mode == 'static' && !c.webMode)
             IconButton(
               key: Key('open-folder-${site.id}'),
               tooltip: 'Open folder',
@@ -624,7 +624,8 @@ class _EepsitesPageState extends State<EepsitesPage> {
             }
           },
           itemBuilder: (_) => [
-            const PopupMenuItem(value: 'folder', child: Text('Open folder')),
+            if (!c.webMode)
+              const PopupMenuItem(value: 'folder', child: Text('Open folder')),
             const PopupMenuItem(value: 'delete', child: Text('Delete')),
           ],
         ),

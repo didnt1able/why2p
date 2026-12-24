@@ -38,6 +38,10 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusMethodNotAllowed, "GET required")
 		return
 	}
+	if s.WebMode {
+		writeJSON(w, http.StatusOK, map[string]any{"state": "idle", "canSelfUpdate": false, "error": "updater is unavailable in web mode"})
+		return
+	}
 	writeJSON(w, http.StatusOK, s.updater().Check(r.Context()))
 }
 
@@ -46,12 +50,20 @@ func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusMethodNotAllowed, "GET required")
 		return
 	}
+	if s.WebMode {
+		writeJSON(w, http.StatusOK, map[string]any{"state": "idle", "canSelfUpdate": false})
+		return
+	}
 	writeJSON(w, http.StatusOK, s.updater().Snapshot())
 }
 
 func (s *Server) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeErr(w, http.StatusMethodNotAllowed, "POST required")
+		return
+	}
+	if s.WebMode {
+		writeErr(w, http.StatusBadRequest, "updater is unavailable in web mode")
 		return
 	}
 	st, err := s.updater().Install()
@@ -68,6 +80,10 @@ func (s *Server) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUpdateRestart(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeErr(w, http.StatusMethodNotAllowed, "POST required")
+		return
+	}
+	if s.WebMode {
+		writeErr(w, http.StatusBadRequest, "updater is unavailable in web mode")
 		return
 	}
 	st, err := s.updater().Restart()

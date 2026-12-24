@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_controller.dart';
+import 'login_page.dart';
 import 'shell.dart';
 import 'theme.dart';
 
@@ -60,7 +61,9 @@ class _I2pdDesktopAppState extends State<I2pdDesktopApp>
       theme: AppTheme.light(widget.controller.accent),
       darkTheme: AppTheme.dark(widget.controller.accent),
       themeMode: widget.controller.themeMode,
-      home: AppShell(controller: widget.controller),
+      home: widget.controller.needsLogin
+          ? LoginPage(controller: widget.controller)
+          : AppShell(controller: widget.controller),
     );
   }
 }

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,6 +9,7 @@ import 'piece_map.dart';
 import 'share_path_dialog.dart';
 import 'torrent_drop.dart';
 import 'torrent_drop_card.dart';
+import 'web_file_pick.dart';
 import 'torrent_sort.dart';
 import 'widgets.dart';
 
@@ -81,9 +83,18 @@ class _TorrentsPageState extends State<TorrentsPage> {
   }
 
   Future<void> _chooseTorrentFile() async {
+    if (kIsWeb || c.webMode) {
+      final picked = await pickTorrentBytes();
+      if (picked != null) {
+        await _note(c.addTorrentBytes(picked.bytes, name: picked.name));
+        return;
+      }
+    }
     final path = await _askPath(
       title: 'Open a .torrent file',
-      label: '.torrent path',
+      label: kIsWeb || c.webMode
+          ? '.torrent path on the server'
+          : '.torrent path',
       confirm: 'Add torrent',
     );
     if (path == null) return;
@@ -134,7 +145,20 @@ class _TorrentsPageState extends State<TorrentsPage> {
     final messages = <String>[];
     for (final path in decision.accepted) {
       try {
-        messages.add(await c.addTorrentFile(path));
+        DroppedPath? match;
+        for (final item in paths) {
+          if (normalizeDroppedPath(item.path) == path || item.path == path) {
+            match = item;
+            break;
+          }
+        }
+        if (match?.bytes != null) {
+          messages.add(
+            await c.addTorrentBytes(match!.bytes!, name: match.name),
+          );
+        } else {
+          messages.add(await c.addTorrentFile(path));
+        }
       } catch (error) {
         messages.add(
           'Could not add ${DroppedPath(path).name}: ${torrentActionError(error)}',
@@ -1004,10 +1028,11 @@ class _TorrentsPageState extends State<TorrentsPage> {
           onPressed: () => c.reannounceTorrent(id),
           child: const Text('Force reannounce'),
         ),
-        MenuItemButton(
-          onPressed: () => c.openTorrent(id),
-          child: const Text('Open folder'),
-        ),
+        if (!c.webMode)
+          MenuItemButton(
+            onPressed: () => c.openTorrent(id),
+            child: const Text('Open folder'),
+          ),
         MenuItemButton(
           key: Key('torrent-remove-$id'),
           onPressed: () => _confirmRemove(id),

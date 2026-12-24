@@ -1,36 +1,46 @@
-import 'dart:io';
-
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fs_stub.dart';
 import 'torrent_drop.dart';
 
 bool get desktopFileDropEnabled {
-  if (kIsWeb) return false;
-  if (Platform.environment.containsKey('FLUTTER_TEST')) return false;
-  return Platform.isLinux || Platform.isWindows || Platform.isMacOS;
+  if (kIsWeb) return true;
+  if (isFlutterTest) return false;
+  return isDesktopOS;
 }
 
 Future<List<DroppedPath>> droppedPathsFromDetails(DropDetails details) async {
   final paths = <DroppedPath>[];
   final seen = <String>{};
 
-  void add(String? raw, {required bool isDirectory}) {
+  void add(String? raw, {required bool isDirectory, List<int>? bytes}) {
     if (raw == null) return;
     final path = normalizeDroppedPath(raw);
     if (path.isEmpty || !seen.add(path)) return;
-    paths.add(DroppedPath(path, isDirectory: isDirectory));
+    paths.add(DroppedPath(path, isDirectory: isDirectory, bytes: bytes));
   }
 
   for (final item in details.items) {
     switch (item) {
       case DropFileItem():
         final local = item.localPath;
-        if (local != null && local.trim().isNotEmpty) {
+        if (local != null && local.trim().isNotEmpty && !kIsWeb) {
           add(local, isDirectory: false);
         } else {
-          add(await _materializeDroppedFile(item), isDirectory: false);
+          final bytes = await item.file.readAsBytes();
+          if (kIsWeb) {
+            add(item.name, isDirectory: false, bytes: bytes);
+          } else {
+            add(
+              await materializeDroppedBytes(
+                item.name.trim().isEmpty ? 'dropped-file' : item.name,
+                bytes,
+              ),
+              isDirectory: false,
+            );
+          }
         }
       case DropDirectoryItem():
         add(item.localPath, isDirectory: true);
@@ -43,18 +53,6 @@ Future<List<DroppedPath>> droppedPathsFromDetails(DropDetails details) async {
     }
   }
   return paths;
-}
-
-Future<String?> _materializeDroppedFile(DropFileItem item) async {
-  try {
-    final dir = await Directory.systemTemp.createTemp('i2pd-drop-');
-    final name = item.name.trim().isEmpty ? 'dropped-file' : item.name;
-    final dest = File('${dir.path}/$name');
-    await dest.writeAsBytes(await item.file.readAsBytes(), flush: true);
-    return dest.path;
-  } catch (_) {
-    return null;
-  }
 }
 
 class TorrentDropCard extends StatefulWidget {

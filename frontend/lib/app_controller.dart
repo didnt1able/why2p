@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api_client.dart';
@@ -8,11 +9,12 @@ import 'models.dart';
 import 'torrent_demo.dart';
 
 class AppController extends ChangeNotifier {
-  AppController({BackendLauncher? launcher, this.demo = false})
+  AppController({BackendLauncher? launcher, this.demo = false, this.forceWeb = false})
     : _launcher = launcher ?? BackendLauncher();
 
   final BackendLauncher _launcher;
   final bool demo;
+  final bool forceWeb;
 
   ApiClient? api;
   StatusSnapshot status = StatusSnapshot();
@@ -73,6 +75,9 @@ class AppController extends ChangeNotifier {
   bool trayAvailable = false;
   String? error;
   bool connecting = true;
+  bool webMode = false;
+  bool needsLogin = false;
+  bool authenticated = false;
   ThemeMode themeMode = ThemeMode.system;
   String accent = 'teal';
   bool ephemeralBrowser = false;
@@ -719,20 +724,87 @@ class AppController extends ChangeNotifier {
       return;
     }
     try {
-      final handle = await _launcher.start();
-      api = ApiClient(baseUrl: handle.baseUrl, token: handle.token);
+      if (kIsWeb || forceWeb) {
+        webMode = true;
+        api = ApiClient(
+          baseUrl: forceWeb && !kIsWeb ? 'http://127.0.0.1' : Uri.base.origin,
+          token: '',
+          onUnauthorized: _onUnauthorized,
+        );
+        final auth = await api!.authStatus();
+        webMode = auth.webMode || webMode;
+        authenticated = auth.authenticated;
+        if (auth.authRequired && !auth.authenticated) {
+          needsLogin = true;
+          connecting = false;
+          notifyListeners();
+          return;
+        }
+      } else {
+        final handle = await _launcher.start();
+        api = ApiClient(
+          baseUrl: handle.baseUrl,
+          token: handle.token,
+          onUnauthorized: _onUnauthorized,
+        );
+        authenticated = true;
+      }
       connecting = false;
       await refreshAll();
       _poll = Timer.periodic(
         const Duration(milliseconds: 1500),
         (_) => refreshStatus(),
       );
-      unawaited(_trayLoop());
+      if (!webMode) {
+        unawaited(_trayLoop());
+      }
     } catch (e) {
       connecting = false;
       error = '$e';
       notifyListeners();
     }
+  }
+
+  void _onUnauthorized() {
+    if (!webMode) return;
+    needsLogin = true;
+    authenticated = false;
+    notifyListeners();
+  }
+
+  Future<String?> login(String password) async {
+    final client = api;
+    if (client == null) return 'Backend is not connected';
+    try {
+      await client.login(password);
+      needsLogin = false;
+      authenticated = true;
+      connecting = true;
+      notifyListeners();
+      connecting = false;
+      await refreshAll();
+      _poll?.cancel();
+      _poll = Timer.periodic(
+        const Duration(milliseconds: 1500),
+        (_) => refreshStatus(),
+      );
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return 'Could not sign in';
+    }
+  }
+
+  Future<void> logout() async {
+    final client = api;
+    if (client != null) {
+      try {
+        await client.logout();
+      } catch (_) {}
+    }
+    authenticated = false;
+    needsLogin = webMode;
+    notifyListeners();
   }
 
   Future<void> refreshAll() async {
@@ -1008,6 +1080,7 @@ class AppController extends ChangeNotifier {
     if (client == null) return;
     try {
       status = await client.status();
+      if (status.webMode) webMode = true;
       liveTunnels = status.liveTunnels;
       try {
         metrics = await client.metrics();
@@ -2084,6 +2157,15 @@ class AppController extends ChangeNotifier {
     return 'Added torrent';
   }
 
+  Future<String> addTorrentBytes(List<int> bytes, {String name = 'upload.torrent'}) async {
+    if (bytes.isEmpty) return 'Choose a .torrent file';
+    if (demo) return 'Demo mode does not read torrent files';
+    await api!.addTorrentBytes(bytes, name: name);
+    await refreshTorrents();
+    notifyListeners();
+    return 'Added torrent';
+  }
+
   Future<String> createI2PTorrent(String path) async {
     if (path.trim().isEmpty) return 'Choose a file or folder';
     if (demo) {
@@ -2460,7 +2542,10 @@ class AppController extends ChangeNotifier {
     _quitting = true;
     _poll?.cancel();
     _updatePoll?.cancel();
-    await _launcher.stop();
+    api?.close();
+    if (!webMode) {
+      await _launcher.stop();
+    }
   }
 
   @override
@@ -2468,6 +2553,7 @@ class AppController extends ChangeNotifier {
     _quitting = true;
     _poll?.cancel();
     _updatePoll?.cancel();
+    api?.close();
     super.dispose();
   }
 }

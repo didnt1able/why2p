@@ -40,6 +40,8 @@ func testServer(t *testing.T) (*Server, xdg.Dirs) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "cache"))
+	t.Setenv("WHY2P_DATA_DIR", "")
+	t.Setenv("WHY2P_DOWNLOADS_DIR", "")
 	dirs, err := xdg.Resolve()
 	if err != nil {
 		t.Fatal(err)

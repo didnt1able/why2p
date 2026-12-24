@@ -60,3 +60,37 @@ Pinned builder versions live in `packaging/versions.env` (`i2pd`, Go, Flutter, G
 | `~/.local/share/i2pd-desktop/` | router data, logs, address book, browser profile |
 
 The AppImage mount is treated as read-only. The Go API binds only to `127.0.0.1` and requires a per-launch bearer token.
+
+## Container / VPS WebUI
+
+The same backend can serve the Flutter UI in a browser. Desktop AppImage behaviour is unchanged: the Linux app still uses a local token, tray, `xdg-open`, and the AppImage updater.
+
+Build and run with Podman or Docker:
+
+```bash
+cp .env.example .env
+# edit .env and set WHY2P_WEB_PASSWORD
+podman compose up -d --build
+# or: docker compose up -d --build
+```
+
+The default publish binds are localhost-only:
+
+- WebUI: `http://127.0.0.1:8080`
+- HTTP proxy: `127.0.0.1:4444`
+- SOCKS5: `127.0.0.1:4447`
+- SAM: `127.0.0.1:7656`
+
+Open the I2P router port `45678` TCP+UDP on the VPS firewall. Keep the proxies on loopback. From a laptop:
+
+```bash
+ssh -N -L 8080:127.0.0.1:8080 -L 4444:127.0.0.1:4444 -L 4447:127.0.0.1:4447 user@YOUR.VPS.HOST
+```
+
+Then open `http://127.0.0.1:8080` and point a browser at the forwarded HTTP proxy `127.0.0.1:4444` to visit `.i2p` sites.
+
+For a public WebUI, put Caddy, Nginx, or Tailscale in front and terminate HTTPS. The session cookie is marked `Secure` when the request is TLS or `X-Forwarded-Proto: https`. If `WHY2P_WEB_PASSWORD` is unset and the server listens on a non-loopback address, a random password is generated at startup and printed in the container logs.
+
+Persistent state lives in `/data` (i2pd, keys, eepsites, settings) and `/downloads` (torrents). On SELinux hosts such as Fedora or Bazzite, bind-mount those paths with `:Z`.
+
+Published images: `ghcr.io/didnt1able/why2p:latest` and version tags.

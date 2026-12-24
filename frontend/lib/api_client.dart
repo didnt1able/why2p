@@ -1,20 +1,63 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:http/http.dart' as http;
 
+import 'http_client_factory.dart';
 import 'models.dart';
 
+class AuthStatus {
+  const AuthStatus({
+    required this.authRequired,
+    required this.authenticated,
+    required this.webMode,
+  });
+
+  final bool authRequired;
+  final bool authenticated;
+  final bool webMode;
+
+  factory AuthStatus.fromJson(Map<String, dynamic> json) => AuthStatus(
+    authRequired: json['authRequired'] == true,
+    authenticated: json['authenticated'] == true,
+    webMode: json['webMode'] == true,
+  );
+}
+
 class ApiClient {
-  ApiClient({required this.baseUrl, required this.token});
+  ApiClient({
+    required this.baseUrl,
+    required this.token,
+    http.Client? client,
+    this.onUnauthorized,
+  }) : _client = client ?? createHttpClient();
 
   final String baseUrl;
   final String token;
+  final http.Client _client;
+  final VoidCallback? onUnauthorized;
 
   Map<String, String> get _headers => {
-    'Authorization': 'Bearer $token',
+    if (token.isNotEmpty) 'Authorization': 'Bearer $token',
     'Content-Type': 'application/json',
   };
+
+  void close() => _client.close();
+
+  Future<AuthStatus> authStatus() async {
+    final json = await _get('/v1/auth/status');
+    return AuthStatus.fromJson(json);
+  }
+
+  Future<void> login(String password) async {
+    await _sendJson('POST', '/v1/auth/login', {'password': password});
+  }
+
+  Future<void> logout() async {
+    await _sendJson('POST', '/v1/auth/logout', {});
+  }
 
   Future<StatusSnapshot> status() async {
     final json = await _get('/v1/status');
@@ -92,7 +135,7 @@ class ApiClient {
     final uri = Uri.parse(
       '$baseUrl/v1/tunnels?name=${Uri.encodeQueryComponent(name)}',
     );
-    final res = await http.delete(uri, headers: _headers);
+    final res = await _client.delete(uri, headers: _headers);
     _ensure(res);
   }
 
@@ -113,7 +156,7 @@ class ApiClient {
     final uri = Uri.parse(
       '$baseUrl/v1/addressbook?host=${Uri.encodeQueryComponent(host)}',
     );
-    final res = await http.delete(uri, headers: _headers);
+    final res = await _client.delete(uri, headers: _headers);
     _ensure(res);
   }
 
@@ -139,7 +182,7 @@ class ApiClient {
   Future<void> clearLogs() => _post('/v1/logs/clear');
 
   Future<String> exportLogs() async {
-    final res = await http.get(
+    final res = await _client.get(
       Uri.parse('$baseUrl/v1/logs/export'),
       headers: _headers,
     );
@@ -223,7 +266,7 @@ class ApiClient {
     final uri = Uri.parse(
       '$baseUrl/v1/keys?name=${Uri.encodeQueryComponent(name)}',
     );
-    final res = await http.delete(uri, headers: _headers);
+    final res = await _client.delete(uri, headers: _headers);
     _ensure(res);
   }
 
@@ -254,7 +297,7 @@ class ApiClient {
     final uri = Uri.parse(
       '$baseUrl/v1/eepsites?id=${Uri.encodeQueryComponent(id)}',
     );
-    final res = await http.delete(uri, headers: _headers);
+    final res = await _client.delete(uri, headers: _headers);
     _ensure(res);
   }
 
@@ -437,6 +480,27 @@ class ApiClient {
   Future<Map<String, dynamic>> addTorrentPath(String path) =>
       _sendJson('POST', '/api/torrents/add', {'path': path});
 
+  Future<Map<String, dynamic>> addTorrentBytes(
+    List<int> bytes, {
+    String name = 'upload.torrent',
+  }) async {
+    final req = http.MultipartRequest(
+      'POST',
+      Uri.parse('$baseUrl/api/torrents/add'),
+    );
+    if (token.isNotEmpty) {
+      req.headers['Authorization'] = 'Bearer $token';
+    }
+    req.files.add(
+      http.MultipartFile.fromBytes('torrent', bytes, filename: name),
+    );
+    final streamed = await _withTimeout(_client.send(req), _timeout);
+    final res = await _withTimeout(http.Response.fromStream(streamed), _timeout);
+    _ensure(res);
+    if (res.body.isEmpty) return {};
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
   Future<Map<String, dynamic>> createTorrent(Map<String, dynamic> body) =>
       _sendJson('POST', '/api/torrents/create', body);
 
@@ -583,7 +647,7 @@ class ApiClient {
     Duration? timeout = _timeout,
   }) async {
     final res = await _withTimeout(
-      http.get(Uri.parse('$baseUrl$path'), headers: _headers),
+      _client.get(Uri.parse('$baseUrl$path'), headers: _headers),
       timeout,
     );
     _ensure(res);
@@ -592,7 +656,7 @@ class ApiClient {
 
   Future<void> _post(String path) async {
     final res = await _withTimeout(
-      http.post(Uri.parse('$baseUrl$path'), headers: _headers),
+      _client.post(Uri.parse('$baseUrl$path'), headers: _headers),
       _timeout,
     );
     _ensure(res);
@@ -615,7 +679,7 @@ class ApiClient {
     final req = http.Request(method, Uri.parse('$baseUrl$path'))
       ..headers.addAll(_headers)
       ..body = jsonEncode(body);
-    final streamed = await _withTimeout(req.send(), timeout);
+    final streamed = await _withTimeout(_client.send(req), timeout);
     final res = await _withTimeout(http.Response.fromStream(streamed), timeout);
     _ensure(res);
     if (res.body.isEmpty) return {};
@@ -623,6 +687,9 @@ class ApiClient {
   }
 
   void _ensure(http.Response res) {
+    if (res.statusCode == 401) {
+      onUnauthorized?.call();
+    }
     if (res.statusCode >= 300) {
       throw Exception('API ${res.statusCode}: ${res.body}');
     }
