@@ -54,8 +54,9 @@ class ApiClient {
   Future<AppRouterConfig> getConfig() async =>
       AppRouterConfig.fromJson(await _get('/v1/config'));
 
-  Future<void> putConfig(AppRouterConfig cfg) async {
-    await _send('PUT', '/v1/config', cfg.toJson());
+  Future<AppRouterConfig> putConfig(AppRouterConfig cfg) async {
+    final json = await _sendJson('PUT', '/v1/config', cfg.toJson());
+    return AppRouterConfig.fromJson(json);
   }
 
   Future<void> applyInterface({
@@ -350,9 +351,8 @@ class ApiClient {
         .toList();
   }
 
-  Future<String> applyPerfPreset(String id) async {
-    final json = await _sendJson('POST', '/v1/presets/performance', {'id': id});
-    return '${json['message'] ?? 'Applied'}';
+  Future<Map<String, dynamic>> applyPerfPreset(String id) async {
+    return _sendJson('POST', '/v1/presets/performance', {'id': id});
   }
 
   Future<Map<String, dynamic>> diagnostics({String ifname = ''}) => _get(
@@ -548,14 +548,20 @@ class ApiClient {
     '/v1/domain-helper?host=${Uri.encodeQueryComponent(host)}&destination=${Uri.encodeQueryComponent(destination)}&key=${Uri.encodeQueryComponent(key)}',
   );
 
+  static const _timeout = Duration(seconds: 20);
+
   Future<Map<String, dynamic>> _get(String path) async {
-    final res = await http.get(Uri.parse('$baseUrl$path'), headers: _headers);
+    final res = await http
+        .get(Uri.parse('$baseUrl$path'), headers: _headers)
+        .timeout(_timeout);
     _ensure(res);
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
   Future<void> _post(String path) async {
-    final res = await http.post(Uri.parse('$baseUrl$path'), headers: _headers);
+    final res = await http
+        .post(Uri.parse('$baseUrl$path'), headers: _headers)
+        .timeout(_timeout);
     _ensure(res);
   }
 
@@ -575,7 +581,9 @@ class ApiClient {
     final req = http.Request(method, Uri.parse('$baseUrl$path'))
       ..headers.addAll(_headers)
       ..body = jsonEncode(body);
-    final res = await http.Response.fromStream(await req.send());
+    final res = await http.Response.fromStream(
+      await req.send().timeout(_timeout),
+    ).timeout(_timeout);
     _ensure(res);
     if (res.body.isEmpty) return {};
     return jsonDecode(res.body) as Map<String, dynamic>;

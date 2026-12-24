@@ -1670,6 +1670,45 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  void adoptConfig(AppRouterConfig next) {
+    status.config.copyFrom(next);
+  }
+
+  Future<void> refreshAfterSave() async {
+    try {
+      await refreshStatus();
+    } catch (_) {}
+    try {
+      await refreshAll();
+    } catch (e) {
+      error = '$e';
+      notifyListeners();
+    }
+  }
+
+  Future<String?> saveRouterConfig(AppRouterConfig cfg) async {
+    if (demo) {
+      status.config.copyFrom(cfg);
+      error = null;
+      notifyListeners();
+      return null;
+    }
+    final client = api;
+    if (client == null) return 'Backend is not connected';
+    try {
+      final saved = await client.putConfig(cfg);
+      status.config.copyFrom(saved);
+      error = null;
+      notifyListeners();
+      unawaited(refreshAfterSave());
+      return null;
+    } catch (e) {
+      error = '$e';
+      notifyListeners();
+      return '$e';
+    }
+  }
+
   Future<String> applyPerfPreset(String id) async {
     if (demo) {
       Map<String, dynamic>? preset;
@@ -1692,10 +1731,17 @@ class AppController extends ChangeNotifier {
     final client = api;
     if (client == null) return 'Backend is not connected';
     try {
-      final msg = await client.applyPerfPreset(id);
+      final json = await client.applyPerfPreset(id);
+      final raw = json['config'];
+      if (raw is Map) {
+        status.config.copyFrom(
+          AppRouterConfig.fromJson(Map<String, dynamic>.from(raw)),
+        );
+      }
       error = null;
-      await refreshAll();
-      return msg;
+      notifyListeners();
+      unawaited(refreshAfterSave());
+      return '${json['message'] ?? 'Applied'}';
     } catch (e) {
       error = '$e';
       notifyListeners();

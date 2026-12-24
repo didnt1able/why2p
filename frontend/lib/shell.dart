@@ -566,14 +566,40 @@ class _NetworkPageState extends State<NetworkPage> {
   String ifname = '';
   String ifname4 = '';
   String ifname6 = '';
+  bool _applyingPreset = false;
+  bool _saving = false;
 
   @override
   void initState() {
     super.initState();
     _sync();
+    widget.controller.addListener(_onController);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) widget.controller.refreshDiagnostics(ifname);
     });
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onController);
+    port.dispose();
+    host.dispose();
+    natGateway.dispose();
+    address4.dispose();
+    address6.dispose();
+    bandwidth.dispose();
+    share.dispose();
+    reseed.dispose();
+    super.dispose();
+  }
+
+  void _onController() {
+    if (!mounted || _saving || _applyingPreset) return;
+    if (!_dirty) {
+      setState(_sync);
+    } else {
+      setState(() {});
+    }
   }
 
   void _sync() {
@@ -592,9 +618,14 @@ class _NetworkPageState extends State<NetworkPage> {
   }
 
   Future<void> _applyPreset(String id) async {
+    if (_applyingPreset) return;
+    setState(() => _applyingPreset = true);
     final msg = await widget.controller.applyPerfPreset(id);
     if (!mounted) return;
-    setState(_sync);
+    setState(() {
+      _applyingPreset = false;
+      _sync();
+    });
     final messenger = ScaffoldMessenger.of(context);
     messenger.clearSnackBars();
     messenger.showSnackBar(SnackBar(content: Text(msg)));
@@ -616,13 +647,13 @@ class _NetworkPageState extends State<NetworkPage> {
 
   bool get _dirty {
     final saved = widget.controller.status.config;
-    return port.text.trim() != saved.port ||
-        host.text.trim() != saved.host ||
-        address4.text.trim() != saved.address4 ||
-        address6.text.trim() != saved.address6 ||
-        bandwidth.text.trim() != saved.bandwidth ||
+    return port.text.trim() != saved.port.trim() ||
+        host.text.trim() != saved.host.trim() ||
+        address4.text.trim() != saved.address4.trim() ||
+        address6.text.trim() != saved.address6.trim() ||
+        bandwidth.text.trim() != saved.bandwidth.trim() ||
         (int.tryParse(share.text) ?? 100) != saved.share ||
-        reseed.text.trim() != saved.reseedUrls ||
+        reseed.text.trim() != saved.reseedUrls.trim() ||
         ifname != saved.ifname ||
         ifname4 != saved.ifname4 ||
         ifname6 != saved.ifname6 ||
@@ -635,6 +666,7 @@ class _NetworkPageState extends State<NetworkPage> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     cfg.port = port.text.trim();
     cfg.host = host.text.trim();
     cfg.address4 = address4.text.trim();
@@ -645,32 +677,43 @@ class _NetworkPageState extends State<NetworkPage> {
     cfg.ifname = ifname;
     cfg.ifname4 = ifname4;
     cfg.ifname6 = ifname6;
-    if (widget.controller.demo) {
-      final saved = widget.controller.status.config;
-      final next = AppRouterConfig.fromJson(cfg.toJson());
-      saved.ifname = next.ifname;
-      saved.ifname4 = next.ifname4;
-      saved.ifname6 = next.ifname6;
-      saved.address4 = next.address4;
-      saved.address6 = next.address6;
-      saved.port = next.port;
-      saved.host = next.host;
-      saved.ipv4 = next.ipv4;
-      saved.ipv6 = next.ipv6;
-      saved.nat = next.nat;
-      saved.notransit = next.notransit;
-      saved.floodfill = next.floodfill;
-      saved.bandwidth = next.bandwidth;
-      saved.share = next.share;
-      saved.upnp = next.upnp;
-      saved.reseedUrls = next.reseedUrls;
-      widget.controller.markChanged();
-      if (mounted) setState(_sync);
+    final next = AppRouterConfig.fromJson(
+      widget.controller.status.config.toJson(),
+    );
+    next.port = cfg.port;
+    next.host = cfg.host;
+    next.address4 = cfg.address4;
+    next.address6 = cfg.address6;
+    next.bandwidth = cfg.bandwidth;
+    next.share = cfg.share;
+    next.reseedUrls = cfg.reseedUrls;
+    next.ifname = cfg.ifname;
+    next.ifname4 = cfg.ifname4;
+    next.ifname6 = cfg.ifname6;
+    next.ipv4 = cfg.ipv4;
+    next.ipv6 = cfg.ipv6;
+    next.nat = cfg.nat;
+    next.upnp = cfg.upnp;
+    next.notransit = cfg.notransit;
+    next.floodfill = cfg.floodfill;
+    setState(() => _saving = true);
+    final err = await widget.controller.saveRouterConfig(next);
+    if (!mounted) return;
+    if (err != null) {
+      setState(() => _saving = false);
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.clearSnackBars();
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not save network settings: $err')),
+      );
       return;
     }
-    await widget.controller.run((api) => api.putConfig(cfg));
     await widget.controller.refreshDiagnostics(ifname);
-    if (mounted) setState(_sync);
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      _sync();
+    });
   }
 
   @override
@@ -1102,6 +1145,7 @@ class _NetworkPageState extends State<NetworkPage> {
               const SizedBox(width: 12),
               Expanded(
                 child: TextField(
+                  key: const Key('share-field'),
                   controller: share,
                   onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(labelText: 'Share ratio %'),
@@ -1130,11 +1174,13 @@ class _NetworkPageState extends State<NetworkPage> {
             onChanged: (v) => setState(() => cfg.upnp = v),
           ),
           SwitchListTile(
+            key: const Key('notransit-switch'),
             title: const Text('No transit'),
             value: cfg.notransit,
             onChanged: (v) => setState(() => cfg.notransit = v),
           ),
           SwitchListTile(
+            key: const Key('floodfill-switch'),
             title: const Text('Floodfill'),
             value: cfg.floodfill,
             onChanged: (v) => setState(() => cfg.floodfill = v),
