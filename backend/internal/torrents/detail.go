@@ -48,13 +48,13 @@ type PeerInfo struct {
 
 // PieceInfo is a compact piece completion summary.
 type PieceInfo struct {
-	Count              int    `json:"count"`
-	PieceLength        int64  `json:"pieceLength"`
-	Have               int    `json:"have"`
-	Bitfield           string `json:"bitfield"`
-	Availability       []int  `json:"availability,omitempty"`
-	ActivePieces       []int  `json:"activePieces"`
-	DownloadingPieces  []int  `json:"downloadingPieces"`
+	Count             int    `json:"count"`
+	PieceLength       int64  `json:"pieceLength"`
+	Have              int    `json:"have"`
+	Bitfield          string `json:"bitfield"`
+	Availability      []int  `json:"availability,omitempty"`
+	ActivePieces      []int  `json:"activePieces"`
+	DownloadingPieces []int  `json:"downloadingPieces"`
 }
 
 // SessionStats is the global torrents footer snapshot.
@@ -557,7 +557,7 @@ func (m *Manager) Recheck(id string) error {
 	if err != nil {
 		return err
 	}
-	store, err := openStorage(meta, save, false, seedOnly)
+	store, err := openStorage(meta, save, false, seedOnly, storageConfineRoot(save, m.DownloadDir(), seedOnly))
 	if err != nil {
 		m.setError(id, err.Error())
 		return err

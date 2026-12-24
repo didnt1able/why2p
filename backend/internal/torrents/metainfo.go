@@ -201,6 +201,9 @@ func Parse(blob []byte) (*Meta, error) {
 		copy(sum[:], pieces[i:i+20])
 		meta.Pieces = append(meta.Pieces, sum)
 	}
+	if err := validPathSegment(meta.Name); err != nil {
+		return nil, fmt.Errorf("torrent name: %w", err)
+	}
 	if length := asInt(info["length"]); length > 0 {
 		meta.Files = []FileEntry{{Path: meta.Name, Length: length}}
 		meta.Total = length
@@ -213,8 +216,15 @@ func Parse(blob []byte) (*Meta, error) {
 			var parts []string
 			if path, ok := fm["path"].([]any); ok {
 				for _, p := range path {
-					parts = append(parts, asString(p))
+					seg := asString(p)
+					if err := validPathSegment(seg); err != nil {
+						return nil, fmt.Errorf("torrent path: %w", err)
+					}
+					parts = append(parts, seg)
 				}
+			}
+			if len(parts) == 0 {
+				return nil, fmt.Errorf("torrent path: empty")
 			}
 			fe := FileEntry{Path: filepath.Join(parts...), Length: asInt(fm["length"])}
 			meta.Files = append(meta.Files, fe)

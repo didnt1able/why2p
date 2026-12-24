@@ -10,8 +10,32 @@ import (
 
 func TestPACRoutesI2P(t *testing.T) {
 	pac := PAC(4444)
-	if !strings.Contains(pac, ".i2p") || !strings.Contains(pac, "127.0.0.1:4444") {
+	if !strings.Contains(pac, "127.0.0.1:4444") {
 		t.Fatalf("pac = %s", pac)
+	}
+	if !strings.Contains(pac, `return "PROXY 127.0.0.1:4444"`) {
+		t.Fatalf("expected fail-closed proxy routing, pac = %s", pac)
+	}
+}
+
+func TestPACFailsClosedForClearnet(t *testing.T) {
+	pac := PAC(4444)
+	if strings.Contains(pac, `return "DIRECT";`) {
+		// DIRECT is allowed only for loopback hosts handled above the default return.
+		if !strings.Contains(pac, `host === "localhost"`) || !strings.Contains(pac, `host === "127.0.0.1"`) {
+			t.Fatalf("DIRECT is only allowed for loopback, pac = %s", pac)
+		}
+	}
+	if strings.Count(pac, `return "DIRECT"`) != 1 {
+		t.Fatalf("expected a single DIRECT return for loopback, pac = %s", pac)
+	}
+	if strings.Contains(pac, "example.com") {
+		t.Fatalf("pac should not special-case clearnet hosts: %s", pac)
+	}
+	directIdx := strings.Index(pac, `return "DIRECT"`)
+	proxyIdx := strings.LastIndex(pac, `return "PROXY 127.0.0.1:4444"`)
+	if directIdx < 0 || proxyIdx < 0 || proxyIdx < directIdx {
+		t.Fatalf("non-loopback traffic must fall through to the I2P proxy, pac = %s", pac)
 	}
 }
 

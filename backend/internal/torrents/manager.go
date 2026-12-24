@@ -332,6 +332,10 @@ func (m *Manager) AddBytes(data []byte) (Record, error) {
 	if err := os.MkdirAll(m.downloadDir, 0o755); err != nil {
 		return Record{}, err
 	}
+	savePath, err := confinedInside(m.downloadDir, filepath.Join(m.downloadDir, safeName(meta.Name)))
+	if err != nil {
+		return Record{}, err
+	}
 	it := &item{
 		Record: Record{
 			ID:       id,
@@ -340,7 +344,7 @@ func (m *Manager) AddBytes(data []byte) (Record, error) {
 			Size:     meta.Total,
 			Tracker:  meta.Trackers()[0],
 			State:    "downloading",
-			SavePath: filepath.Join(m.downloadDir, safeName(meta.Name)),
+			SavePath: savePath,
 			Private:  meta.Private,
 			Category: "Uncategorized",
 			Added:    time.Now().Unix(),
@@ -382,6 +386,10 @@ func (m *Manager) AddMagnet(uri string) (Record, error) {
 	if display == "" {
 		display = id
 	}
+	savePath, err := confinedInside(m.downloadDir, filepath.Join(m.downloadDir, safeName(display)))
+	if err != nil {
+		return Record{}, err
+	}
 	it := &item{
 		Record: Record{
 			ID:       id,
@@ -389,7 +397,7 @@ func (m *Manager) AddMagnet(uri string) (Record, error) {
 			InfoHash: hex.EncodeToString(hash[:]),
 			Tracker:  trackers[0],
 			State:    "checking",
-			SavePath: filepath.Join(m.downloadDir, safeName(display)),
+			SavePath: savePath,
 			Private:  true,
 			Category: "Uncategorized",
 			Added:    time.Now().Unix(),
@@ -537,7 +545,9 @@ func (m *Manager) Remove(id string, deleteFiles bool) error {
 		_ = os.Remove(gone.TorrentFile)
 	}
 	if deleteFiles && !gone.SeedOnly && gone.SavePath != "" && gone.SavePath != m.downloadDir {
-		_ = os.RemoveAll(gone.SavePath)
+		if target, err := confinedInside(m.downloadDir, gone.SavePath); err == nil {
+			_ = os.RemoveAll(target)
+		}
 	}
 	m.ping()
 	return m.saveLocked()
@@ -1213,9 +1223,21 @@ func parseMagnet(uri string) (hash [20]byte, name string, trackers []string, err
 
 func safeName(name string) string {
 	name = strings.TrimSpace(name)
-	if name == "" || name == "." || name == ".." {
+	name = strings.Map(func(r rune) rune {
+		if r == 0 {
+			return -1
+		}
+		if r == '/' || r == '\\' || r == filepath.Separator {
+			return '_'
+		}
+		return r
+	}, name)
+	if name == "" || name == "." || name == ".." || isDrivePath(name) {
 		return "download"
 	}
-	name = strings.ReplaceAll(name, string(filepath.Separator), "_")
+	base := filepath.Base(name)
+	if base != name || base == "." || base == ".." || base == "" {
+		return "download"
+	}
 	return name
 }

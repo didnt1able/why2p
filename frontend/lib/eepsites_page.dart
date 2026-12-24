@@ -26,6 +26,16 @@ class _EepsitesPageState extends State<EepsitesPage> {
   bool logPaused = false;
   String logFilter = 'all';
   final logQuery = TextEditingController();
+  final custom404 = TextEditingController();
+  final rateLimit = TextEditingController();
+  final vanityHost = TextEditingController();
+  final inboundLength = TextEditingController();
+  final inboundQuantity = TextEditingController();
+  final outboundLength = TextEditingController();
+  final outboundQuantity = TextEditingController();
+  String? _settingsBoundId;
+  bool _settingsDirty = false;
+  bool _syncingSettings = false;
 
   AppController get c => widget.controller;
 
@@ -33,6 +43,9 @@ class _EepsitesPageState extends State<EepsitesPage> {
   void initState() {
     super.initState();
     search.addListener(() => setState(() {}));
+    for (final controller in _settingsControllers) {
+      controller.addListener(_markSettingsDirty);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _ensureSelection();
       _refreshLive();
@@ -47,7 +60,53 @@ class _EepsitesPageState extends State<EepsitesPage> {
     _poll?.cancel();
     search.dispose();
     logQuery.dispose();
+    for (final controller in _settingsControllers) {
+      controller.dispose();
+    }
     super.dispose();
+  }
+
+  List<TextEditingController> get _settingsControllers => [
+    custom404,
+    rateLimit,
+    vanityHost,
+    inboundLength,
+    inboundQuantity,
+    outboundLength,
+    outboundQuantity,
+  ];
+
+  void _markSettingsDirty() {
+    if (_syncingSettings) return;
+    _settingsDirty = true;
+  }
+
+  void _setControllerText(TextEditingController controller, String value) {
+    if (controller.text == value) return;
+    controller.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+  }
+
+  void _syncSettingsFromSite(Eepsite site, {bool force = false}) {
+    if (!force && _settingsBoundId == site.id && _settingsDirty) {
+      return;
+    }
+    if (!force && _settingsBoundId == site.id) {
+      return;
+    }
+    _syncingSettings = true;
+    _setControllerText(custom404, site.custom404);
+    _setControllerText(rateLimit, '${site.rateLimit}');
+    _setControllerText(vanityHost, site.vanityHost);
+    _setControllerText(inboundLength, site.inboundLength);
+    _setControllerText(inboundQuantity, site.inboundQuantity);
+    _setControllerText(outboundLength, site.outboundLength);
+    _setControllerText(outboundQuantity, site.outboundQuantity);
+    _settingsBoundId = site.id;
+    _settingsDirty = false;
+    _syncingSettings = false;
   }
 
   List<Eepsite> get _visible {
@@ -113,6 +172,10 @@ class _EepsitesPageState extends State<EepsitesPage> {
           ? visible.first.id
           : (c.eepsites.isEmpty ? null : c.eepsites.first.id);
     });
+    final selected = _selected;
+    if (selected != null) {
+      _syncSettingsFromSite(selected, force: true);
+    }
   }
 
   Future<void> _refreshLive() async {
@@ -267,7 +330,10 @@ class _EepsitesPageState extends State<EepsitesPage> {
                         value: 'activity',
                         child: Text('Sort: Activity'),
                       ),
-                      DropdownMenuItem(value: 'name', child: Text('Sort: Name')),
+                      DropdownMenuItem(
+                        value: 'name',
+                        child: Text('Sort: Name'),
+                      ),
                       DropdownMenuItem(
                         value: 'status',
                         child: Text('Sort: Status'),
@@ -314,6 +380,7 @@ class _EepsitesPageState extends State<EepsitesPage> {
         borderRadius: BorderRadius.circular(14),
         onTap: () {
           setState(() => selectedId = site.id);
+          _syncSettingsFromSite(site, force: true);
           _refreshLive();
         },
         child: Padding(
@@ -326,7 +393,10 @@ class _EepsitesPageState extends State<EepsitesPage> {
                   Container(
                     width: 8,
                     height: 8,
-                    decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+                    decoration: BoxDecoration(
+                      color: dot,
+                      shape: BoxShape.circle,
+                    ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -360,10 +430,7 @@ class _EepsitesPageState extends State<EepsitesPage> {
                     width: 72,
                     height: 22,
                     child: CustomPaint(
-                      painter: _SparkPainter(
-                        site.sparkline,
-                        scheme.primary,
-                      ),
+                      painter: _SparkPainter(site.sparkline, scheme.primary),
                     ),
                   ),
                 ],
@@ -401,59 +468,61 @@ class _EepsitesPageState extends State<EepsitesPage> {
           builder: (context, constraints) {
             final compact = constraints.maxHeight < 420;
             return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _inspectorHeader(site, compact: compact),
-            if (!compact) ...[
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (site.b32.isNotEmpty)
-                  CopyChip(
-                    label: 'b32',
-                    value: site.b32.length > 22
-                        ? '${site.b32.substring(0, 22)}…'
-                        : site.b32,
+                _inspectorHeader(site, compact: compact),
+                if (!compact) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (site.b32.isNotEmpty)
+                        CopyChip(
+                          key: const Key('copy-eepsite-b32'),
+                          label: 'b32',
+                          value: site.b32.length > 22
+                              ? '${site.b32.substring(0, 22)}…'
+                              : site.b32,
+                          copyValue: site.b32,
+                        ),
+                      if (site.localPort > 0)
+                        CopyChip(
+                          label: 'Local',
+                          value: '127.0.0.1:${site.localPort}',
+                        ),
+                    ],
                   ),
-                if (site.localPort > 0)
-                  CopyChip(
-                    label: 'Local',
-                    value: '127.0.0.1:${site.localPort}',
-                  ),
-              ],
-            ),
-            ],
-            const SizedBox(height: 8),
-            if (compact)
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _tabChip(0, 'Overview', 'inspector-tab-overview'),
-                    _tabChip(1, 'Files', 'inspector-tab-files'),
-                    _tabChip(2, 'Logs', 'inspector-tab-logs'),
-                    _tabChip(3, 'Domain', 'inspector-tab-domain'),
-                    _tabChip(4, 'Settings', 'inspector-tab-settings'),
-                  ],
-                ),
-              )
-            else
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  _tabChip(0, 'Overview', 'inspector-tab-overview'),
-                  _tabChip(1, 'Files & Deploy', 'inspector-tab-files'),
-                  _tabChip(2, 'Access Logs', 'inspector-tab-logs'),
-                  _tabChip(3, 'Domain & Keys', 'inspector-tab-domain'),
-                  _tabChip(4, 'Settings', 'inspector-tab-settings'),
                 ],
-              ),
-            const Divider(height: 18),
-            Expanded(child: _tabBody(site, stats)),
-          ],
+                const SizedBox(height: 8),
+                if (compact)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        _tabChip(0, 'Overview', 'inspector-tab-overview'),
+                        _tabChip(1, 'Files', 'inspector-tab-files'),
+                        _tabChip(2, 'Logs', 'inspector-tab-logs'),
+                        _tabChip(3, 'Domain', 'inspector-tab-domain'),
+                        _tabChip(4, 'Settings', 'inspector-tab-settings'),
+                      ],
+                    ),
+                  )
+                else
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _tabChip(0, 'Overview', 'inspector-tab-overview'),
+                      _tabChip(1, 'Files & Deploy', 'inspector-tab-files'),
+                      _tabChip(2, 'Access Logs', 'inspector-tab-logs'),
+                      _tabChip(3, 'Domain & Keys', 'inspector-tab-domain'),
+                      _tabChip(4, 'Settings', 'inspector-tab-settings'),
+                    ],
+                  ),
+                const Divider(height: 18),
+                Expanded(child: _tabBody(site, stats)),
+              ],
             );
           },
         ),
@@ -552,10 +621,7 @@ class _EepsitesPageState extends State<EepsitesPage> {
           },
           itemBuilder: (_) => [
             const PopupMenuItem(value: 'folder', child: Text('Open folder')),
-                  const PopupMenuItem(
-                    value: 'delete',
-                    child: Text('Delete'),
-                  ),
+            const PopupMenuItem(value: 'delete', child: Text('Delete')),
           ],
         ),
       ],
@@ -568,7 +634,9 @@ class _EepsitesPageState extends State<EepsitesPage> {
         return site.mode == 'static'
             ? _FilesDeployTab(controller: c, site: site)
             : const Center(
-                child: Text('Proxy sites forward to a local port and have no files.'),
+                child: Text(
+                  'Proxy sites forward to a local port and have no files.',
+                ),
               );
       case 2:
         return _logsTab(stats, full: true);
@@ -614,12 +682,18 @@ class _EepsitesPageState extends State<EepsitesPage> {
                   spacing: 16,
                   runSpacing: 8,
                   children: [
-                    _kpi('Requests · 24h', '${stats['requests24h'] ?? stats['hits'] ?? 0}'),
+                    _kpi(
+                      'Requests · 24h',
+                      '${stats['requests24h'] ?? stats['hits'] ?? 0}',
+                    ),
                     _kpi(
                       'Requests / min',
                       '${stats['requestsPerMin'] ?? site.requestsPerMin}',
                     ),
-                    _kpi('Served · 24h', _bytes(stats['bytes24h'] ?? stats['bytes'] ?? 0)),
+                    _kpi(
+                      'Served · 24h',
+                      _bytes(stats['bytes24h'] ?? stats['bytes'] ?? 0),
+                    ),
                     _kpi(
                       'Errors',
                       '${stats['errorRate'] is num ? (((stats['errorRate'] as num) * 100).toStringAsFixed(1)) : '0'}%',
@@ -631,11 +705,7 @@ class _EepsitesPageState extends State<EepsitesPage> {
             final healthCard = _healthCard(site, health);
             if (constraints.maxWidth < 720) {
               return Column(
-                children: [
-                  traffic,
-                  const SizedBox(height: 12),
-                  healthCard,
-                ],
+                children: [traffic, const SizedBox(height: 12), healthCard],
               );
             }
             return Row(
@@ -654,7 +724,9 @@ class _EepsitesPageState extends State<EepsitesPage> {
           runSpacing: 8,
           children: [
             StatusPill(
-              label: site.directoryListing ? 'Directory listing on' : 'Directory listing off',
+              label: site.directoryListing
+                  ? 'Directory listing on'
+                  : 'Directory listing off',
               ok: site.directoryListing,
             ),
             StatusPill(
@@ -727,7 +799,9 @@ class _EepsitesPageState extends State<EepsitesPage> {
             ),
             const SizedBox(height: 6),
             Text('LeaseSet  ${health['leaseSet'] ?? 'unknown'}'),
-            Text('Local server  ${health['localServer'] ?? '127.0.0.1:${site.localPort}'}'),
+            Text(
+              'Local server  ${health['localServer'] ?? '127.0.0.1:${site.localPort}'}',
+            ),
             Text(
               'Signature  ${health['signatureType'] ?? 'EdDSA-SHA512-Ed25519 (7)'}',
               overflow: TextOverflow.ellipsis,
@@ -784,7 +858,9 @@ class _EepsitesPageState extends State<EepsitesPage> {
   }
 
   Widget _logsTab(Map<String, dynamic> stats, {required bool full}) {
-    final recent = (stats['recent'] as List? ?? const []).whereType<Map>().toList();
+    final recent = (stats['recent'] as List? ?? const [])
+        .whereType<Map>()
+        .toList();
     final q = logQuery.text.trim().toLowerCase();
     final rows = [
       for (final raw in recent.reversed)
@@ -851,7 +927,9 @@ class _EepsitesPageState extends State<EepsitesPage> {
                   itemBuilder: (context, i) {
                     final row = rows[i];
                     final time = '${row['time'] ?? ''}';
-                    final clock = time.length >= 19 ? time.substring(11, 19) : time;
+                    final clock = time.length >= 19
+                        ? time.substring(11, 19)
+                        : time;
                     return Padding(
                       padding: const EdgeInsets.symmetric(vertical: 3),
                       child: Row(
@@ -870,7 +948,10 @@ class _EepsitesPageState extends State<EepsitesPage> {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          SizedBox(width: 36, child: Text('${row['status'] ?? ''}')),
+                          SizedBox(
+                            width: 36,
+                            child: Text('${row['status'] ?? ''}'),
+                          ),
                           SizedBox(
                             width: 58,
                             child: Text(
@@ -901,13 +982,25 @@ class _EepsitesPageState extends State<EepsitesPage> {
       children: [
         Text('Destination', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
-        if (site.b32.isNotEmpty) CopyChip(label: 'b32', value: site.b32),
+        if (site.b32.isNotEmpty)
+          CopyChip(
+            key: const Key('copy-eepsite-domain-b32'),
+            label: 'b32',
+            value: site.b32,
+          ),
         const SizedBox(height: 8),
         SelectableText(site.destination),
         const SizedBox(height: 16),
-        Text('Vanity .i2p name', style: Theme.of(context).textTheme.titleMedium),
+        Text(
+          'Vanity .i2p name',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
         const SizedBox(height: 8),
-        Text(site.vanityHost.isEmpty ? 'No vanity hostname saved yet.' : site.vanityHost),
+        Text(
+          site.vanityHost.isEmpty
+              ? 'No vanity hostname saved yet.'
+              : site.vanityHost,
+        ),
         const SizedBox(height: 8),
         StatusPill(
           label: vanity['match'] == true
@@ -977,23 +1070,15 @@ class _EepsitesPageState extends State<EepsitesPage> {
   }
 
   Widget _settingsTab(Eepsite site) {
-    final custom404 = TextEditingController(text: site.custom404);
-    final rate = TextEditingController(text: '${site.rateLimit}');
-    final vanity = TextEditingController(text: site.vanityHost);
-    final inLen = TextEditingController(text: site.inboundLength);
-    final outLen = TextEditingController(text: site.outboundLength);
-    final inQty = TextEditingController(text: site.inboundQuantity);
-    final outQty = TextEditingController(text: site.outboundQuantity);
+    _syncSettingsFromSite(site);
     return ListView(
       children: [
         SwitchListTile(
           key: const Key('setting-directory-listing'),
           title: const Text('Directory listing'),
           value: site.directoryListing,
-          onChanged: (v) => c.updateEepsiteSettings({
-            'id': site.id,
-            'directoryListing': v,
-          }),
+          onChanged: (v) =>
+              c.updateEepsiteSettings({'id': site.id, 'directoryListing': v}),
         ),
         SwitchListTile(
           key: const Key('setting-read-only'),
@@ -1021,17 +1106,22 @@ class _EepsitesPageState extends State<EepsitesPage> {
           ),
         const SizedBox(height: 8),
         TextField(
+          key: const Key('setting-custom-404'),
           controller: custom404,
           decoration: const InputDecoration(labelText: 'Custom 404 page path'),
         ),
         const SizedBox(height: 8),
         TextField(
-          controller: rate,
-          decoration: const InputDecoration(labelText: 'Rate limit (requests/min)'),
+          key: const Key('setting-rate-limit'),
+          controller: rateLimit,
+          decoration: const InputDecoration(
+            labelText: 'Rate limit (requests/min)',
+          ),
         ),
         const SizedBox(height: 8),
         TextField(
-          controller: vanity,
+          key: const Key('setting-vanity-host'),
+          controller: vanityHost,
           decoration: const InputDecoration(labelText: 'Vanity .i2p hostname'),
         ),
         const SizedBox(height: 12),
@@ -1041,10 +1131,42 @@ class _EepsitesPageState extends State<EepsitesPage> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            SizedBox(width: 140, child: TextField(controller: inLen, decoration: const InputDecoration(labelText: 'Inbound length'))),
-            SizedBox(width: 140, child: TextField(controller: inQty, decoration: const InputDecoration(labelText: 'Inbound quantity'))),
-            SizedBox(width: 140, child: TextField(controller: outLen, decoration: const InputDecoration(labelText: 'Outbound length'))),
-            SizedBox(width: 140, child: TextField(controller: outQty, decoration: const InputDecoration(labelText: 'Outbound quantity'))),
+            SizedBox(
+              width: 140,
+              child: TextField(
+                key: const Key('setting-inbound-length'),
+                controller: inboundLength,
+                decoration: const InputDecoration(labelText: 'Inbound length'),
+              ),
+            ),
+            SizedBox(
+              width: 140,
+              child: TextField(
+                key: const Key('setting-inbound-quantity'),
+                controller: inboundQuantity,
+                decoration: const InputDecoration(
+                  labelText: 'Inbound quantity',
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 140,
+              child: TextField(
+                key: const Key('setting-outbound-length'),
+                controller: outboundLength,
+                decoration: const InputDecoration(labelText: 'Outbound length'),
+              ),
+            ),
+            SizedBox(
+              width: 140,
+              child: TextField(
+                key: const Key('setting-outbound-quantity'),
+                controller: outboundQuantity,
+                decoration: const InputDecoration(
+                  labelText: 'Outbound quantity',
+                ),
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 12),
@@ -1052,16 +1174,23 @@ class _EepsitesPageState extends State<EepsitesPage> {
           alignment: Alignment.centerLeft,
           child: FilledButton(
             key: const Key('save-eepsite-settings'),
-            onPressed: () => c.updateEepsiteSettings({
-              'id': site.id,
-              'custom404': custom404.text.trim(),
-              'rateLimit': int.tryParse(rate.text.trim()) ?? 0,
-              'vanityHost': vanity.text.trim(),
-              'inboundLength': inLen.text.trim(),
-              'outboundLength': outLen.text.trim(),
-              'inboundQuantity': inQty.text.trim(),
-              'outboundQuantity': outQty.text.trim(),
-            }),
+            onPressed: () async {
+              await c.updateEepsiteSettings({
+                'id': site.id,
+                'custom404': custom404.text.trim(),
+                'rateLimit': int.tryParse(rateLimit.text.trim()) ?? 0,
+                'vanityHost': vanityHost.text.trim(),
+                'inboundLength': inboundLength.text.trim(),
+                'outboundLength': outboundLength.text.trim(),
+                'inboundQuantity': inboundQuantity.text.trim(),
+                'outboundQuantity': outboundQuantity.text.trim(),
+              });
+              _settingsDirty = false;
+              final selected = _selected;
+              if (selected != null) {
+                _syncSettingsFromSite(selected, force: true);
+              }
+            },
             child: const Text('Save settings'),
           ),
         ),
@@ -1071,14 +1200,19 @@ class _EepsitesPageState extends State<EepsitesPage> {
 
   Widget _statusStrip() {
     final totals = Map<String, dynamic>.from(live['totals'] as Map? ?? {});
-    final running = totals['running'] ?? c.eepsites.where((s) => s.running).length;
-    final stopped = totals['stopped'] ?? c.eepsites.where((s) => !s.running).length;
-    final rpm = totals['requestsPerMin'] ??
+    final running =
+        totals['running'] ?? c.eepsites.where((s) => s.running).length;
+    final stopped =
+        totals['stopped'] ?? c.eepsites.where((s) => !s.running).length;
+    final rpm =
+        totals['requestsPerMin'] ??
         c.eepsites.fold<double>(0, (n, s) => n + s.requestsPerMin);
     final served = totals['servedPerSec'] ?? 0;
-    final built = totals['builtTunnels'] ??
+    final built =
+        totals['builtTunnels'] ??
         c.eepsites.where((s) => s.health == 'built').length;
-    final folder = '${live['sitesFolder'] ?? totals['sitesFolder'] ?? '~/.local/share/why2p/eepsites'}';
+    final folder =
+        '${live['sitesFolder'] ?? totals['sitesFolder'] ?? '~/.local/share/why2p/eepsites'}';
     return Container(
       key: const Key('eepsite-status-strip'),
       width: double.infinity,
@@ -1117,7 +1251,10 @@ class _EepsitesPageState extends State<EepsitesPage> {
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text('Destination keys', style: Theme.of(ctx).textTheme.titleLarge),
+                  Text(
+                    'Destination keys',
+                    style: Theme.of(ctx).textTheme.titleLarge,
+                  ),
                   FilledButton.icon(
                     key: const Key('generate-key'),
                     onPressed: () => _generateKey(ctx),
@@ -1174,9 +1311,7 @@ class _EepsitesPageState extends State<EepsitesPage> {
     final template = ValueNotifier('minimal');
     final generate = ValueNotifier(true);
     final rewriteOrigin = ValueNotifier(true);
-    final selectedKey = ValueNotifier(
-      c.keys.isEmpty ? '' : c.keys.first.name,
-    );
+    final selectedKey = ValueNotifier(c.keys.isEmpty ? '' : c.keys.first.name);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1200,8 +1335,14 @@ class _EepsitesPageState extends State<EepsitesPage> {
                       DropdownButtonFormField<String>(
                         initialValue: value,
                         items: const [
-                          DropdownMenuItem(value: 'static', child: Text('Static folder')),
-                          DropdownMenuItem(value: 'proxy', child: Text('Local port proxy')),
+                          DropdownMenuItem(
+                            value: 'static',
+                            child: Text('Static folder'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'proxy',
+                            child: Text('Local port proxy'),
+                          ),
                         ],
                         onChanged: (v) => mode.value = v ?? 'static',
                       ),
@@ -1210,12 +1351,26 @@ class _EepsitesPageState extends State<EepsitesPage> {
                         DropdownButtonFormField<String>(
                           key: const Key('eepsite-template'),
                           initialValue: template.value,
-                          decoration: const InputDecoration(labelText: 'Starter template'),
+                          decoration: const InputDecoration(
+                            labelText: 'Starter template',
+                          ),
                           items: const [
-                            DropdownMenuItem(value: 'minimal', child: Text('Minimal Landing Page')),
-                            DropdownMenuItem(value: 'blog', child: Text('Personal Blog')),
-                            DropdownMenuItem(value: 'files', child: Text('File Drop / Downloads')),
-                            DropdownMenuItem(value: 'docs', child: Text('Docs / Wiki')),
+                            DropdownMenuItem(
+                              value: 'minimal',
+                              child: Text('Minimal Landing Page'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'blog',
+                              child: Text('Personal Blog'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'files',
+                              child: Text('File Drop / Downloads'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'docs',
+                              child: Text('Docs / Wiki'),
+                            ),
                           ],
                           onChanged: (v) => template.value = v ?? 'minimal',
                         ),
@@ -1223,13 +1378,16 @@ class _EepsitesPageState extends State<EepsitesPage> {
                         TextField(
                           controller: root,
                           decoration: const InputDecoration(
-                            labelText: 'Folder (optional, starter files if empty)',
+                            labelText:
+                                'Folder (optional, starter files if empty)',
                           ),
                         ),
                       ] else ...[
                         TextField(
                           controller: proxyPort,
-                          decoration: const InputDecoration(labelText: 'Local port on 127.0.0.1'),
+                          decoration: const InputDecoration(
+                            labelText: 'Local port on 127.0.0.1',
+                          ),
                         ),
                         SwitchListTile(
                           key: const Key('rewrite-origin'),
@@ -1253,7 +1411,10 @@ class _EepsitesPageState extends State<EepsitesPage> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             key: const Key('confirm-create-eepsite'),
             onPressed: () => Navigator.pop(ctx, true),
@@ -1297,13 +1458,20 @@ class _EepsitesPageState extends State<EepsitesPage> {
             children: [
               Text('${helper['helper'] ?? ''}'),
               const SizedBox(height: 12),
-              SelectableText('${helper['payload'] ?? ''}', key: const Key('domain-payload')),
+              SelectableText(
+                '${helper['payload'] ?? ''}',
+                key: const Key('domain-payload'),
+              ),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
                 children: [
                   FilledButton(
-                    onPressed: () => copyWithFeedback(context, '${helper['payload'] ?? ''}', message: 'Copied payload'),
+                    onPressed: () => copyWithFeedback(
+                      context,
+                      '${helper['payload'] ?? ''}',
+                      message: 'Copied payload',
+                    ),
                     child: const Text('Copy payload'),
                   ),
                   OutlinedButton(
@@ -1321,7 +1489,10 @@ class _EepsitesPageState extends State<EepsitesPage> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
         ],
       ),
     );
@@ -1339,7 +1510,10 @@ class _EepsitesPageState extends State<EepsitesPage> {
           decoration: const InputDecoration(labelText: 'Filename'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             key: const Key('confirm-generate-key'),
             onPressed: () => Navigator.pop(ctx, true),
@@ -1363,13 +1537,29 @@ class _EepsitesPageState extends State<EepsitesPage> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(controller: path, decoration: const InputDecoration(labelText: 'Existing .dat path')),
-            TextField(controller: name, decoration: const InputDecoration(labelText: 'Save as (optional)')),
+            TextField(
+              controller: path,
+              decoration: const InputDecoration(
+                labelText: 'Existing .dat path',
+              ),
+            ),
+            TextField(
+              controller: name,
+              decoration: const InputDecoration(
+                labelText: 'Save as (optional)',
+              ),
+            ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Import')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Import'),
+          ),
         ],
       ),
     );
@@ -1391,8 +1581,14 @@ class _EepsitesPageState extends State<EepsitesPage> {
           decoration: const InputDecoration(labelText: 'Save .dat to path'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Export')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Export'),
+          ),
         ],
       ),
     );
@@ -1406,9 +1602,14 @@ class _EepsitesPageState extends State<EepsitesPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete eepsite'),
-        content: Text('Delete ${site.name}? The local web server and HTTP tunnel will be removed.'),
+        content: Text(
+          'Delete ${site.name}? The local web server and HTTP tunnel will be removed.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             key: const Key('confirm-delete-site'),
             onPressed: () => Navigator.pop(ctx, true),
@@ -1428,9 +1629,14 @@ class _EepsitesPageState extends State<EepsitesPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete key file'),
-        content: Text('Delete ${key.name}? This cannot be undone if no backup exists.'),
+        content: Text(
+          'Delete ${key.name}? This cannot be undone if no backup exists.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             key: const Key('confirm-delete-key'),
             onPressed: () => Navigator.pop(ctx, true),
@@ -1502,10 +1708,9 @@ class _FilesDeployTabState extends State<_FilesDeployTab> {
       children: [
         TorrentDropCard(
           onDropped: (paths) async {
-            await widget.controller.deployEepsitePaths(
-              widget.site.id,
-              [for (final p in paths) p.path],
-            );
+            await widget.controller.deployEepsitePaths(widget.site.id, [
+              for (final p in paths) p.path,
+            ]);
             await _reload();
           },
           builder: (hovering) => Container(
@@ -1582,7 +1787,10 @@ class _FilesDeployTabState extends State<_FilesDeployTab> {
               for (final file in files)
                 ListTile(
                   dense: true,
-                  title: Text('${file['path']}', overflow: TextOverflow.ellipsis),
+                  title: Text(
+                    '${file['path']}',
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   selected: path.text == '${file['path']}',
                   onTap: file['dir'] == true
                       ? null
@@ -1629,7 +1837,10 @@ class SitePreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final stripped = source
         .replaceAll(RegExp(r'<style[\s\S]*?</style>', caseSensitive: false), '')
-        .replaceAll(RegExp(r'<script[\s\S]*?</script>', caseSensitive: false), '');
+        .replaceAll(
+          RegExp(r'<script[\s\S]*?</script>', caseSensitive: false),
+          '',
+        );
     final blocks = RegExp(
       r'<(h1|h2|h3|p|li|title)[^>]*>([\s\S]*?)</\1>',
       caseSensitive: false,

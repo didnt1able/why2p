@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:i2pd_desktop/app_controller.dart';
 import 'package:i2pd_desktop/main.dart';
@@ -101,5 +102,112 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
     }
+  });
+
+  testWidgets('eepsite b32 copy uses the full 52-character address', (
+    tester,
+  ) async {
+    await _openEepsites(tester, const Size(1500, 1100));
+    const fullB32 =
+        'op1r13hg4m35rgarzfh5jbeoetj2sqy3ahvpk3scfaz6ghqkpcxa.b32.i2p';
+    expect(fullB32.length, 60);
+    expect(fullB32.substring(0, fullB32.length - '.b32.i2p'.length).length, 52);
+
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+          return null;
+        }
+        if (call.method == 'Clipboard.getData') {
+          return <String, dynamic>{'text': copied};
+        }
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      );
+    });
+
+    expect(find.byKey(const Key('copy-eepsite-b32')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('copy-eepsite-b32')));
+    await tester.pump();
+    expect(copied, fullB32);
+    expect(copied!.contains('…'), isFalse);
+    expect(copied!.endsWith('.b32.i2p'), isTrue);
+
+    await tester.tap(find.byKey(const Key('inspector-tab-domain')));
+    await tester.pump();
+    copied = null;
+    await tester.tap(find.byKey(const Key('copy-eepsite-domain-b32')));
+    await tester.pump();
+    expect(copied, fullB32);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('eepsite settings edits survive live refresh ticks', (
+    tester,
+  ) async {
+    await _openEepsites(tester, const Size(1500, 1100));
+    await tester.tap(find.byKey(const Key('inspector-tab-settings')));
+    await tester.pump();
+
+    await tester.ensureVisible(find.byKey(const Key('setting-custom-404')));
+    await tester.enterText(
+      find.byKey(const Key('setting-custom-404')),
+      'draft-404.html',
+    );
+    await tester.enterText(find.byKey(const Key('setting-rate-limit')), '77');
+    await tester.enterText(
+      find.byKey(const Key('setting-vanity-host')),
+      'draft.i2p',
+    );
+    await tester.enterText(
+      find.byKey(const Key('setting-inbound-length')),
+      '4',
+    );
+    await tester.pump();
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('setting-custom-404')))
+          .controller!
+          .text,
+      'draft-404.html',
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('setting-rate-limit')))
+          .controller!
+          .text,
+      '77',
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('setting-vanity-host')))
+          .controller!
+          .text,
+      'draft.i2p',
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('setting-inbound-length')))
+          .controller!
+          .text,
+      '4',
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
   });
 }

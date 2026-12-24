@@ -28,6 +28,13 @@ class _BrowserPageState extends State<BrowserPage> {
 
   String get _selectedId => widget.controller.selectedBrowserId;
 
+  bool get _selectedBrowserNeedsIsolationWarning {
+    for (final browser in widget.controller.browsers) {
+      if (browser.id == _selectedId) return !browser.isolatesProxy;
+    }
+    return false;
+  }
+
   void _fillCustom(CustomBrowser browser) {
     setState(() {
       editingId = browser.id;
@@ -106,10 +113,27 @@ class _BrowserPageState extends State<BrowserPage> {
         key: const Key('browser-list'),
         children: [
           const Text(
-            'Launches an isolated profile that sends traffic through the local I2P HTTP proxy. Firefox-family browsers get a leak-resistant user.js; Chromium-family browsers get a dedicated user-data-dir and proxy flags; other browsers use environment proxy settings.',
+            'Launches an isolated profile that sends traffic through the local I2P HTTP proxy. Firefox-family browsers get a leak-resistant user.js; Chromium-family browsers get a dedicated user-data-dir and proxy flags; qutebrowser gets an explicit content.proxy setting. Other generic browsers only receive HTTP_PROXY environment variables.',
           ),
+          if (_selectedBrowserNeedsIsolationWarning) ...[
+            const SizedBox(height: 12),
+            Card(
+              key: const Key('generic-browser-isolation-warning'),
+              color: scheme.errorContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  'This browser does not enforce full proxy or DNS isolation. Prefer Firefox, Chromium, or qutebrowser for I2P browsing.',
+                  style: TextStyle(color: scheme.onErrorContainer),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
-          Text('Detected browsers', style: Theme.of(context).textTheme.titleMedium),
+          Text(
+            'Detected browsers',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
           const SizedBox(height: 8),
           if (browsers.isEmpty)
             const Text(
@@ -141,6 +165,12 @@ class _BrowserPageState extends State<BrowserPage> {
                           visualDensity: VisualDensity.compact,
                           label: Text(b.kindLabel),
                         ),
+                        if (!b.isolatesProxy)
+                          Chip(
+                            key: Key('browser-isolation-${b.id}'),
+                            visualDensity: VisualDensity.compact,
+                            label: const Text('Limited isolation'),
+                          ),
                         if (b.source == 'custom')
                           IconButton(
                             tooltip: 'Edit custom browser',
@@ -167,15 +197,16 @@ class _BrowserPageState extends State<BrowserPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    editingId == null ? 'Custom browser' : 'Edit custom browser',
+                    editingId == null
+                        ? 'Custom browser'
+                        : 'Edit custom browser',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 6),
                   Text(
                     'Add a browser from any distro, AppImage, or Flatpak. It appears in the picker above after you save.',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
+                    style: Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(color: scheme.onSurfaceVariant),
                   ),
                   const SizedBox(height: 12),
                   TextField(
@@ -199,14 +230,22 @@ class _BrowserPageState extends State<BrowserPage> {
                   DropdownButtonFormField<String>(
                     key: Key('custom-browser-kind-$customKind'),
                     initialValue: customKind,
-                    decoration: const InputDecoration(labelText: 'Engine family'),
+                    decoration: const InputDecoration(
+                      labelText: 'Engine family',
+                    ),
                     items: const [
-                      DropdownMenuItem(value: 'firefox', child: Text('Firefox')),
+                      DropdownMenuItem(
+                        value: 'firefox',
+                        child: Text('Firefox'),
+                      ),
                       DropdownMenuItem(
                         value: 'chromium',
                         child: Text('Chromium'),
                       ),
-                      DropdownMenuItem(value: 'generic', child: Text('Generic')),
+                      DropdownMenuItem(
+                        value: 'generic',
+                        child: Text('Generic'),
+                      ),
                     ],
                     onChanged: (value) {
                       if (value != null) setState(() => customKind = value);
@@ -220,7 +259,11 @@ class _BrowserPageState extends State<BrowserPage> {
                       FilledButton(
                         key: const Key('custom-browser-save'),
                         onPressed: _saveCustom,
-                        child: Text(editingId == null ? 'Save custom browser' : 'Update custom browser'),
+                        child: Text(
+                          editingId == null
+                              ? 'Save custom browser'
+                              : 'Update custom browser',
+                        ),
                       ),
                       if (editingId != null)
                         OutlinedButton(
@@ -240,9 +283,7 @@ class _BrowserPageState extends State<BrowserPage> {
                       (item) => ListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text(item.name),
-                        subtitle: Text(
-                          '${item.target} · ${item.kind}',
-                        ),
+                        subtitle: Text('${item.target} · ${item.kind}'),
                         trailing: Wrap(
                           spacing: 4,
                           children: [

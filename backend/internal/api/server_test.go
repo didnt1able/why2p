@@ -81,8 +81,11 @@ func TestAuthAndInterfaces(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/proxy.pac", nil)
 	rr = httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
-	if rr.Code != http.StatusOK || !bytes.Contains(rr.Body.Bytes(), []byte(".i2p")) {
+	if rr.Code != http.StatusOK || !bytes.Contains(rr.Body.Bytes(), []byte("PROXY 127.0.0.1:")) {
 		t.Fatalf("pac: %d %s", rr.Code, rr.Body.String())
+	}
+	if bytes.Contains(rr.Body.Bytes(), []byte(`return "DIRECT"`)) && !bytes.Contains(rr.Body.Bytes(), []byte("localhost")) {
+		t.Fatalf("pac leaked DIRECT for non-loopback hosts: %s", rr.Body.String())
 	}
 }
 

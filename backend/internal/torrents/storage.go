@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 type diskFile struct {
@@ -19,9 +20,19 @@ type storage struct {
 	total int64
 }
 
-func openStorage(meta *Meta, savePath string, create bool, seedOnly bool) (*storage, error) {
+func openStorage(meta *Meta, savePath string, create bool, seedOnly bool, confineRoot string) (*storage, error) {
 	if meta == nil {
 		return nil, fmt.Errorf("torrent metadata is missing")
+	}
+	if strings.TrimSpace(confineRoot) == "" {
+		confineRoot = storageConfineRoot(savePath, "", seedOnly)
+	}
+	if seedOnly {
+		if _, err := confinedPath(confineRoot, savePath); err != nil {
+			return nil, err
+		}
+	} else if _, err := confinedInside(confineRoot, savePath); err != nil {
+		return nil, err
 	}
 	st := &storage{total: meta.Total}
 	single := len(meta.Files) == 1 && meta.Files[0].Path == meta.Name
@@ -34,6 +45,18 @@ func openStorage(meta *Meta, savePath string, create bool, seedOnly bool) (*stor
 			}
 		} else {
 			path = filepath.Join(savePath, entry.Path)
+		}
+		confined, err := confinedPath(confineRoot, path)
+		if err != nil {
+			st.Close()
+			return nil, err
+		}
+		path = confined
+		if !single {
+			if _, err := confinedInside(savePath, path); err != nil {
+				st.Close()
+				return nil, err
+			}
 		}
 		if seedOnly {
 			fh, err := os.OpenFile(path, os.O_RDONLY, 0)

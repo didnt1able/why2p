@@ -745,6 +745,12 @@ class BrowserInfo {
         return kind;
     }
   }
+
+  bool get isolatesProxy {
+    if (kind == 'firefox' || kind == 'chromium') return true;
+    final haystack = '$id $name $path $flatpak'.toLowerCase();
+    return haystack.contains('qutebrowser');
+  }
 }
 
 class CustomBrowser {
@@ -1079,7 +1085,9 @@ class MetricsSnapshot {
         bandwidthHistory1h: _samples(json['bandwidthHistory1h']),
         bandwidthHistory24h: _samples(json['bandwidthHistory24h']),
         bandwidthHistory7d: _samples(json['bandwidthHistory7d']),
-        bandwidthHistorySpanSeconds: _asInt(json['bandwidthHistorySpanSeconds']),
+        bandwidthHistorySpanSeconds: _asInt(
+          json['bandwidthHistorySpanSeconds'],
+        ),
         trafficSplitAvailable: json['trafficSplitAvailable'] == true,
         trafficSplitReason: '${json['trafficSplitReason'] ?? ''}',
         trafficWindowSeconds: _asInt(json['trafficWindowSeconds']),
@@ -1247,35 +1255,34 @@ class PeerQualityPeer {
   final int lastUpdate;
   final bool stale;
 
-  factory PeerQualityPeer.fromJson(Map<String, dynamic> json) => PeerQualityPeer(
-    identHash: '${json['identHash'] ?? ''}',
-    identShort: '${json['identShort'] ?? ''}',
-    country: '${json['country'] ?? ''}',
-    countryName: '${json['countryName'] ?? ''}',
-    transport: '${json['transport'] ?? ''}',
-    score: _asInt(json['score']),
-    tier: '${json['tier'] ?? 'poor'}',
-    agreed: _asInt(json['agreed']),
-    declined: _asInt(json['declined']),
-    nonReplied: _asDouble(json['nonReplied']),
-    tunnelAcceptanceRate: _asDouble(json['tunnelAcceptanceRate']),
-    taken: _asInt(json['taken']),
-    rejected: _asInt(json['rejected']),
-    connected: json['connected'] == true,
-    active: json['active'] == true,
-    rxBytes: _asInt(json['rxBytes']),
-    txBytes: _asInt(json['txBytes']),
-    lastUnreachable: _asInt(json['lastUnreachable']),
-    lastUpdate: _asInt(json['lastUpdate']),
-    stale: json['stale'] == true,
-  );
+  factory PeerQualityPeer.fromJson(Map<String, dynamic> json) =>
+      PeerQualityPeer(
+        identHash: '${json['identHash'] ?? ''}',
+        identShort: '${json['identShort'] ?? ''}',
+        country: '${json['country'] ?? ''}',
+        countryName: '${json['countryName'] ?? ''}',
+        transport: '${json['transport'] ?? ''}',
+        score: _asInt(json['score']),
+        tier: '${json['tier'] ?? 'poor'}',
+        agreed: _asInt(json['agreed']),
+        declined: _asInt(json['declined']),
+        nonReplied: _asDouble(json['nonReplied']),
+        tunnelAcceptanceRate: _asDouble(json['tunnelAcceptanceRate']),
+        taken: _asInt(json['taken']),
+        rejected: _asInt(json['rejected']),
+        connected: json['connected'] == true,
+        active: json['active'] == true,
+        rxBytes: _asInt(json['rxBytes']),
+        txBytes: _asInt(json['txBytes']),
+        lastUnreachable: _asInt(json['lastUnreachable']),
+        lastUpdate: _asInt(json['lastUpdate']),
+        stale: json['stale'] == true,
+      );
 }
 
 class PeerQualitySnapshot {
-  PeerQualitySnapshot({
-    PeerQualitySummary? summary,
-    this.peers = const [],
-  }) : summary = summary ?? PeerQualitySummary();
+  PeerQualitySnapshot({PeerQualitySummary? summary, this.peers = const []})
+    : summary = summary ?? PeerQualitySummary();
 
   final PeerQualitySummary summary;
   final List<PeerQualityPeer> peers;
@@ -1289,9 +1296,10 @@ class PeerQualitySnapshot {
             .toList(),
       );
 
-  factory PeerQualitySnapshot.empty([String reason = '']) => PeerQualitySnapshot(
-    summary: PeerQualitySummary(available: false, reason: reason),
-  );
+  factory PeerQualitySnapshot.empty([String reason = '']) =>
+      PeerQualitySnapshot(
+        summary: PeerQualitySummary(available: false, reason: reason),
+      );
 }
 
 class UpdateStatus {

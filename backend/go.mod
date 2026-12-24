@@ -1,6 +1,6 @@
 module i2pd-desktop/backend
 
-go 1.22
+go 1.27.5
 
 require (
 	github.com/godbus/dbus/v5 v5.1.0
