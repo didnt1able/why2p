@@ -151,6 +151,41 @@ class AppRouterConfig {
   String addressbookDefaultUrl = '';
   String addressbookSubscriptions = '';
 
+  void copyFrom(AppRouterConfig other) {
+    final next = AppRouterConfig.fromJson(other.toJson());
+    ifname = next.ifname;
+    ifname4 = next.ifname4;
+    ifname6 = next.ifname6;
+    address4 = next.address4;
+    address6 = next.address6;
+    port = next.port;
+    host = next.host;
+    ipv4 = next.ipv4;
+    ipv6 = next.ipv6;
+    nat = next.nat;
+    notransit = next.notransit;
+    floodfill = next.floodfill;
+    bandwidth = next.bandwidth;
+    share = next.share;
+    upnp = next.upnp;
+    loglevel = next.loglevel;
+    httpproxy = next.httpproxy;
+    socksproxy = next.socksproxy;
+    sam = next.sam;
+    i2cp = next.i2cp;
+    bob = next.bob;
+    i2pcontrol = next.i2pcontrol;
+    webconsole = next.webconsole;
+    httpOutproxy = next.httpOutproxy;
+    socksOutproxy = next.socksOutproxy;
+    socksOutproxyEnabled = next.socksOutproxyEnabled;
+    reseedUrls = next.reseedUrls;
+    reseedVerify = next.reseedVerify;
+    addressbookEnabled = next.addressbookEnabled;
+    addressbookDefaultUrl = next.addressbookDefaultUrl;
+    addressbookSubscriptions = next.addressbookSubscriptions;
+  }
+
   factory AppRouterConfig.fromJson(Map<String, dynamic>? json) {
     final c = AppRouterConfig();
     if (json == null) return c;

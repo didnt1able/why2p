@@ -183,7 +183,9 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _save() async {
-    final cfg = widget.controller.status.config;
+    final cfg = AppRouterConfig.fromJson(
+      widget.controller.status.config.toJson(),
+    );
     cfg.httpproxy = drafts['httpproxy']!.toConfig();
     cfg.socksproxy = drafts['socksproxy']!.toConfig();
     cfg.sam = drafts['sam']!.toConfig();
@@ -194,18 +196,20 @@ class _SettingsPageState extends State<SettingsPage> {
     cfg.httpOutproxy = httpOut.text.trim();
     cfg.socksOutproxy = socksOut.text.trim();
     cfg.socksOutproxyEnabled = socksOutEnabled;
-    if (widget.controller.demo) {
-      setState(() => _savedFingerprint = _fingerprintFromDraft());
-      widget.controller.markChanged();
+    final err = await widget.controller.saveRouterConfig(cfg);
+    if (!mounted) return;
+    if (err != null) {
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.clearSnackBars();
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not save settings: $err')),
+      );
       return;
     }
-    await widget.controller.run((api) => api.putConfig(cfg));
-    if (mounted) {
-      for (final draft in drafts.values) {
-        draft.dispose();
-      }
-      setState(_loadFromSaved);
+    for (final draft in drafts.values) {
+      draft.dispose();
     }
+    setState(_loadFromSaved);
   }
 
   void _discard() {
