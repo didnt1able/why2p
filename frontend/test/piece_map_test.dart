@@ -1,9 +1,4 @@
-import 'dart:io';
-import 'dart:ui' as ui;
-
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:i2pd_desktop/app_controller.dart';
 import 'package:i2pd_desktop/main.dart';
@@ -13,21 +8,6 @@ import 'package:material_ui/material_ui.dart';
 
 List<bool> _haveFromPattern(int count, bool Function(int index) held) {
   return [for (var i = 0; i < count; i++) held(i)];
-}
-
-Future<void> _loadScreenshotFonts() async {
-  Future<void> load(String family, String path) async {
-    final bytes = File(path).readAsBytesSync();
-    final loader = FontLoader(family)
-      ..addFont(Future.value(ByteData.sublistView(Uint8List.fromList(bytes))));
-    await loader.load();
-  }
-
-  const fonts = '/home/ubuntu/flutter/bin/cache/artifacts/material_fonts';
-  await load('Roboto', '$fonts/Roboto-Regular.ttf');
-  await load('Roboto', '$fonts/Roboto-Medium.ttf');
-  await load('Roboto', '$fonts/Roboto-Bold.ttf');
-  await load('MaterialIcons', '$fonts/MaterialIcons-Regular.otf');
 }
 
 Future<void> _openNavTorrents(WidgetTester tester) async {
@@ -63,12 +43,7 @@ Future<void> _openTorrents(
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  await tester.pumpWidget(
-    RepaintBoundary(
-      key: const Key('piece-map-shot'),
-      child: I2pdDesktopApp(controller: controller),
-    ),
-  );
+  await tester.pumpWidget(I2pdDesktopApp(controller: controller));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 300));
   await _openNavTorrents(tester);
@@ -251,33 +226,5 @@ void main() {
     );
     final rect = tester.getRect(find.byKey(const Key('torrent-piece-map-bar')));
     expect(rect.bottom, lessThanOrEqualTo(680.5));
-  });
-
-  testWidgets('capture dark filter rail pieces screenshot', (tester) async {
-    await _loadScreenshotFonts();
-    final controller = AppController(demo: true);
-    await controller.boot();
-    controller.setTheme(ThemeMode.dark);
-    controller.setTorrentsLayout('rail');
-    await _openTorrents(tester, controller, size: const Size(1280, 800));
-    await _openPiecesTab(tester);
-    await tester.pump(const Duration(milliseconds: 300));
-    _expectNoOverflow(tester, 'rail 1280x800 screenshot');
-    expect(find.byKey(const Key('torrent-piece-map-bar')), findsOneWidget);
-
-    final boundary = tester.renderObject<RenderRepaintBoundary>(
-      find.byKey(const Key('piece-map-shot')),
-    );
-    await tester.runAsync(() async {
-      final image = await boundary.toImage(pixelRatio: 1);
-      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      expect(bytes, isNotNull);
-      final dir = Directory('/opt/cursor/artifacts');
-      if (!dir.existsSync()) {
-        dir.createSync(recursive: true);
-      }
-      File('/opt/cursor/artifacts/torrents-pieces-bar.png')
-          .writeAsBytesSync(bytes!.buffer.asUint8List());
-    });
   });
 }
