@@ -48,11 +48,13 @@ type PeerInfo struct {
 
 // PieceInfo is a compact piece completion summary.
 type PieceInfo struct {
-	Count        int    `json:"count"`
-	PieceLength  int64  `json:"pieceLength"`
-	Have         int    `json:"have"`
-	Bitfield     string `json:"bitfield"`
-	Availability []int  `json:"availability,omitempty"`
+	Count              int    `json:"count"`
+	PieceLength        int64  `json:"pieceLength"`
+	Have               int    `json:"have"`
+	Bitfield           string `json:"bitfield"`
+	Availability       []int  `json:"availability,omitempty"`
+	ActivePieces       []int  `json:"activePieces"`
+	DownloadingPieces  []int  `json:"downloadingPieces"`
 }
 
 // SessionStats is the global torrents footer snapshot.
@@ -476,7 +478,11 @@ func (m *Manager) Pieces(id string) (PieceInfo, error) {
 	if it == nil {
 		return PieceInfo{}, fmt.Errorf("torrent not found")
 	}
-	info := PieceInfo{Bitfield: ""}
+	info := PieceInfo{
+		Bitfield:          "",
+		ActivePieces:      []int{},
+		DownloadingPieces: []int{},
+	}
 	if sw != nil {
 		sw.mu.Lock()
 		if sw.meta != nil {
@@ -487,6 +493,9 @@ func (m *Manager) Pieces(id string) (PieceInfo, error) {
 			have = append([]bool(nil), sw.have...)
 		}
 		info.Availability = sw.availabilityLocked()
+		active := sw.activePiecesLocked()
+		info.ActivePieces = active
+		info.DownloadingPieces = append([]int(nil), active...)
 		sw.mu.Unlock()
 	}
 	if info.Count == 0 {

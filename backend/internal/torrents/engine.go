@@ -502,6 +502,40 @@ func sortPieces(order []int, avail []int, meta *Meta, prio []string) {
 	}
 }
 
+func (sw *swarm) activePiecesLocked() []int {
+	n := len(sw.have)
+	if n == 0 {
+		return []int{}
+	}
+	out := make([]int, 0)
+	for i := 0; i < n; i++ {
+		if sw.have[i] {
+			continue
+		}
+		active := false
+		if i < len(sw.asked) {
+			for _, asked := range sw.asked[i] {
+				if asked {
+					active = true
+					break
+				}
+			}
+		}
+		if !active && i < len(sw.got) {
+			for _, got := range sw.got[i] {
+				if got {
+					active = true
+					break
+				}
+			}
+		}
+		if active {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
 func (sw *swarm) availabilityLocked() []int {
 	if sw.meta == nil {
 		return nil

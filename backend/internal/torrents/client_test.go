@@ -262,6 +262,12 @@ func TestPiecesAndDetailEndpointsShape(t *testing.T) {
 	if info.Have != info.Count {
 		t.Fatalf("have %d count %d", info.Have, info.Count)
 	}
+	if info.ActivePieces == nil || info.DownloadingPieces == nil {
+		t.Fatalf("active piece slices should be present: %+v", info)
+	}
+	if len(info.ActivePieces) != 0 {
+		t.Fatalf("seed should have no active pieces: %v", info.ActivePieces)
+	}
 	peers, err := m.Peers(rec.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -269,4 +275,101 @@ func TestPiecesAndDetailEndpointsShape(t *testing.T) {
 	if peers == nil {
 		t.Fatal("peers slice is nil")
 	}
+}
+
+func TestPiecesPayloadIncludesActiveDownloadingPieces(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "active.bin")
+	payload := bytes.Repeat([]byte("abcdefgh"), 40) // 320 bytes
+	if err := os.WriteFile(src, payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	raw, _, err := Build(src, []string{"http://tracker2.postman.i2p/announce.php"}, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(filepath.Join(root, "state"), Options{DownloadDir: filepath.Join(root, "dl")})
+	m.Start()
+	t.Cleanup(m.Stop)
+	rec, err := m.AddBytes(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.ensureSwarms()
+	sw := waitForSwarm(t, m, rec.ID)
+	sw.mu.Lock()
+	if len(sw.have) < 5 {
+		sw.mu.Unlock()
+		t.Fatalf("expected several pieces, got %d", len(sw.have))
+	}
+	// Non-contiguous completion plus overlapping asked/got state.
+	sw.have[0] = true
+	sw.have[2] = true
+	sw.have[4] = true
+	if len(sw.asked) > 1 && len(sw.asked[1]) > 0 {
+		sw.asked[1][0] = true
+	}
+	if len(sw.got) > 1 && len(sw.got[1]) > 0 {
+		sw.got[1][0] = true // same piece as asked: must be deduplicated
+	}
+	if len(sw.asked) > 3 && len(sw.asked[3]) > 0 {
+		sw.asked[3][0] = true
+	}
+	if len(sw.got) > 3 && len(sw.got[3]) > 0 {
+		sw.got[3][0] = true
+	}
+	if len(sw.asked) > 0 && len(sw.asked[0]) > 0 {
+		sw.asked[0][0] = true // already complete: must not appear as active
+	}
+	sw.mu.Unlock()
+
+	info, err := m.Pieces(rec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Count < 5 {
+		t.Fatalf("count = %d", info.Count)
+	}
+	if info.Have != 3 {
+		t.Fatalf("have = %d bitfield=%s", info.Have, info.Bitfield)
+	}
+	if info.Bitfield == "" {
+		t.Fatal("missing bitfield")
+	}
+	want := []int{1, 3}
+	if len(info.ActivePieces) != len(want) {
+		t.Fatalf("activePieces = %v want %v", info.ActivePieces, want)
+	}
+	for i, idx := range want {
+		if info.ActivePieces[i] != idx {
+			t.Fatalf("activePieces = %v want %v", info.ActivePieces, want)
+		}
+		if info.DownloadingPieces[i] != idx {
+			t.Fatalf("downloadingPieces = %v want %v", info.DownloadingPieces, want)
+		}
+	}
+	for i := 1; i < len(info.ActivePieces); i++ {
+		if info.ActivePieces[i] <= info.ActivePieces[i-1] {
+			t.Fatalf("active pieces not sorted unique: %v", info.ActivePieces)
+		}
+	}
+}
+
+func waitForSwarm(t *testing.T, m *Manager, id string) *swarm {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		sw := m.swarmFor(id)
+		if sw != nil {
+			sw.mu.Lock()
+			ready := sw.meta != nil && len(sw.have) > 0 && len(sw.asked) == len(sw.have)
+			sw.mu.Unlock()
+			if ready {
+				return sw
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("swarm did not become ready")
+	return nil
 }
