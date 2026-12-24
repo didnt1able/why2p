@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -279,56 +281,57 @@ func (s *Server) authenticated(r *http.Request) bool {
 }
 
 func (s *Server) authRequired() bool {
-	if s.WebPassword != "" {
+	if s.needsSetup() {
+		return true
+	}
+	if s.WebPassword != "" || s.webPasswordHash() != "" {
 		return true
 	}
 	return s.Token != ""
 }
 
-func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeErr(w, http.StatusMethodNotAllowed, "GET required")
-		return
+func (s *Server) needsSetup() bool {
+	if !s.WebMode {
+		return false
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"authRequired":  s.authRequired(),
-		"authenticated": s.authenticated(r) || !s.authRequired(),
-		"webMode":       s.WebMode,
-	})
+	if strings.TrimSpace(s.WebPassword) != "" {
+		return false
+	}
+	return s.webPasswordHash() == ""
 }
 
-func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeErr(w, http.StatusMethodNotAllowed, "POST required")
-		return
-	}
-	if !s.limiter().allow(s.clientIP(r)) {
-		writeErr(w, http.StatusTooManyRequests, "too many login attempts")
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, loginBodyLimit)
-	var body struct {
-		Password string `json:"password"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			writeErr(w, http.StatusRequestEntityTooLarge, "request too large")
-			return
-		}
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	ok := false
+func (s *Server) webPasswordHash() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.WebPasswordHash
+}
+
+func (s *Server) passwordAccepted(password string) bool {
 	if s.WebPassword != "" {
-		ok = secretEqual(body.Password, s.WebPassword)
-	} else if s.Token != "" {
-		ok = secretEqual(body.Password, s.Token)
+		return secretEqual(password, s.WebPassword)
 	}
-	if !ok {
-		writeErr(w, http.StatusUnauthorized, "invalid password")
-		return
+	if hash := s.webPasswordHash(); hash != "" {
+		return webPasswordMatchesHash(hash, password)
 	}
+	if !s.WebMode && s.Token != "" {
+		return secretEqual(password, s.Token)
+	}
+	return false
+}
+
+func requestHasBrowserOrigin(r *http.Request) bool {
+	return strings.TrimSpace(r.Header.Get("Origin")) != "" || strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")) != ""
+}
+
+func (s *Server) rejectCrossOriginAuth(w http.ResponseWriter, r *http.Request) bool {
+	if requestHasBrowserOrigin(r) && !originAllowed(r) {
+		writeErr(w, http.StatusForbidden, "cross-origin request rejected")
+		return true
+	}
+	return false
+}
+
+func (s *Server) issueSession(w http.ResponseWriter, r *http.Request) {
 	token := s.sessions().create()
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
@@ -339,7 +342,117 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		Secure:   requestIsTLS(r),
 		MaxAge:   7 * 24 * 3600,
 	})
+}
+
+func decodePasswordBody(w http.ResponseWriter, r *http.Request) (string, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, loginBodyLimit)
+	var body struct {
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeErr(w, http.StatusRequestEntityTooLarge, "request too large")
+			return "", false
+		}
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return "", false
+	}
+	return body.Password, true
+}
+
+func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "GET required")
+		return
+	}
+	needsSetup := s.needsSetup()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"authRequired":  s.authRequired(),
+		"authenticated": !needsSetup && (s.authenticated(r) || !s.authRequired()),
+		"webMode":       s.WebMode,
+		"needsSetup":    needsSetup,
+	})
+}
+
+func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "POST required")
+		return
+	}
+	if s.needsSetup() {
+		writeErr(w, http.StatusForbidden, "setup required")
+		return
+	}
+	if s.rejectCrossOriginAuth(w, r) {
+		return
+	}
+	if !s.limiter().allow(s.clientIP(r)) {
+		writeErr(w, http.StatusTooManyRequests, "too many login attempts")
+		return
+	}
+	password, ok := decodePasswordBody(w, r)
+	if !ok {
+		return
+	}
+	if !s.passwordAccepted(password) {
+		writeErr(w, http.StatusUnauthorized, "invalid password")
+		return
+	}
+	s.issueSession(w, r)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "authenticated": true, "webMode": s.WebMode})
+}
+
+func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "POST required")
+		return
+	}
+	if s.rejectCrossOriginAuth(w, r) {
+		return
+	}
+	if !s.limiter().allow(s.clientIP(r)) {
+		writeErr(w, http.StatusTooManyRequests, "too many setup attempts")
+		return
+	}
+	password, ok := decodePasswordBody(w, r)
+	if !ok {
+		return
+	}
+	if err := validateNewWebPassword(password); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	if strings.TrimSpace(s.WebPassword) != "" || s.webPasswordHash() != "" || !s.WebMode {
+		writeErr(w, http.StatusConflict, "password already configured")
+		return
+	}
+	hash, err := hashWebPassword(password)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "could not hash password")
+		return
+	}
+	if err := persistWebPasswordHash(s.Dirs.Data, hash); err != nil {
+		if errors.Is(err, errPasswordAlreadySet) {
+			if loaded, loadErr := LoadWebPasswordHash(s.Dirs.Data); loadErr == nil && loaded != "" {
+				s.mu.Lock()
+				s.WebPasswordHash = loaded
+				s.mu.Unlock()
+			}
+			writeErr(w, http.StatusConflict, "password already configured")
+			return
+		}
+		writeErr(w, http.StatusInternalServerError, "could not persist password")
+		return
+	}
+	s.mu.Lock()
+	s.WebPasswordHash = hash
+	s.mu.Unlock()
+	s.issueSession(w, r)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "authenticated": true, "webMode": s.WebMode, "needsSetup": false})
 }
 
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
@@ -382,17 +495,18 @@ func GenerateWebPassword() string {
 	return hex.EncodeToString(b[:])
 }
 
-// EnsureWebPassword generates a password when a non-loopback WebUI would
-// otherwise start with neither WHY2P_WEB_PASSWORD nor WHY2P_AUTH_TOKEN.
+// EnsureWebPassword is retained for callers that still check the old helper.
+// First-launch WebUI setup replaced generated startup passwords, so this never
+// invents a password.
 func EnsureWebPassword(webDir, listenAddr, password, providedToken string) (string, bool) {
-	if strings.TrimSpace(webDir) == "" {
-		return password, false
+	return password, false
+}
+
+// AnnounceReady prints the desktop handshake, or a token-free WebUI listen line.
+func AnnounceReady(w io.Writer, webMode bool, addr, token string) {
+	if webMode {
+		fmt.Fprintf(w, "WHY2P WebUI listening on %s\n", addr)
+		return
 	}
-	if IsLoopbackListen(listenAddr) {
-		return password, false
-	}
-	if strings.TrimSpace(password) != "" || strings.TrimSpace(providedToken) != "" {
-		return password, false
-	}
-	return GenerateWebPassword(), true
+	WriteReady(w, addr, token)
 }

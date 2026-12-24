@@ -69,10 +69,11 @@ Build and run with Podman or Docker:
 
 ```bash
 cp .env.example .env
-# edit .env and set WHY2P_WEB_PASSWORD
 podman compose up -d --build
 # or: docker compose up -d --build
 ```
+
+On first launch, open the WebUI and set a password on the welcome screen. The server stores only a salted hash in `/data`. Later restarts reuse that hash and show the normal sign-in screen.
 
 The default publish binds are localhost-only:
 
@@ -89,7 +90,9 @@ ssh -N -L 8080:127.0.0.1:8080 -L 4444:127.0.0.1:4444 -L 4447:127.0.0.1:4447 user
 
 Then open `http://127.0.0.1:8080` and point a browser at the forwarded HTTP proxy `127.0.0.1:4444` to visit `.i2p` sites.
 
-For a public WebUI, put Caddy, Nginx, or Tailscale in front and terminate HTTPS. The session cookie is marked `Secure` when the request is TLS or `X-Forwarded-Proto: https`. Cookie-authenticated writes also require a matching `Origin` or `Sec-Fetch-Site: same-origin`. If you terminate TLS on a reverse proxy, set `WHY2P_TRUSTED_PROXIES` to that proxy's address so login rate limiting can use the real client IP. If `WHY2P_WEB_PASSWORD` is unset and the server listens on a non-loopback address, a random password is generated at startup and printed in the container logs.
+For a public WebUI, put Caddy, Nginx, or Tailscale in front and terminate HTTPS. The session cookie is marked `Secure` when the request is TLS or `X-Forwarded-Proto: https`. Cookie-authenticated writes also require a matching `Origin` or `Sec-Fetch-Site: same-origin`. If you terminate TLS on a reverse proxy, set `WHY2P_TRUSTED_PROXIES` to that proxy's address so login rate limiting can use the real client IP.
+
+`WHY2P_WEB_PASSWORD` is optional. When it is set and non-empty, first-launch setup is skipped and the WebUI authenticates against that value. Use it for automated or headless deployments, or to reset access without deleting `/data`. When it is unset, the container waits for the first-launch password instead of generating one in the logs.
 
 Persistent state lives in `/data` (i2pd, keys, eepsites, settings) and `/downloads` (torrents). On SELinux hosts such as Fedora or Bazzite, bind-mount those paths with `:Z`.
 

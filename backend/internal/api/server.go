@@ -37,27 +37,29 @@ import (
 )
 
 type Server struct {
-	Dirs           xdg.Dirs
-	Token          string
-	WebPassword    string
-	WebDir         string
-	WebMode        bool
-	Proc           *process.Manager
-	Logs           *logs.Reader
-	PACPort        int
-	Eepsites       *eepsite.Manager
-	Tray           *desktop.Tray
-	Torrents       *torrents.Manager
-	PortMap        *natpmp.Runner
-	Metrics        *metrics.Collector
-	Updater        *updater.Client
-	Sessions       *sessionStore
-	LoginLimit     *loginLimiter
-	TrustedProxies []string
-	ExposeProxies  bool
-	readySent      bool
+	Dirs            xdg.Dirs
+	Token           string
+	WebPassword     string
+	WebPasswordHash string
+	WebDir          string
+	WebMode         bool
+	Proc            *process.Manager
+	Logs            *logs.Reader
+	PACPort         int
+	Eepsites        *eepsite.Manager
+	Tray            *desktop.Tray
+	Torrents        *torrents.Manager
+	PortMap         *natpmp.Runner
+	Metrics         *metrics.Collector
+	Updater         *updater.Client
+	Sessions        *sessionStore
+	LoginLimit      *loginLimiter
+	TrustedProxies  []string
+	ExposeProxies   bool
+	readySent       bool
 
 	mu          sync.Mutex
+	setupMu     sync.Mutex
 	metricsOnce sync.Once
 	history     []BandwidthSample
 	reachLabel  string
@@ -91,6 +93,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/auth/status", s.handleAuthStatus)
 	mux.HandleFunc("/v1/auth/login", s.handleAuthLogin)
 	mux.HandleFunc("/v1/auth/logout", s.handleAuthLogout)
+	mux.HandleFunc("/v1/auth/setup", s.handleAuthSetup)
 	mux.HandleFunc("/proxy.pac", s.handlePAC)
 	mux.HandleFunc("/v1/status", s.auth(s.handleStatus))
 	mux.HandleFunc("/v1/metrics", s.auth(s.handleMetrics))
@@ -147,6 +150,10 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if s.needsSetup() {
+			writeErr(w, http.StatusForbidden, "setup required")
+			return
+		}
 		if s.bearerAuthenticated(r) {
 			next(w, r)
 			return
@@ -168,6 +175,10 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePAC(w http.ResponseWriter, r *http.Request) {
+	if s.needsSetup() {
+		writeErr(w, http.StatusForbidden, "setup required")
+		return
+	}
 	cfg := s.loadConfig()
 	w.Header().Set("Content-Type", "application/x-ns-proxy-autoconfig")
 	_, _ = io.WriteString(w, proxy.PAC(cfg.HTTPProxy.Port))

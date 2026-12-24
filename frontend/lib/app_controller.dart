@@ -10,8 +10,11 @@ import 'open_url.dart';
 import 'torrent_demo.dart';
 
 class AppController extends ChangeNotifier {
-  AppController({BackendLauncher? launcher, this.demo = false, this.forceWeb = false})
-    : _launcher = launcher ?? BackendLauncher();
+  AppController({
+    BackendLauncher? launcher,
+    this.demo = false,
+    this.forceWeb = false,
+  }) : _launcher = launcher ?? BackendLauncher();
 
   final BackendLauncher _launcher;
   final bool demo;
@@ -78,6 +81,7 @@ class AppController extends ChangeNotifier {
   bool connecting = true;
   bool webMode = false;
   bool needsLogin = false;
+  bool needsSetup = false;
   bool authenticated = false;
   ThemeMode themeMode = ThemeMode.system;
   String accent = 'teal';
@@ -289,7 +293,8 @@ class AppController extends ChangeNotifier {
         'field-notes:index.html':
             '<h1>Field Notes</h1><p>Trail logs and sunrise sketches.</p>',
         'field-notes:style.css': 'body{font-family:Georgia,serif}',
-        'field-notes:404.html': '<h1>Not found</h1><p>That trail is unmarked.</p>',
+        'field-notes:404.html':
+            '<h1>Not found</h1><p>That trail is unmarked.</p>',
         'why2p-docs:index.html': '<h1>why2p Docs</h1><p>Local I2P notes.</p>',
       };
       demoStats = {
@@ -735,6 +740,14 @@ class AppController extends ChangeNotifier {
         final auth = await api!.authStatus();
         webMode = auth.webMode || webMode;
         authenticated = auth.authenticated;
+        needsSetup = auth.needsSetup;
+        if (auth.needsSetup) {
+          needsLogin = false;
+          authenticated = false;
+          connecting = false;
+          notifyListeners();
+          return;
+        }
         if (auth.authRequired && !auth.authenticated) {
           needsLogin = true;
           connecting = false;
@@ -768,6 +781,7 @@ class AppController extends ChangeNotifier {
 
   void _onUnauthorized() {
     if (!webMode) return;
+    if (needsSetup) return;
     needsLogin = true;
     authenticated = false;
     notifyListeners();
@@ -811,6 +825,40 @@ class AppController extends ChangeNotifier {
         ephemeral: ephemeral,
       ),
     );
+  }
+
+  Future<String?> completeSetup(String password, String confirm) async {
+    if (password.trim().isEmpty) return 'Enter a password';
+    if (password.length < 8) return 'Password must be at least 8 characters';
+    if (password != confirm) return 'Passwords do not match';
+    if (demo) {
+      needsSetup = false;
+      needsLogin = false;
+      authenticated = true;
+      notifyListeners();
+      return null;
+    }
+    final client = api;
+    if (client == null) return 'Backend is not connected';
+    try {
+      await client.setupPassword(password);
+      needsSetup = false;
+      needsLogin = false;
+      authenticated = true;
+      connecting = true;
+      notifyListeners();
+      connecting = false;
+      await refreshAll();
+      _poll?.cancel();
+      _poll = Timer.periodic(
+        const Duration(milliseconds: 1500),
+        (_) => refreshStatus(),
+      );
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return 'Could not save the password';
+    }
   }
 
   Future<void> logout() async {
@@ -1113,9 +1161,7 @@ class AppController extends ChangeNotifier {
         peerQuality = PeerQualitySnapshot(
           summary: metrics.peerQuality.available
               ? metrics.peerQuality
-              : PeerQualitySummary(
-                  reason: 'Peer quality could not be read.',
-                ),
+              : PeerQualitySummary(reason: 'Peer quality could not be read.'),
         );
       }
       if (status.reachability.label.isNotEmpty) {
@@ -2175,7 +2221,10 @@ class AppController extends ChangeNotifier {
     return 'Added torrent';
   }
 
-  Future<String> addTorrentBytes(List<int> bytes, {String name = 'upload.torrent'}) async {
+  Future<String> addTorrentBytes(
+    List<int> bytes, {
+    String name = 'upload.torrent',
+  }) async {
     if (bytes.isEmpty) return 'Choose a .torrent file';
     if (demo) return 'Demo mode does not read torrent files';
     await api!.addTorrentBytes(bytes, name: name);

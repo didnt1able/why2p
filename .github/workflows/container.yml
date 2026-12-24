@@ -57,6 +57,10 @@ jobs:
           curl -fsS http://127.0.0.1:18080/v1/health | grep -q '"ok":true'
           curl -fsS http://127.0.0.1:18080/ | grep -qi 'I2P Desktop'
           docker logs why2p-smoke
+          if docker logs why2p-smoke 2>&1 | grep -q 'I2PD_DESKTOP_READY'; then
+            echo "web mode must not print the desktop bearer token handshake" >&2
+            exit 1
+          fi
           docker rm -f why2p-smoke
 
       - name: Log in to GHCR
