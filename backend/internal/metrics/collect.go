@@ -138,16 +138,16 @@ type Input struct {
 }
 
 type persisted struct {
-	ReceivedTotal uint64            `json:"receivedTotal"`
-	SentTotal     uint64            `json:"sentTotal"`
-	LastReceived  uint64            `json:"lastReceived"`
-	LastSent      uint64            `json:"lastSent"`
-	LastPID       int               `json:"lastPid"`
-	BytesSeen     bool              `json:"bytesSeen"`
-	PeerHashes          []string          `json:"peerHashes"`
-	PeerCountries       map[string]string `json:"peerCountries"`
-	PeerNames           map[string]string `json:"peerNames"`
-	PeerIdentCountries  map[string]string `json:"peerIdentCountries,omitempty"`
+	ReceivedTotal      uint64            `json:"receivedTotal"`
+	SentTotal          uint64            `json:"sentTotal"`
+	LastReceived       uint64            `json:"lastReceived"`
+	LastSent           uint64            `json:"lastSent"`
+	LastPID            int               `json:"lastPid"`
+	BytesSeen          bool              `json:"bytesSeen"`
+	PeerHashes         []string          `json:"peerHashes"`
+	PeerCountries      map[string]string `json:"peerCountries"`
+	PeerNames          map[string]string `json:"peerNames"`
+	PeerIdentCountries map[string]string `json:"peerIdentCountries,omitempty"`
 }
 
 type Collector struct {
@@ -346,7 +346,12 @@ func (c *Collector) scanTransportsLocked(in Input) {
 		return
 	}
 	c.lastTransport = time.Now()
-	body, err := fetchTransports(in.ConsolePort)
+	port := in.ConsolePort
+	// Drop the collector mutex while talking to the local console so /v1/status
+	// and /v1/metrics are not stuck behind a slow transports page.
+	c.mu.Unlock()
+	body, err := fetchTransports(port)
+	c.mu.Lock()
 	if err != nil {
 		return
 	}
