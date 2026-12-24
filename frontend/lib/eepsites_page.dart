@@ -555,6 +555,13 @@ class _EepsitesPageState extends State<EepsitesPage> {
             onPressed: () => c.setEepsiteRunning(site.id, !site.running),
             child: Text(site.running ? 'Stop' : 'Start'),
           ),
+          if (site.mode == 'static')
+            IconButton(
+              key: Key('open-folder-${site.id}'),
+              tooltip: 'Open folder',
+              onPressed: () => c.run((api) => api.openEepsiteFolder(site.id)),
+              icon: const Icon(Icons.folder_open_outlined),
+            ),
           IconButton(
             tooltip: 'Restart',
             onPressed: () => c.rebuildEepsite(site.id),

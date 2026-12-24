@@ -97,6 +97,33 @@ void main() {
     );
   });
 
+  testWidgets('compact inspector exposes Open folder for static sites', (
+    tester,
+  ) async {
+    await _openEepsites(tester, const Size(1280, 900));
+    tester.view.physicalSize = const Size(1280, 560);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('inspector-tab-files')), findsNothing);
+    expect(find.byKey(const Key('site-more-field-notes')), findsNothing);
+    expect(find.byKey(const Key('open-folder-field-notes')), findsOneWidget);
+    expect(find.byTooltip('Open folder'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const Key('filter-proxy')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('site-row-chibisafe')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('open-folder-chibisafe')), findsNothing);
+    expect(find.byTooltip('Open folder'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('site studio has no RenderFlex overflow at common widths', (
     tester,
   ) async {
