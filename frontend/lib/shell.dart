@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'addressbook_page.dart';
 import 'app_controller.dart';
 import 'app_nav.dart';
+import 'browser_page.dart';
 import 'contrast.dart';
 import 'dashboard_page.dart';
 import 'eepsites_page.dart';
@@ -1162,119 +1163,6 @@ class _NetworkPageState extends State<NetworkPage> {
             widget.controller.refreshDiagnostics(v ?? '');
           }
         },
-      ),
-    );
-  }
-}
-
-class BrowserPage extends StatefulWidget {
-  const BrowserPage({super.key, required this.controller});
-  final AppController controller;
-  @override
-  State<BrowserPage> createState() => _BrowserPageState();
-}
-
-class _BrowserPageState extends State<BrowserPage> {
-  String? health;
-  String selected = '';
-
-  @override
-  Widget build(BuildContext context) {
-    final browsers = widget.controller.browsers;
-    final pac = widget.controller.status.proxies['pac'] ?? '';
-    return PageFrame(
-      title: 'Browser',
-      subtitle:
-          'Launch an isolated I2P browser profile and copy the local proxies.',
-      actions: [
-        StatusPill(
-          label: widget.controller.ephemeralBrowser
-              ? 'Ephemeral sessions on'
-              : 'Ephemeral sessions off',
-          ok: widget.controller.ephemeralBrowser,
-        ),
-        TextButton(
-          onPressed: () => AppNav.go(context, 'settings'),
-          child: const Text('Change in Settings'),
-        ),
-        OutlinedButton(
-          onPressed: () => widget.controller.run(
-            (api) => api.launchBrowser(browserId: selected, ephemeral: true),
-          ),
-          child: const Text('Launch ephemeral'),
-        ),
-        const SizedBox(width: 8),
-        FilledButton.icon(
-          onPressed: () => widget.controller.run(
-            (api) => api.launchBrowser(
-              browserId: selected,
-              ephemeral: widget.controller.ephemeralBrowser,
-            ),
-          ),
-          icon: const Icon(Icons.open_in_browser),
-          label: const Text('Launch I2P Browser'),
-        ),
-      ],
-      child: ListView(
-        children: [
-          const Text(
-            'Launches an isolated profile that sends traffic through the local I2P HTTP proxy. Firefox-family browsers get a leak-resistant user.js; Chromium-family browsers get a dedicated user-data-dir and proxy flags.',
-          ),
-          const SizedBox(height: 12),
-          if (browsers.isEmpty)
-            const Text(
-              'No supported browser detected. Install Firefox, LibreWolf, Floorp, Brave, or Chromium (including Flatpak).',
-            ),
-          ...browsers.map((b) {
-            final current = selected.isEmpty && browsers.isNotEmpty
-                ? browsers.first.id
-                : selected;
-            return ListTile(
-              leading: Icon(
-                current == b.id
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_off,
-              ),
-              title: Text(b.name),
-              subtitle: Text(b.kind),
-              onTap: () => setState(() => selected = b.id),
-            );
-          }),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            children: [
-              CopyChip(
-                label: 'HTTP proxy',
-                value:
-                    widget.controller.status.proxies['http'] ??
-                    '127.0.0.1:4444',
-              ),
-              CopyChip(
-                label: 'SOCKS5',
-                value:
-                    widget.controller.status.proxies['socks'] ??
-                    '127.0.0.1:4447',
-              ),
-              if (pac.isNotEmpty) CopyChip(label: 'PAC', value: pac),
-            ],
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton(
-            onPressed: () async {
-              final api = widget.controller.api;
-              if (api == null) return;
-              final result = await api.proxyHealth();
-              setState(() => health = '${result['message']}');
-            },
-            child: const Text('Proxy health check'),
-          ),
-          if (health != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(health!),
-            ),
-        ],
       ),
     );
   }

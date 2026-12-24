@@ -163,6 +163,23 @@ class ApiClient {
         .toList();
   }
 
+  Future<List<CustomBrowser>> customBrowsers() async {
+    final json = await _get('/v1/browsers');
+    final raw = json['custom'] as List? ?? [];
+    return raw
+        .whereType<Map>()
+        .map((e) => CustomBrowser.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<void> saveCustomBrowser(CustomBrowser browser) =>
+      _send('PUT', '/v1/browsers/custom', browser.toJson());
+
+  Future<void> removeCustomBrowser(String id) =>
+      _send('DELETE', '/v1/browsers/custom?id=${Uri.encodeQueryComponent(id)}', {
+        'id': id,
+      });
+
   Future<void> launchBrowser({
     String browserId = '',
     String url = '',

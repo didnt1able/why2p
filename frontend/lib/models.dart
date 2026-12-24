@@ -691,15 +691,96 @@ class LiveTunnel {
 }
 
 class BrowserInfo {
-  BrowserInfo({required this.id, required this.name, required this.kind});
+  BrowserInfo({
+    required this.id,
+    required this.name,
+    required this.kind,
+    this.source = '',
+    this.path = '',
+    this.flatpak = '',
+  });
   final String id;
   final String name;
   final String kind;
+  final String source;
+  final String path;
+  final String flatpak;
   factory BrowserInfo.fromJson(Map<String, dynamic> json) => BrowserInfo(
     id: '${json['id']}',
     name: '${json['name']}',
     kind: '${json['kind']}',
+    source: '${json['source'] ?? ''}',
+    path: '${json['path'] ?? ''}',
+    flatpak: '${json['flatpak'] ?? ''}',
   );
+
+  String get sourceLabel {
+    switch (source) {
+      case 'flatpak':
+        return 'Flatpak';
+      case 'desktop':
+        return 'Discovered';
+      case 'custom':
+        return 'Custom';
+      case 'native':
+        return 'Native';
+      default:
+        return source.isEmpty ? 'Native' : source;
+    }
+  }
+
+  String get kindLabel {
+    switch (kind) {
+      case 'firefox':
+        return 'Firefox';
+      case 'chromium':
+        return 'Chromium';
+      case 'generic':
+        return 'Generic';
+      default:
+        return kind;
+    }
+  }
+}
+
+class CustomBrowser {
+  CustomBrowser({
+    this.id = '',
+    required this.name,
+    required this.kind,
+    this.path = '',
+    this.flatpak = '',
+    this.extraArgs = const [],
+  });
+  final String id;
+  final String name;
+  final String kind;
+  final String path;
+  final String flatpak;
+  final List<String> extraArgs;
+
+  String get target => path.isNotEmpty ? path : flatpak;
+
+  factory CustomBrowser.fromJson(Map<String, dynamic> json) => CustomBrowser(
+    id: '${json['id'] ?? ''}',
+    name: '${json['name'] ?? ''}',
+    kind: '${json['kind'] ?? 'generic'}',
+    path: '${json['path'] ?? ''}',
+    flatpak: '${json['flatpak'] ?? ''}',
+    extraArgs: (json['extraArgs'] as List? ?? [])
+        .map((e) => '$e')
+        .where((e) => e.isNotEmpty)
+        .toList(),
+  );
+
+  Map<String, dynamic> toJson() => {
+    if (id.isNotEmpty) 'id': id,
+    'name': name,
+    'kind': kind,
+    if (path.isNotEmpty) 'path': path,
+    if (flatpak.isNotEmpty) 'flatpak': flatpak,
+    if (extraArgs.isNotEmpty) 'extraArgs': extraArgs,
+  };
 }
 
 class LogLine {

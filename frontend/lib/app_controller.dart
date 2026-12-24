@@ -35,6 +35,7 @@ class AppController extends ChangeNotifier {
   }
 
   List<BrowserInfo> browsers = [];
+  List<CustomBrowser> customBrowsers = [];
   List<LogLine> logs = [];
   List<Eepsite> eepsites = [];
   List<DestKey> keys = [];
@@ -125,6 +126,7 @@ class AppController extends ChangeNotifier {
           'http': '127.0.0.1:4444',
           'socks': '127.0.0.1:4447',
           'sam': '127.0.0.1:7656',
+          'pac': 'http://127.0.0.1:18080/proxy.pac',
         },
       );
       hosts = [
@@ -659,6 +661,59 @@ class AppController extends ChangeNotifier {
           level: 'error',
         ),
       ];
+      browsers = [
+        BrowserInfo(
+          id: 'firefox',
+          name: 'Firefox',
+          kind: 'firefox',
+          source: 'native',
+        ),
+        BrowserInfo(
+          id: 'librewolf',
+          name: 'LibreWolf',
+          kind: 'firefox',
+          source: 'flatpak',
+        ),
+        BrowserInfo(
+          id: 'zen',
+          name: 'Zen Browser',
+          kind: 'firefox',
+          source: 'flatpak',
+        ),
+        BrowserInfo(
+          id: 'brave',
+          name: 'Brave',
+          kind: 'chromium',
+          source: 'native',
+        ),
+        BrowserInfo(
+          id: 'chrome',
+          name: 'Google Chrome',
+          kind: 'chromium',
+          source: 'flatpak',
+        ),
+        BrowserInfo(
+          id: 'qutebrowser',
+          name: 'qutebrowser',
+          kind: 'generic',
+          source: 'desktop',
+        ),
+        BrowserInfo(
+          id: 'custom-nyxt',
+          name: 'Nyxt',
+          kind: 'generic',
+          source: 'custom',
+          path: '/opt/nyxt/nyxt',
+        ),
+      ];
+      customBrowsers = [
+        CustomBrowser(
+          id: 'custom-nyxt',
+          name: 'Nyxt',
+          kind: 'generic',
+          path: '/opt/nyxt/nyxt',
+        ),
+      ];
       notifyListeners();
       return;
     }
@@ -1088,10 +1143,64 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> refreshBrowsers() async {
+    if (demo) return;
     final client = api;
     if (client == null) return;
     browsers = await client.browsers();
+    customBrowsers = await client.customBrowsers();
     notifyListeners();
+  }
+
+  Future<void> saveCustomBrowser(CustomBrowser browser) async {
+    if (demo) {
+      final id = browser.id.isNotEmpty
+          ? browser.id
+          : 'custom-${browser.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}';
+      final saved = CustomBrowser(
+        id: id,
+        name: browser.name,
+        kind: browser.kind,
+        path: browser.path,
+        flatpak: browser.flatpak,
+        extraArgs: browser.extraArgs,
+      );
+      customBrowsers = [
+        for (final item in customBrowsers)
+          if (item.id != id) item,
+        saved,
+      ];
+      browsers = [
+        for (final item in browsers)
+          if (item.id != id) item,
+        BrowserInfo(
+          id: id,
+          name: saved.name,
+          kind: saved.kind,
+          source: 'custom',
+          path: saved.path,
+          flatpak: saved.flatpak,
+        ),
+      ];
+      notifyListeners();
+      return;
+    }
+    await run((api) => api.saveCustomBrowser(browser));
+  }
+
+  Future<void> removeCustomBrowser(String id) async {
+    if (demo) {
+      customBrowsers = [
+        for (final item in customBrowsers)
+          if (item.id != id) item,
+      ];
+      browsers = [
+        for (final item in browsers)
+          if (item.id != id) item,
+      ];
+      notifyListeners();
+      return;
+    }
+    await run((api) => api.removeCustomBrowser(id));
   }
 
   Future<void> refreshLogs({String level = '', String q = ''}) async {

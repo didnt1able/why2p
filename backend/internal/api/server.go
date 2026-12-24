@@ -104,6 +104,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/logs/clear", s.auth(s.handleLogsClear))
 	mux.HandleFunc("/v1/logs/export", s.auth(s.handleLogsExport))
 	mux.HandleFunc("/v1/browsers", s.auth(s.handleBrowsers))
+	mux.HandleFunc("/v1/browsers/custom", s.auth(s.handleCustomBrowsers))
 	mux.HandleFunc("/v1/browser/launch", s.auth(s.handleBrowserLaunch))
 	mux.HandleFunc("/v1/proxy/health", s.auth(s.handleProxyHealth))
 	mux.HandleFunc("/v1/paths", s.auth(s.handlePaths))
@@ -629,8 +630,60 @@ func (s *Server) handleLogsExport(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
+func (s *Server) customBrowsers() []browser.CustomBrowser {
+	list, err := browser.LoadCustom(s.Dirs.CustomBrowsers())
+	if err != nil {
+		return nil
+	}
+	return list
+}
+
 func (s *Server) handleBrowsers(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"browsers": browser.Detect()})
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "GET required")
+		return
+	}
+	custom := s.customBrowsers()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"browsers": browser.DetectWithCustom(custom),
+		"custom":   custom,
+	})
+}
+
+func (s *Server) handleCustomBrowsers(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, map[string]any{"browsers": s.customBrowsers()})
+	case http.MethodPut, http.MethodPost:
+		var body browser.CustomBrowser
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		saved, list, err := browser.UpsertCustom(s.Dirs.CustomBrowsers(), body)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"browser": saved, "browsers": list})
+	case http.MethodDelete:
+		id := strings.TrimSpace(r.URL.Query().Get("id"))
+		if id == "" {
+			var body struct {
+				ID string `json:"id"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			id = strings.TrimSpace(body.ID)
+		}
+		list, err := browser.RemoveCustom(s.Dirs.CustomBrowsers(), id)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"browsers": list})
+	default:
+		writeErr(w, http.StatusMethodNotAllowed, "GET, PUT, POST, or DELETE required")
+	}
 }
 
 func (s *Server) handleBrowserLaunch(w http.ResponseWriter, r *http.Request) {
@@ -652,6 +705,7 @@ func (s *Server) handleBrowserLaunch(w http.ResponseWriter, r *http.Request) {
 		HTTPPort:    cfg.HTTPProxy.Port,
 		PACURL:      fmt.Sprintf("http://127.0.0.1:%d/proxy.pac", s.PACPort),
 		Ephemeral:   body.Ephemeral,
+		Custom:      s.customBrowsers(),
 	})
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
