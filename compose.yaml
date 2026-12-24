@@ -1,5 +1,6 @@
 # Compatible with `podman compose` and `docker compose`.
-# Copy `.env.example` to `.env` and set WHY2P_WEB_PASSWORD before exposing the WebUI.
+# Copy `.env.example` to `.env`. On first launch, open the WebUI and set a password.
+# WHY2P_WEB_PASSWORD is optional: set it to skip first-launch setup or to reset access.
 
 services:
   why2p:

@@ -106,18 +106,23 @@ func main() {
 		token = randomToken()
 	}
 	webPassword := firstNonEmpty(*webPasswordFlag, os.Getenv("WHY2P_WEB_PASSWORD"))
+	webPasswordHash := ""
+	if webMode && webPassword == "" {
+		hash, err := api.LoadWebPasswordHash(dirs.Data)
+		if err != nil {
+			fatal(err)
+		}
+		webPasswordHash = hash
+		if hash == "" {
+			fmt.Fprintln(os.Stderr, "WHY2P WebUI first-launch setup required. Open the WebUI to set a password.")
+		}
+	}
 
 	ln, err := api.ListenAPI(listenAddr, webMode)
 	if err != nil {
 		fatal(err)
 	}
 	_, portStr, _ := splitHostPort(ln.Addr().String())
-
-	if generated, ok := api.EnsureWebPassword(webDir, ln.Addr().String(), webPassword, providedToken); ok {
-		webPassword = generated
-		fmt.Fprintf(os.Stderr, "WHY2P WebUI password (generated): %s\n", webPassword)
-		fmt.Fprintf(os.Stdout, "WHY2P WebUI password (generated): %s\n", webPassword)
-	}
 
 	sites := eepsite.New(dirs.EepsitesConf(), dirs.EepsitesDir(), dirs.I2PDData(), dirs.TunnelsConf(), nil)
 	if err := sites.Restore(); err != nil {
@@ -190,20 +195,21 @@ func main() {
 	})
 
 	srv := &api.Server{
-		Dirs:           dirs,
-		Token:          token,
-		WebPassword:    webPassword,
-		WebDir:         webDir,
-		WebMode:        webMode,
-		ExposeProxies:  exposeProxies,
-		TrustedProxies: parseTrustedProxyEnv(os.Getenv("WHY2P_TRUSTED_PROXIES")),
-		Proc:           proc,
-		Logs:           logs.New(dirs.I2PDLog()),
-		PACPort:        atoi(portStr),
-		Eepsites:       sites,
-		Tray:           tray,
-		Torrents:       tm,
-		PortMap:        runner,
+		Dirs:            dirs,
+		Token:           token,
+		WebPassword:     webPassword,
+		WebPasswordHash: webPasswordHash,
+		WebDir:          webDir,
+		WebMode:         webMode,
+		ExposeProxies:   exposeProxies,
+		TrustedProxies:  parseTrustedProxyEnv(os.Getenv("WHY2P_TRUSTED_PROXIES")),
+		Proc:            proc,
+		Logs:            logs.New(dirs.I2PDLog()),
+		PACPort:         atoi(portStr),
+		Eepsites:        sites,
+		Tray:            tray,
+		Torrents:        tm,
+		PortMap:         runner,
 	}
 	runner.SetRefresh(srv.PortMapTarget)
 	srv.SyncPortMap()
@@ -228,7 +234,7 @@ func main() {
 		return proc.ApplyTunnelConfig()
 	})
 
-	api.WriteReady(os.Stdout, ln.Addr().String(), token)
+	api.AnnounceReady(os.Stdout, webMode, ln.Addr().String(), token)
 
 	go func() {
 		if err := httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {

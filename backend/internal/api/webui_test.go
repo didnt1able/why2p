@@ -38,7 +38,7 @@ func TestAuthStatusLoginLogoutAndCookie(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &status); err != nil {
 		t.Fatal(err)
 	}
-	if status["authRequired"] != true || status["authenticated"] != false || status["webMode"] != true {
+	if status["authRequired"] != true || status["authenticated"] != false || status["webMode"] != true || status["needsSetup"] != false {
 		t.Fatalf("unexpected status: %v", status)
 	}
 
@@ -213,7 +213,7 @@ func TestStaticWebServingAndSPAFallback(t *testing.T) {
 func TestEnsureWebPasswordGuard(t *testing.T) {
 	pw, generated := EnsureWebPassword("/web", "127.0.0.1:8080", "", "")
 	if generated || pw != "" {
-		t.Fatalf("loopback should not generate: %q %v", pw, generated)
+		t.Fatalf("first-launch setup replaced generated passwords: %q %v", pw, generated)
 	}
 	pw, generated = EnsureWebPassword("/web", "0.0.0.0:8080", "set-password", "")
 	if generated || pw != "set-password" {
@@ -221,11 +221,11 @@ func TestEnsureWebPasswordGuard(t *testing.T) {
 	}
 	pw, generated = EnsureWebPassword("/web", "0.0.0.0:8080", "", "token")
 	if generated || pw != "" {
-		t.Fatalf("token should satisfy guard: %q %v", pw, generated)
+		t.Fatalf("missing password should stay empty for first-launch setup: %q %v", pw, generated)
 	}
 	pw, generated = EnsureWebPassword("/web", "0.0.0.0:8080", "", "")
-	if !generated || len(pw) < 16 {
-		t.Fatalf("expected generated password, got %q %v", pw, generated)
+	if generated || pw != "" {
+		t.Fatalf("expected no generated password, got %q %v", pw, generated)
 	}
 	pw, generated = EnsureWebPassword("", "0.0.0.0:8080", "", "")
 	if generated || pw != "" {

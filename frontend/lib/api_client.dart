@@ -13,16 +13,19 @@ class AuthStatus {
     required this.authRequired,
     required this.authenticated,
     required this.webMode,
+    this.needsSetup = false,
   });
 
   final bool authRequired;
   final bool authenticated;
   final bool webMode;
+  final bool needsSetup;
 
   factory AuthStatus.fromJson(Map<String, dynamic> json) => AuthStatus(
     authRequired: json['authRequired'] == true,
     authenticated: json['authenticated'] == true,
     webMode: json['webMode'] == true,
+    needsSetup: json['needsSetup'] == true,
   );
 }
 
@@ -53,6 +56,10 @@ class ApiClient {
 
   Future<void> login(String password) async {
     await _sendJson('POST', '/v1/auth/login', {'password': password});
+  }
+
+  Future<void> setupPassword(String password) async {
+    await _sendJson('POST', '/v1/auth/setup', {'password': password});
   }
 
   Future<void> logout() async {
@@ -495,7 +502,10 @@ class ApiClient {
       http.MultipartFile.fromBytes('torrent', bytes, filename: name),
     );
     final streamed = await _withTimeout(_client.send(req), _timeout);
-    final res = await _withTimeout(http.Response.fromStream(streamed), _timeout);
+    final res = await _withTimeout(
+      http.Response.fromStream(streamed),
+      _timeout,
+    );
     _ensure(res);
     if (res.body.isEmpty) return {};
     return jsonDecode(res.body) as Map<String, dynamic>;
