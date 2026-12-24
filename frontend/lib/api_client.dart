@@ -261,6 +261,42 @@ class ApiClient {
   Future<void> openEepsiteFolder(String id) =>
       _send('POST', '/v1/eepsites/open', {'id': id});
 
+  Future<Map<String, dynamic>> eepsiteLive({String id = ''}) => _get(
+    '/v1/eepsites/live${id.isEmpty ? '' : '?id=${Uri.encodeQueryComponent(id)}'}',
+  );
+
+  Future<Map<String, dynamic>> eepsiteHealth(String id) =>
+      _get('/v1/eepsites/health?id=${Uri.encodeQueryComponent(id)}');
+
+  Future<void> rebuildEepsite(String id) =>
+      _post('/v1/eepsites/rebuild?id=${Uri.encodeQueryComponent(id)}');
+
+  Future<Map<String, dynamic>> deployEepsitePaths(
+    String id,
+    List<String> paths, {
+    String dest = '',
+  }) => _sendJson('POST', '/v1/eepsites/deploy?id=${Uri.encodeQueryComponent(id)}', {
+    'id': id,
+    'paths': paths,
+    'path': dest,
+  });
+
+  Future<Map<String, dynamic>> eepsiteVanity(String id, {String host = ''}) =>
+      _get(
+        '/v1/eepsites/vanity?id=${Uri.encodeQueryComponent(id)}&host=${Uri.encodeQueryComponent(host)}',
+      );
+
+  Future<void> clearEepsiteLogs(String id) =>
+      _post('/v1/eepsites/logs/clear?id=${Uri.encodeQueryComponent(id)}');
+
+  Future<DestKey> backupKey(String name, String path) async {
+    final json = await _sendJson('POST', '/v1/keys/backup', {
+      'name': name,
+      'path': path,
+    });
+    return DestKey.fromJson(json);
+  }
+
   Future<List<DirectorySite>> directory() async {
     final json = await _get('/v1/directory');
     return (json['sites'] as List? ?? [])

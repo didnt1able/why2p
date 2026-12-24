@@ -9,7 +9,8 @@ const windowChannel = MethodChannel('i2pd_desktop/window');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final controller = AppController();
+  const demo = bool.fromEnvironment('DEMO');
+  final controller = AppController(demo: demo);
   runApp(I2pdDesktopApp(controller: controller));
   await controller.boot();
 }

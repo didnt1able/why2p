@@ -459,6 +459,19 @@ class Eepsite {
     this.localUrl = '',
     this.directoryListing = false,
     this.rewriteOrigin = true,
+    this.custom404 = '',
+    this.readOnly = false,
+    this.rateLimit = 0,
+    this.securityHeaders = false,
+    this.vanityHost = '',
+    this.inboundLength = '3',
+    this.outboundLength = '3',
+    this.inboundQuantity = '5',
+    this.outboundQuantity = '5',
+    this.requestsPerMin = 0,
+    this.sparkline = const [],
+    this.health = '',
+    this.tunnel = '',
   });
   final String id;
   String name;
@@ -472,8 +485,21 @@ class Eepsite {
   final String b32;
   final String destination;
   final String localUrl;
-  final bool directoryListing;
+  bool directoryListing;
   bool rewriteOrigin;
+  String custom404;
+  bool readOnly;
+  int rateLimit;
+  bool securityHeaders;
+  String vanityHost;
+  String inboundLength;
+  String outboundLength;
+  String inboundQuantity;
+  String outboundQuantity;
+  double requestsPerMin;
+  List<int> sparkline;
+  String health;
+  String tunnel;
   factory Eepsite.fromJson(Map<String, dynamic> json) => Eepsite(
     id: '${json['id'] ?? ''}',
     name: '${json['name'] ?? ''}',
@@ -489,6 +515,21 @@ class Eepsite {
     localUrl: '${json['localUrl'] ?? ''}',
     directoryListing: json['directoryListing'] == true,
     rewriteOrigin: json['rewriteOrigin'] != false,
+    custom404: '${json['custom404'] ?? ''}',
+    readOnly: json['readOnly'] == true,
+    rateLimit: _asInt(json['rateLimit']),
+    securityHeaders: json['securityHeaders'] == true,
+    vanityHost: '${json['vanityHost'] ?? ''}',
+    inboundLength: '${json['inboundLength'] ?? '3'}',
+    outboundLength: '${json['outboundLength'] ?? '3'}',
+    inboundQuantity: '${json['inboundQuantity'] ?? '5'}',
+    outboundQuantity: '${json['outboundQuantity'] ?? '5'}',
+    requestsPerMin: _asDouble(json['requestsPerMin']),
+    sparkline: [
+      for (final n in (json['sparkline'] as List? ?? const [])) _asInt(n),
+    ],
+    health: '${json['health'] ?? ''}',
+    tunnel: '${json['tunnel'] ?? ''}',
   );
 }
 

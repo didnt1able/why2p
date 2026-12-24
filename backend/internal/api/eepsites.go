@@ -88,6 +88,10 @@ func (s *Server) handleKeyImport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleKeyExport(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		s.handleKeyBackup(w, r)
+		return
+	}
 	name, err := destkeys.NormalizeName(r.URL.Query().Get("name"))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
