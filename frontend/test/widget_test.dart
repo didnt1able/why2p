@@ -366,15 +366,20 @@ void main() {
     expect(find.text('Chibisafe'), findsWidgets);
     expect(find.text('Running'), findsWidgets);
 
-    await tester.tap(find.byKey(const Key('inspector-tab-files')));
+    expect(find.byKey(const Key('inspector-tab-files')), findsNothing);
+    expect(find.text('Files & Deploy'), findsNothing);
+    expect(find.byKey(const Key('eepsite-editor')), findsNothing);
+    expect(find.byKey(const Key('studio-tree')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('inspector-tab-logs')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byKey(const Key('eepsite-editor')), findsOneWidget);
-    expect(find.byKey(const Key('studio-tree')), findsOneWidget);
-    expect(
-      find.byKey(const Key('eepsite-preview'), skipOffstage: false),
-      findsOneWidget,
-    );
+    expect(find.text('Access log'), findsWidgets);
+
+    await tester.tap(find.byKey(const Key('inspector-tab-domain')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Vanity .i2p name'), findsOneWidget);
 
     await tester.ensureVisible(find.byKey(const Key('site-row-chibisafe')));
     await tester.tap(find.byKey(const Key('site-row-chibisafe')));
