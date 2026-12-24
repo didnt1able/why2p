@@ -1,10 +1,10 @@
-import 'dart:io';
-
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_controller.dart';
 import 'contrast.dart';
 import 'models.dart';
+import 'open_url.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -254,15 +254,22 @@ class _SettingsPageState extends State<SettingsPage> {
                   _outproxyCard(),
                 ],
               );
+              final hideDesktop = kIsWeb || c.webMode;
               final right = Column(
                 children: [
-                  _updatesCard(c),
-                  const SizedBox(height: 12),
+                  if (!hideDesktop) ...[
+                    _updatesCard(c),
+                    const SizedBox(height: 12),
+                  ],
                   _appearanceCard(c),
                   const SizedBox(height: 12),
                   _behaviourCard(c, s),
                   const SizedBox(height: 12),
                   _backupCard(c),
+                  if (hideDesktop && c.authenticated) ...[
+                    const SizedBox(height: 12),
+                    _signOutCard(c),
+                  ],
                 ],
               );
               if (stacked) {
@@ -679,9 +686,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _openRelease(String url) async {
-    try {
-      await Process.run('xdg-open', [url]);
-    } catch (_) {}
+    await openExternalUrl(url);
   }
 
   Widget _appearanceCard(AppController c) {
@@ -786,50 +791,80 @@ class _SettingsPageState extends State<SettingsPage> {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
-            SwitchListTile(
-              title: const Text('Minimize to tray'),
-              subtitle: Text(
-                c.trayAvailable || c.demo
-                    ? 'Keep i2pd running when the window is closed'
-                    : 'Tray host not detected; closing the window still quits',
+            if (!(kIsWeb || c.webMode))
+              SwitchListTile(
+                title: const Text('Minimize to tray'),
+                subtitle: Text(
+                  c.trayAvailable || c.demo
+                      ? 'Keep i2pd running when the window is closed'
+                      : 'Tray host not detected; closing the window still quits',
+                ),
+                value: s.minimizeToTray,
+                onChanged: (v) {
+                  setState(() => s.minimizeToTray = v);
+                  c.persistSettings();
+                },
               ),
-              value: s.minimizeToTray,
-              onChanged: (v) {
-                setState(() => s.minimizeToTray = v);
-                c.persistSettings();
-              },
-            ),
-            SwitchListTile(
-              title: const Text('Desktop notifications'),
-              subtitle: const Text(
-                'Notify when the router is ready or an eepsite starts or stops',
+            if (!(kIsWeb || c.webMode))
+              SwitchListTile(
+                title: const Text('Desktop notifications'),
+                subtitle: const Text(
+                  'Notify when the router is ready or an eepsite starts or stops',
+                ),
+                value: s.notifications,
+                onChanged: (v) {
+                  setState(() => s.notifications = v);
+                  c.persistSettings();
+                },
               ),
-              value: s.notifications,
-              onChanged: (v) {
-                setState(() => s.notifications = v);
-                c.persistSettings();
-              },
-            ),
-            SwitchListTile(
-              key: const Key('start-on-login'),
-              title: const Text('Start on login'),
-              subtitle: const Text(
-                'Writes ~/.config/autostart/i2pd-desktop.desktop',
+            if (!(kIsWeb || c.webMode))
+              SwitchListTile(
+                key: const Key('start-on-login'),
+                title: const Text('Start on login'),
+                subtitle: const Text(
+                  'Writes ~/.config/autostart/i2pd-desktop.desktop',
+                ),
+                value: s.startOnLogin,
+                onChanged: (v) {
+                  setState(() => s.startOnLogin = v);
+                  c.persistSettings();
+                },
               ),
-              value: s.startOnLogin,
-              onChanged: (v) {
-                setState(() => s.startOnLogin = v);
-                c.persistSettings();
-              },
-            ),
-            SwitchListTile(
-              key: const Key('ephemeral-toggle'),
-              title: const Text('Ephemeral browser sessions'),
-              subtitle: const Text(
-                'Launch a fresh temporary profile and wipe it when the browser exits',
+            if (!(kIsWeb || c.webMode))
+              SwitchListTile(
+                key: const Key('ephemeral-toggle'),
+                title: const Text('Ephemeral browser sessions'),
+                subtitle: const Text(
+                  'Launch a fresh temporary profile and wipe it when the browser exits',
+                ),
+                value: c.ephemeralBrowser,
+                onChanged: (v) => setState(() => c.setEphemeralBrowser(v)),
               ),
-              value: c.ephemeralBrowser,
-              onChanged: (v) => setState(() => c.setEphemeralBrowser(v)),
+            if (kIsWeb || c.webMode)
+              const ListTile(
+                title: Text('Headless server'),
+                subtitle: Text(
+                  'This WebUI is running without a desktop tray, notifications, or local browser launch.',
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _signOutCard(AppController c) {
+    return Card(
+      key: const Key('web-sign-out-card'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            const Expanded(child: Text('Signed in to this WebUI session.')),
+            OutlinedButton(
+              key: const Key('web-sign-out'),
+              onPressed: () => c.logout(),
+              child: const Text('Sign out'),
             ),
           ],
         ),

@@ -3,19 +3,31 @@ package xdg
 import (
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const appName = "i2pd-desktop"
 
 // Dirs holds the XDG locations used by the desktop app.
 type Dirs struct {
-	Config string
-	Data   string
-	Cache  string
-	Log    string
+	Config    string
+	Data      string
+	Cache     string
+	Log       string
+	Downloads string
 }
 
 func Resolve() (Dirs, error) {
+	if dataDir := strings.TrimSpace(os.Getenv("WHY2P_DATA_DIR")); dataDir != "" {
+		d := Dirs{
+			Config:    filepath.Join(dataDir, "config"),
+			Data:      dataDir,
+			Cache:     filepath.Join(dataDir, "cache"),
+			Log:       filepath.Join(dataDir, "logs"),
+			Downloads: strings.TrimSpace(os.Getenv("WHY2P_DOWNLOADS_DIR")),
+		}
+		return d, nil
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return Dirs{}, err
@@ -25,9 +37,10 @@ func Resolve() (Dirs, error) {
 	cacheHome := envOr("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 
 	d := Dirs{
-		Config: filepath.Join(configHome, appName),
-		Data:   filepath.Join(dataHome, appName),
-		Cache:  filepath.Join(cacheHome, appName),
+		Config:    filepath.Join(configHome, appName),
+		Data:      filepath.Join(dataHome, appName),
+		Cache:     filepath.Join(cacheHome, appName),
+		Downloads: strings.TrimSpace(os.Getenv("WHY2P_DOWNLOADS_DIR")),
 	}
 	d.Log = filepath.Join(d.Data, "logs")
 	return d, nil
@@ -47,6 +60,11 @@ func (d Dirs) Ensure() error {
 		filepath.Join(d.Config, "tunnels.d"),
 	} {
 		if err := os.MkdirAll(p, 0o700); err != nil {
+			return err
+		}
+	}
+	if d.Downloads != "" {
+		if err := os.MkdirAll(d.Downloads, 0o755); err != nil {
 			return err
 		}
 	}

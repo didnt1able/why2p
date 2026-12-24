@@ -73,6 +73,9 @@ class _BrowserPageState extends State<BrowserPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.controller.webMode) {
+      return _remoteAccessView(context);
+    }
     final browsers = widget.controller.browsers;
     final custom = widget.controller.customBrowsers;
     final pac = widget.controller.status.proxies['pac'] ?? '';
@@ -327,6 +330,82 @@ class _BrowserPageState extends State<BrowserPage> {
               ),
               if (pac.isNotEmpty) CopyChip(label: 'PAC', value: pac),
             ],
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton(
+            onPressed: () async {
+              final api = widget.controller.api;
+              if (api == null) return;
+              final result = await api.proxyHealth();
+              setState(() => health = '${result['message']}');
+            },
+            child: const Text('Proxy health check'),
+          ),
+          if (health != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(health!),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _remoteAccessView(BuildContext context) {
+    final httpProxy =
+        widget.controller.status.proxies['http'] ?? '127.0.0.1:4444';
+    final socks = widget.controller.status.proxies['socks'] ?? '127.0.0.1:4447';
+    final sam = widget.controller.status.proxies['sam'] ?? '127.0.0.1:7656';
+    final pageHost = Uri.base.host;
+    final host = pageHost.isEmpty ||
+            pageHost == '127.0.0.1' ||
+            pageHost == 'localhost' ||
+            pageHost == '::1'
+        ? '<your-vps-host>'
+        : pageHost;
+    final tunnel =
+        'ssh -N -L 4444:127.0.0.1:4444 -L 4447:127.0.0.1:4447 user@$host';
+    return PageFrame(
+      title: 'Proxy & Remote Access',
+      subtitle:
+          'Browse .i2p sites from your laptop by forwarding the container proxies over SSH.',
+      child: ListView(
+        key: const Key('browser-list'),
+        children: [
+          const Text(
+            'The I2P HTTP and SOCKS5 proxies stay bound to localhost on the VPS. Open an SSH tunnel from your laptop, then point a browser at the forwarded ports.',
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              CopyChip(label: 'HTTP proxy', value: httpProxy),
+              CopyChip(label: 'SOCKS5', value: socks),
+              CopyChip(label: 'SAM', value: sam),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Card(
+            key: const Key('ssh-tunnel-card'),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'SSH tunnel from your laptop',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Run this on the machine where you browse, then set the browser HTTP proxy to 127.0.0.1:4444.',
+                  ),
+                  const SizedBox(height: 12),
+                  CopyChip(label: 'ssh -L', value: tunnel),
+                ],
+              ),
+            ),
           ),
           const SizedBox(height: 12),
           OutlinedButton(

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -30,6 +31,9 @@ import (
 func main() {
 	listen := flag.String("listen", "127.0.0.1:0", "local API listen address")
 	tokenFlag := flag.String("token", "", "bearer token (generated if empty)")
+	webDirFlag := flag.String("web-dir", "", "directory of built Flutter web files to serve")
+	webPasswordFlag := flag.String("web-password", "", "password for the WebUI login")
+	exposeProxiesFlag := flag.Bool("expose-proxies", false, "bind HTTP/SOCKS/SAM proxies on all interfaces")
 	parentPID := flag.Int("parent-pid", 0, "exit when this parent PID disappears")
 	autostart := flag.Bool("autostart", true, "start i2pd on launch")
 	i2pdBin := flag.String("i2pd", "", "path to i2pd binary")
@@ -47,6 +51,18 @@ func main() {
 		os.Exit(0)
 	}
 
+	webDir := firstNonEmpty(*webDirFlag, os.Getenv("WHY2P_WEB_DIR"))
+	webMode := webDir != ""
+	exposeProxies := *exposeProxiesFlag || envTruthy(os.Getenv("WHY2P_EXPOSE_PROXIES"))
+	listenAddr := *listen
+	if !flagWasSet("listen") {
+		if envListen := strings.TrimSpace(os.Getenv("WHY2P_LISTEN")); envListen != "" {
+			listenAddr = envListen
+		} else if webMode {
+			listenAddr = "0.0.0.0:8080"
+		}
+	}
+
 	dirs, err := xdg.Resolve()
 	if err != nil {
 		fatal(err)
@@ -56,7 +72,8 @@ func main() {
 		scope = instance.ScopeDataDir
 	}
 	replaceWait := 8 * time.Second
-	if *takeover || *takeoverOnly {
+	doTakeover := (*takeover || *takeoverOnly) && !webMode
+	if doTakeover {
 		if err := replaceRunningInstance(dirs, *parentPID, scope, replaceWait); err != nil {
 			fmt.Fprintf(os.Stderr, "takeover: %v\n", err)
 		}
@@ -64,11 +81,11 @@ func main() {
 	if *takeoverOnly {
 		os.Exit(0)
 	}
-	if err := config.EnsureFiles(dirs); err != nil {
+	if err := config.EnsureFilesModeExpose(dirs, webMode, exposeProxies); err != nil {
 		fatal(err)
 	}
 	process.RaiseOpenFileLimit()
-	lock, err := acquireAfterReplace(dirs, *parentPID, scope, *takeover, replaceWait)
+	lock, err := acquireAfterReplace(dirs, *parentPID, scope, doTakeover, replaceWait)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(2)
@@ -83,29 +100,42 @@ func main() {
 	proc := process.New(bin, dirs.I2PDData(), dirs.I2PDConf(), dirs.TunnelsConf(), api.CertsDir(dirs), dirs.I2PDLog(), dirs.PIDFile())
 	proc.ProbeVersion()
 
-	token := *tokenFlag
-	if token == "" {
-		token = os.Getenv("I2PD_DESKTOP_TOKEN")
-	}
+	providedToken := firstNonEmpty(*tokenFlag, os.Getenv("I2PD_DESKTOP_TOKEN"), os.Getenv("WHY2P_AUTH_TOKEN"))
+	token := providedToken
 	if token == "" {
 		token = randomToken()
 	}
+	webPassword := firstNonEmpty(*webPasswordFlag, os.Getenv("WHY2P_WEB_PASSWORD"))
 
-	ln, err := api.ListenLocal(*listen)
+	ln, err := api.ListenAPI(listenAddr, webMode)
 	if err != nil {
 		fatal(err)
 	}
 	_, portStr, _ := splitHostPort(ln.Addr().String())
+
+	if generated, ok := api.EnsureWebPassword(webDir, ln.Addr().String(), webPassword, providedToken); ok {
+		webPassword = generated
+		fmt.Fprintf(os.Stderr, "WHY2P WebUI password (generated): %s\n", webPassword)
+		fmt.Fprintf(os.Stdout, "WHY2P WebUI password (generated): %s\n", webPassword)
+	}
 
 	sites := eepsite.New(dirs.EepsitesConf(), dirs.EepsitesDir(), dirs.I2PDData(), dirs.TunnelsConf(), nil)
 	if err := sites.Restore(); err != nil {
 		fmt.Fprintf(os.Stderr, "eepsites restore: %v\n", err)
 	}
 
-	tray := desktop.NewTray()
-	tray.Start()
+	var tray *desktop.Tray
+	if !webMode {
+		tray = desktop.NewTray()
+		tray.Start()
+	}
 
+	downloadDir := dirs.Downloads
+	if downloadDir == "" {
+		downloadDir = torrents.DefaultDownloadDir()
+	}
 	tm := torrents.New(dirs.TorrentsDir(), torrents.Options{
+		DownloadDir: downloadDir,
 		Endpoints: func() torrents.Endpoints {
 			f, err := iniconf.Load(dirs.I2PDConf())
 			if err != nil {
@@ -160,15 +190,20 @@ func main() {
 	})
 
 	srv := &api.Server{
-		Dirs:     dirs,
-		Token:    token,
-		Proc:     proc,
-		Logs:     logs.New(dirs.I2PDLog()),
-		PACPort:  atoi(portStr),
-		Eepsites: sites,
-		Tray:     tray,
-		Torrents: tm,
-		PortMap:  runner,
+		Dirs:           dirs,
+		Token:          token,
+		WebPassword:    webPassword,
+		WebDir:         webDir,
+		WebMode:        webMode,
+		ExposeProxies:  exposeProxies,
+		TrustedProxies: parseTrustedProxyEnv(os.Getenv("WHY2P_TRUSTED_PROXIES")),
+		Proc:           proc,
+		Logs:           logs.New(dirs.I2PDLog()),
+		PACPort:        atoi(portStr),
+		Eepsites:       sites,
+		Tray:           tray,
+		Torrents:       tm,
+		PortMap:        runner,
 	}
 	runner.SetRefresh(srv.PortMapTarget)
 	srv.SyncPortMap()
@@ -205,10 +240,12 @@ func main() {
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	stop := make(chan struct{})
 
-	if *parentPID > 0 {
-		go watchParent(*parentPID, stop)
-	} else if ppid := os.Getppid(); ppid > 1 {
-		go watchParent(ppid, stop)
+	if !webMode {
+		if *parentPID > 0 {
+			go watchParent(*parentPID, stop)
+		} else if ppid := os.Getppid(); ppid > 1 {
+			go watchParent(ppid, stop)
+		}
 	}
 
 	select {
@@ -216,7 +253,9 @@ func main() {
 	case <-stop:
 	}
 
-	tray.Close()
+	if tray != nil {
+		tray.Close()
+	}
 	stopWithTimeout(2*time.Second, tm.Stop)
 	runner.Configure(false, "", "", 0)
 	sites.StopAll()
@@ -224,6 +263,45 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	_ = httpSrv.Shutdown(ctx)
+}
+
+func flagWasSet(name string) bool {
+	found := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			found = true
+		}
+	})
+	return found
+}
+
+func envTruthy(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+func parseTrustedProxyEnv(spec string) []string {
+	var out []string
+	for _, part := range strings.Split(spec, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
 
 func replaceRunningInstance(dirs xdg.Dirs, parentPID int, scope instance.Scope, wait time.Duration) error {

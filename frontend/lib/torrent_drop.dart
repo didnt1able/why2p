@@ -1,11 +1,12 @@
-import 'dart:io';
+import 'fs_stub.dart';
 
 /// A filesystem path received from a desktop drag-and-drop gesture.
 class DroppedPath {
-  const DroppedPath(this.path, {this.isDirectory = false});
+  const DroppedPath(this.path, {this.isDirectory = false, this.bytes});
 
   final String path;
   final bool isDirectory;
+  final List<int>? bytes;
 
   String get name {
     final trimmed = path.endsWith('/') && path.length > 1
@@ -42,12 +43,7 @@ String normalizeDroppedPath(String raw) {
 
 bool looksLikeDirectory(DroppedPath item) {
   if (item.isDirectory) return true;
-  try {
-    return FileSystemEntity.typeSync(item.path, followLinks: true) ==
-        FileSystemEntityType.directory;
-  } catch (_) {
-    return false;
-  }
+  return pathIsDirectory(item.path);
 }
 
 bool isTorrentFilePath(String path) {

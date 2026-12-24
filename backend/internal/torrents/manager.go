@@ -151,6 +151,9 @@ func New(dir string, opt Options) *Manager {
 }
 
 func DefaultDownloadDir() string {
+	if v := strings.TrimSpace(os.Getenv("WHY2P_DOWNLOADS_DIR")); v != "" {
+		return v
+	}
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return "I2P-Torrents"

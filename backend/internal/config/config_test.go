@@ -70,3 +70,38 @@ func TestHardenRewritesPublicBind(t *testing.T) {
 		t.Fatal("default password was not rotated")
 	}
 }
+
+func TestHardenContainerBindsDefaultsToLoopback(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "data"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
+	t.Setenv("WHY2P_DATA_DIR", "")
+	dirs, err := xdg.Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureFiles(dirs); err != nil {
+		t.Fatal(err)
+	}
+	if err := HardenContainerBinds(dirs, false); err != nil {
+		t.Fatal(err)
+	}
+	f, err := iniconf.Load(dirs.I2PDConf())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Get("httpproxy", "address") != "127.0.0.1" || f.Get("socksproxy", "address") != "127.0.0.1" || f.Get("sam", "address") != "127.0.0.1" {
+		t.Fatalf("web mode proxies should stay on loopback: http=%s socks=%s sam=%s", f.Get("httpproxy", "address"), f.Get("socksproxy", "address"), f.Get("sam", "address"))
+	}
+	if err := HardenContainerBinds(dirs, true); err != nil {
+		t.Fatal(err)
+	}
+	f, err = iniconf.Load(dirs.I2PDConf())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Get("httpproxy", "address") != "0.0.0.0" || f.Get("sam", "address") != "0.0.0.0" {
+		t.Fatalf("expose proxies should bind all interfaces: http=%s sam=%s", f.Get("httpproxy", "address"), f.Get("sam", "address"))
+	}
+}

@@ -673,11 +673,12 @@ class _LogsPageState extends State<LogsPage> {
                 Wrap(
                   spacing: 8,
                   children: [
-                    OutlinedButton(
-                      onPressed: () =>
-                          widget.controller.run((api) => api.openDir('logs')),
-                      child: const Text('Open log folder'),
-                    ),
+                    if (!(widget.controller.webMode))
+                      OutlinedButton(
+                        onPressed: () =>
+                            widget.controller.run((api) => api.openDir('logs')),
+                        child: const Text('Open log folder'),
+                      ),
                     TextButton(
                       onPressed: () => AppNav.go(context, 'router'),
                       child: const Text('Raw config'),

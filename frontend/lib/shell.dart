@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'addressbook_page.dart';
@@ -351,6 +352,10 @@ class _Sidebar extends StatelessWidget {
                           (item.id == 'settings' && page == 'settings'),
                       extended: extended,
                       badge: _badge(item.id),
+                      labelOverride: item.id == 'browser' &&
+                              (kIsWeb || controller.webMode)
+                          ? 'Proxy'
+                          : null,
                       onTap: () => onOpen(item.id),
                     ),
                 ],
@@ -412,6 +417,14 @@ class _Sidebar extends StatelessWidget {
                         Text(
                           'up ${formatUptime(s.router.uptimeMs)}',
                           style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                      if ((kIsWeb || controller.webMode) &&
+                          controller.authenticated)
+                        IconButton(
+                          key: const Key('sidebar-sign-out'),
+                          tooltip: 'Sign out',
+                          onPressed: () => controller.logout(),
+                          icon: const Icon(Icons.logout, size: 18),
                         ),
                     ],
                   ),
@@ -475,12 +488,14 @@ class _NavTile extends StatelessWidget {
     required this.extended,
     required this.onTap,
     this.badge,
+    this.labelOverride,
   });
   final _NavItem item;
   final bool selected;
   final bool extended;
   final VoidCallback onTap;
   final String? badge;
+  final String? labelOverride;
 
   @override
   Widget build(BuildContext context) {
@@ -507,7 +522,7 @@ class _NavTile extends StatelessWidget {
                 Icon(selected ? item.selectedIcon : item.icon, size: 20),
                 if (extended) ...[
                   const SizedBox(width: 10),
-                  Expanded(child: Text(item.label)),
+                  Expanded(child: Text(labelOverride ?? item.label)),
                   if (badge != null)
                     Container(
                       key: Key('nav-count-${item.id}'),
@@ -1348,21 +1363,22 @@ class _RouterPageState extends State<RouterPage> {
           Text('Network state: ${s.router.netStatusText}'),
           Text('I2PControl: ${s.controlOk ? 'connected' : s.controlErr}'),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            children: [
-              OutlinedButton(
-                onPressed: () =>
-                    widget.controller.run((api) => api.openDir('config')),
-                child: const Text('Open config directory'),
-              ),
-              OutlinedButton(
-                onPressed: () =>
-                    widget.controller.run((api) => api.openDir('data')),
-                child: const Text('Open data directory'),
-              ),
-            ],
-          ),
+          if (!(kIsWeb || widget.controller.webMode))
+            Wrap(
+              spacing: 8,
+              children: [
+                OutlinedButton(
+                  onPressed: () =>
+                      widget.controller.run((api) => api.openDir('config')),
+                  child: const Text('Open config directory'),
+                ),
+                OutlinedButton(
+                  onPressed: () =>
+                      widget.controller.run((api) => api.openDir('data')),
+                  child: const Text('Open data directory'),
+                ),
+              ],
+            ),
           const SizedBox(height: 16),
           Text('Raw i2pd.conf', style: Theme.of(context).textTheme.titleMedium),
           TextField(controller: rawConf, maxLines: 12, enabled: loaded),

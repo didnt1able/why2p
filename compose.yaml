@@ -1,0 +1,47 @@
+# Compatible with `podman compose` and `docker compose`.
+# Copy `.env.example` to `.env` and set WHY2P_WEB_PASSWORD before exposing the WebUI.
+
+services:
+  why2p:
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: ghcr.io/didnt1able/why2p:latest
+    container_name: why2p
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      WHY2P_WEB_PASSWORD: ${WHY2P_WEB_PASSWORD:-}
+      WHY2P_DATA_DIR: /data
+      WHY2P_DOWNLOADS_DIR: /downloads
+      WHY2P_LISTEN: 0.0.0.0:8080
+      WHY2P_WEB_DIR: /usr/share/why2p/web
+      # Proxies stay on container loopback unless you opt in. Docker/Podman port
+      # maps reach the container interface, so set this to true before using the
+      # published 4444/4447/7656 ports. Host publishes remain 127.0.0.1.
+      WHY2P_EXPOSE_PROXIES: ${WHY2P_EXPOSE_PROXIES:-false}
+      # Optional comma-separated IPs/CIDRs for reverse-proxy login rate limiting.
+      WHY2P_TRUSTED_PROXIES: ${WHY2P_TRUSTED_PROXIES:-}
+    ports:
+      # Keep the WebUI on localhost and put Caddy, Nginx, or Tailscale in front.
+      # To expose it directly, change 127.0.0.1:8080:8080 to 8080:8080 and use HTTPS.
+      - "127.0.0.1:8080:8080"
+      # I2P proxies stay on the VPS loopback so they are not left open to the internet.
+      - "127.0.0.1:4444:4444"
+      - "127.0.0.1:4447:4447"
+      - "127.0.0.1:7656:7656"
+      # I2P router port (TCP+UDP). Open this port on the VPS firewall.
+      - "45678:45678/tcp"
+      - "45678:45678/udp"
+    volumes:
+      # Named volumes persist i2pd state, keys, eepsites, settings, and torrents.
+      # On SELinux hosts (Fedora, Bazzite) bind mounts need :Z, for example:
+      #   - ./data:/data:Z
+      #   - ./downloads:/downloads:Z
+      - why2p-data:/data
+      - why2p-downloads:/downloads
+
+volumes:
+  why2p-data:
+  why2p-downloads:

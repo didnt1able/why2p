@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"i2pd-desktop/backend/internal/iniconf"
 	"i2pd-desktop/backend/internal/xdg"
@@ -105,6 +106,10 @@ func DefaultTunnelsConf() string {
 }
 
 func EnsureFiles(dirs xdg.Dirs) error {
+	return EnsureFilesMode(dirs, false)
+}
+
+func EnsureFilesMode(dirs xdg.Dirs, containerBinds bool) error {
 	if err := dirs.Ensure(); err != nil {
 		return err
 	}
@@ -117,6 +122,29 @@ func EnsureFiles(dirs xdg.Dirs) error {
 		if err := os.WriteFile(dirs.TunnelsConf(), []byte(DefaultTunnelsConf()), 0o600); err != nil {
 			return err
 		}
+	}
+	if containerBinds {
+		return HardenContainerBinds(dirs, false)
+	}
+	return HardenLocalBinds(dirs)
+}
+
+func EnsureFilesModeExpose(dirs xdg.Dirs, webMode, exposeProxies bool) error {
+	if err := dirs.Ensure(); err != nil {
+		return err
+	}
+	if _, err := os.Stat(dirs.I2PDConf()); os.IsNotExist(err) {
+		if err := DefaultI2PDConf(dirs, RandomPassword()).Save(dirs.I2PDConf()); err != nil {
+			return err
+		}
+	}
+	if _, err := os.Stat(dirs.TunnelsConf()); os.IsNotExist(err) {
+		if err := os.WriteFile(dirs.TunnelsConf(), []byte(DefaultTunnelsConf()), 0o600); err != nil {
+			return err
+		}
+	}
+	if webMode {
+		return HardenContainerBinds(dirs, exposeProxies)
 	}
 	return HardenLocalBinds(dirs)
 }
@@ -157,6 +185,68 @@ func HardenLocalBinds(dirs xdg.Dirs) error {
 	}
 	if f.Get("socksproxy", "enabled") == "" {
 		f.Set("socksproxy", "enabled", "true")
+		changed = true
+	}
+	if f.Get("addressbook", "defaulturl") == "" {
+		f.Set("addressbook", "enabled", "true")
+		f.Set("addressbook", "defaulturl", DefaultAddressbookURL)
+		changed = true
+	}
+	if f.Get("addressbook", "subscriptions") == "" {
+		f.Set("addressbook", "subscriptions", DefaultSubscriptions)
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	return f.Save(dirs.I2PDConf())
+}
+
+// HardenContainerBinds keeps management listeners on loopback. HTTP, SOCKS, and
+// SAM proxies stay on loopback unless exposeProxies is set.
+func HardenContainerBinds(dirs xdg.Dirs, exposeProxies bool) error {
+	f, err := iniconf.Load(dirs.I2PDConf())
+	if err != nil {
+		return err
+	}
+	changed := false
+	force := func(section, key, value string) {
+		if f.Get(section, key) != value {
+			f.Set(section, key, value)
+			changed = true
+		}
+	}
+	force("", "daemon", "false")
+	force("", "log", "file")
+	force("", "logfile", dirs.I2PDLog())
+	force("", "pidfile", dirs.PIDFile())
+	force("", "tunconf", dirs.TunnelsConf())
+	proxyAddr := "127.0.0.1"
+	if exposeProxies {
+		proxyAddr = "0.0.0.0"
+	}
+	force("http", "address", "127.0.0.1")
+	force("httpproxy", "address", proxyAddr)
+	force("socksproxy", "address", proxyAddr)
+	force("sam", "address", proxyAddr)
+	force("i2cp", "address", "127.0.0.1")
+	force("bob", "address", "127.0.0.1")
+	force("i2pcontrol", "enabled", "true")
+	force("i2pcontrol", "address", "127.0.0.1")
+	if f.Get("i2pcontrol", "password") == "" || f.Get("i2pcontrol", "password") == "itoopie" {
+		f.Set("i2pcontrol", "password", RandomPassword())
+		changed = true
+	}
+	if f.Get("httpproxy", "enabled") == "" {
+		f.Set("httpproxy", "enabled", "true")
+		changed = true
+	}
+	if f.Get("socksproxy", "enabled") == "" {
+		f.Set("socksproxy", "enabled", "true")
+		changed = true
+	}
+	if port := strings.TrimSpace(os.Getenv("WHY2P_I2PD_PORT")); port != "" && f.Get("", "port") == "" {
+		f.Set("", "port", port)
 		changed = true
 	}
 	if f.Get("addressbook", "defaulturl") == "" {

@@ -97,10 +97,16 @@ func (s *Server) handleTorrents(w http.ResponseWriter, r *http.Request) {
 		if st, err := os.Stat(path); err == nil && !st.IsDir() {
 			path = dirOf(path)
 		}
-		_ = exec.Command("xdg-open", path).Start()
+		if !s.WebMode {
+			_ = exec.Command("xdg-open", path).Start()
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"path": path})
 	case path == "pick" && r.Method == http.MethodPost:
 		kind := r.URL.Query().Get("kind")
+		if s.WebMode {
+			writeErr(w, http.StatusBadRequest, "file picker is unavailable in web mode")
+			return
+		}
 		picked, err := pickPath(kind, r.URL.Query().Get("name"))
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())

@@ -273,6 +273,7 @@ class StatusSnapshot {
     AppRouterConfig? config,
     this.controlOk = false,
     this.controlErr = '',
+    this.webMode = false,
     List<BandwidthSample>? history,
     Map<String, String>? proxies,
     Reachability? reachability,
@@ -290,6 +291,7 @@ class StatusSnapshot {
   final AppRouterConfig config;
   final bool controlOk;
   final String controlErr;
+  final bool webMode;
   final List<BandwidthSample> history;
   final Map<String, String> proxies;
   final Reachability reachability;
@@ -312,6 +314,7 @@ class StatusSnapshot {
       config: AppRouterConfig.fromJson(json['config'] as Map<String, dynamic>?),
       controlOk: json['controlOk'] == true,
       controlErr: '${json['controlErr'] ?? ''}',
+      webMode: json['webMode'] == true,
       history: history,
       proxies: proxies,
       reachability: Reachability.fromJson(
