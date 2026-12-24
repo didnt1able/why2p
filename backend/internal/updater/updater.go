@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -469,7 +470,9 @@ func (c *Client) Restart() (Status, error) {
 	}
 	start := c.StartAppImage
 	if start == nil {
-		start = StartDetachedAppImage
+		start = func(path string) error {
+			return StartAppImageAfterExit(path, os.Getpid())
+		}
 	}
 	if err := start(path); err != nil {
 		c.fail("could not start the updated AppImage: " + err.Error())
@@ -495,6 +498,80 @@ func StartDetachedAppImage(path string) error {
 	cmd.Stderr = nil
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	return cmd.Start()
+}
+
+// StartAppImageAfterExit starts a helper that waits until pid exits, then launches path.
+// The helper is detached so the new AppImage is not a child of the instance being replaced.
+func StartAppImageAfterExit(path string, pid int) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(self, "--relaunch-after-pid", strconv.Itoa(pid), "--relaunch-appimage", path)
+	cmd.Env = cleanedAppImageEnv(os.Environ())
+	cmd.Stdin = nil
+	cmd.Stdout = nil
+	cmd.Stderr = nil
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	return cmd.Start()
+}
+
+// RelaunchAfterExit waits for pid to disappear, then starts the updated AppImage.
+func RelaunchAfterExit(pid int, appImage string, timeout time.Duration) error {
+	appImage = strings.TrimSpace(appImage)
+	if pid <= 1 {
+		return fmt.Errorf("relaunch pid is missing")
+	}
+	if appImage == "" {
+		return fmt.Errorf("AppImage path is missing")
+	}
+	if err := WaitForPID(pid, timeout); err != nil {
+		_ = syscall.Kill(pid, syscall.SIGTERM)
+		if waitErr := WaitForPID(pid, 2*time.Second); waitErr != nil {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+			_ = WaitForPID(pid, time.Second)
+		}
+	}
+	if _, err := os.Stat(appImage); err != nil {
+		return fmt.Errorf("updated AppImage is missing: %w", err)
+	}
+	return StartDetachedAppImage(appImage)
+}
+
+// WaitForPID waits until pid is gone or timeout expires.
+// A zombie is treated as exited so a parent that has not reaped the old
+// backend cannot stall the update relaunch.
+func WaitForPID(pid int, timeout time.Duration) error {
+	if pid <= 1 {
+		return nil
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		if processExited(pid) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("process %d is still running", pid)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func processExited(pid int) bool {
+	if err := syscall.Kill(pid, 0); err != nil {
+		return true
+	}
+	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return true
+	}
+	text := string(raw)
+	end := strings.LastIndex(text, ")")
+	if end < 0 || end+2 >= len(text) {
+		return false
+	}
+	state := text[end+2]
+	return state == 'Z' || state == 'X'
 }
 
 func cleanedAppImageEnv(env []string) []string {

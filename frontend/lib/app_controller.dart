@@ -79,6 +79,7 @@ class AppController extends ChangeNotifier {
   bool logsLive = false;
   Timer? _poll;
   bool _quitting = false;
+  bool exitRequested = false;
 
   int get activeTorrentCount => torrents.where((item) {
     final state = '${item['state'] ?? ''}'.toLowerCase();
@@ -843,6 +844,9 @@ class AppController extends ChangeNotifier {
     try {
       updateStatus = await client.restartAfterUpdate();
       error = null;
+      // The old window must quit even when close-to-tray is enabled so the
+      // updated AppImage can take the single-instance lock.
+      exitRequested = true;
     } catch (e) {
       error = '$e';
     }

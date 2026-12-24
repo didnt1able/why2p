@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -299,6 +300,63 @@ func TestRestartUsesHooksAndDoesNotExitTestProcess(t *testing.T) {
 	if started.Load() != app {
 		t.Fatalf("started %v", started.Load())
 	}
+}
+
+func TestWaitForPIDReturnsWhenProcessExits(t *testing.T) {
+	cmd := exec.Command("sleep", "0.2")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := WaitForPID(cmd.Process.Pid, 2*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+}
+
+func TestRelaunchAfterExitStartsAppImage(t *testing.T) {
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "started")
+	app := filepath.Join(dir, "updated.AppImage")
+	script := "#!/bin/bash\necho started > \"" + marker + "\"\n"
+	if err := os.WriteFile(app, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	holder := exec.Command("sleep", "30")
+	if err := holder.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if holder.Process != nil {
+			_ = holder.Process.Kill()
+			_, _ = holder.Process.Wait()
+		}
+	})
+	done := make(chan error, 1)
+	go func() {
+		done <- RelaunchAfterExit(holder.Process.Pid, app, 3*time.Second)
+	}()
+	time.Sleep(100 * time.Millisecond)
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("AppImage started before the previous pid exited")
+	}
+	_ = holder.Process.Kill()
+	_, _ = holder.Process.Wait()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("relaunch did not finish")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(marker); err == nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("updated AppImage was not started after the previous pid exited")
 }
 
 func TestRestartRefusedUnlessReady(t *testing.T) {

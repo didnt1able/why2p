@@ -111,6 +111,34 @@ void main() {
     expect(find.textContaining('25%'), findsOneWidget);
   });
 
+  test('demo restart after update does not request exit', () async {
+    final controller = AppController(demo: true);
+    await controller.boot();
+    await controller.restartAfterUpdate();
+    expect(controller.exitRequested, isFalse);
+  });
+
+  testWidgets('update restart exit request quits even with close-to-tray', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1500, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = AppController(demo: true);
+    await controller.boot();
+    controller.settings.minimizeToTray = true;
+    controller.trayAvailable = true;
+    await tester.pumpWidget(I2pdDesktopApp(controller: controller));
+    await tester.pump();
+    controller.exitRequested = true;
+    controller.notifyListeners();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(controller.exitRequested, isTrue);
+  });
+
   testWidgets('settings updates card shows restart action', (tester) async {
     await _pumpSettings(
       tester,

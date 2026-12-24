@@ -252,7 +252,15 @@ func (m *Manager) Stop() {
 	for _, sw := range swarms {
 		sw.close()
 	}
-	m.wg.Wait()
+	done := make(chan struct{})
+	go func() {
+		m.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+	}
 }
 
 func (m *Manager) spawn(fn func()) bool {

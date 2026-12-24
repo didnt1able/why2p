@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 )
 
 // ErrAlreadyRunning is returned when another I2P Desktop backend holds the lock.
@@ -15,6 +16,34 @@ var ErrAlreadyRunning = errors.New("I2P Desktop is already running")
 type Lock struct {
 	path string
 	file *os.File
+}
+
+// AcquireWait retries Acquire until the lock is free or timeout expires.
+func AcquireWait(path string, timeout time.Duration) (*Lock, error) {
+	if timeout <= 0 {
+		return Acquire(path)
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		lock, err := Acquire(path)
+		if err == nil {
+			return lock, nil
+		}
+		if !errors.Is(err, ErrAlreadyRunning) || time.Now().After(deadline) {
+			return nil, err
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// LockFree reports whether path can be locked exclusively right now.
+func LockFree(path string) bool {
+	lock, err := Acquire(path)
+	if err != nil {
+		return false
+	}
+	_ = lock.Close()
+	return true
 }
 
 // Acquire takes a non-blocking exclusive lock on path.

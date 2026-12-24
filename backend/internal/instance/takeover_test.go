@@ -10,6 +10,43 @@ import (
 	"time"
 )
 
+func TestSelectTargetsReplacesAncestorDesktopDuringUpdateRestart(t *testing.T) {
+	const (
+		self       = 40
+		apprun     = 39
+		oldBackend = 38
+		oldUI      = 37
+		newUI      = 41
+	)
+	procs := []Proc{
+		{PID: self, PPID: apprun, UID: 1000, Cmdline: "/tmp/mount/usr/bin/i2pd-desktop-backend\x00--takeover-only"},
+		{PID: apprun, PPID: oldBackend, UID: 1000, Cmdline: "/bin/bash\x00/tmp/mount/AppRun"},
+		{PID: oldBackend, PPID: oldUI, UID: 1000, Cmdline: "/tmp/old/usr/bin/i2pd-desktop-backend\x00--parent-pid\x0037"},
+		{PID: oldUI, PPID: 1, UID: 1000, Cmdline: "/tmp/old/usr/lib/i2pd-desktop/i2pd_desktop"},
+	}
+	ancestors := map[int]bool{apprun: true, oldBackend: true, oldUI: true}
+	recorded := map[int]string{oldBackend: "lock"}
+	got := SelectTargets(procs, self, 0, ancestors, 1000, recorded)
+	want := []int{oldUI, oldBackend}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("targets = %v, want %v", got, want)
+	}
+
+	child := []Proc{
+		{PID: 50, PPID: newUI, UID: 1000, Cmdline: "/tmp/mount/usr/bin/i2pd-desktop-backend\x00--parent-pid\x0041"},
+		{PID: newUI, PPID: 1, UID: 1000, Cmdline: "/tmp/mount/usr/lib/i2pd-desktop/i2pd_desktop"},
+		{PID: apprun, PPID: oldBackend, UID: 1000, Cmdline: "/tmp/I2PD-Desktop-x86_64.AppImage"},
+		{PID: oldBackend, PPID: oldUI, UID: 1000, Cmdline: "/tmp/old/usr/bin/i2pd-desktop-backend"},
+		{PID: oldUI, PPID: 1, UID: 1000, Cmdline: "/tmp/old/usr/lib/i2pd-desktop/i2pd_desktop"},
+	}
+	childAncestors := map[int]bool{newUI: true, apprun: true, oldBackend: true, oldUI: true}
+	got = SelectTargets(child, 50, newUI, childAncestors, 1000, recorded)
+	want = []int{oldUI, oldBackend}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("child targets = %v, want %v", got, want)
+	}
+}
+
 func TestSelectTargetsSkipsSelfAncestorsBrowserAndStrangers(t *testing.T) {
 	const (
 		self     = 10
@@ -38,7 +75,7 @@ func TestSelectTargetsSkipsSelfAncestorsBrowserAndStrangers(t *testing.T) {
 	}
 	ancestors := map[int]bool{parent: true}
 	recordedPIDs := map[int]string{recorded: "i2pd"}
-	got := SelectTargets(procs, self, ancestors, 1000, recordedPIDs)
+	got := SelectTargets(procs, self, parent, ancestors, 1000, recordedPIDs)
 	want := []int{ui, backend, managed, recorded}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("targets = %v, want %v", got, want)
@@ -219,6 +256,132 @@ func TestTakeoverStopsHolderAndSparesUnrelated(t *testing.T) {
 		t.Fatalf("acquire after takeover: %v", err)
 	}
 	_ = lock.Close()
+}
+
+func TestTakeoverReplacesAncestorLockHolder(t *testing.T) {
+	if os.Getenv("I2PD_DESKTOP_TAKEOVER_CHILD") == "1" {
+		dir := os.Getenv("I2PD_DESKTOP_TAKEOVER_DIR")
+		_, err := Takeover(TakeoverOptions{
+			DataDir: dir,
+			SelfPID: os.Getpid(),
+			Wait:    3 * time.Second,
+			Scope:   ScopeDataDir,
+		})
+		result := filepath.Join(dir, "child.result")
+		if err != nil {
+			_ = os.WriteFile(result, []byte("takeover: "+err.Error()), 0o644)
+			os.Exit(1)
+		}
+		lock, err := AcquireWait(filepath.Join(dir, "app.lock"), 3*time.Second)
+		if err != nil {
+			_ = os.WriteFile(result, []byte("acquire: "+err.Error()), 0o644)
+			os.Exit(1)
+		}
+		_ = lock.Close()
+		_ = os.WriteFile(result, []byte("ok"), 0o644)
+		os.Exit(0)
+	}
+
+	dir := t.TempDir()
+	bin := buildAncestorHolder(t, filepath.Join(dir, "src"))
+	ready := filepath.Join(dir, "ready")
+	holder := exec.Command(bin, dir, ready, os.Args[0])
+	holder.Env = append(os.Environ(),
+		"I2PD_DESKTOP_TAKEOVER_CHILD=1",
+		"I2PD_DESKTOP_TAKEOVER_DIR="+dir,
+	)
+	if err := holder.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if holder.Process != nil {
+			_ = holder.Process.Kill()
+			_, _ = holder.Process.Wait()
+		}
+	})
+	deadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) {
+		if b, err := os.ReadFile(filepath.Join(dir, "child.result")); err == nil {
+			if string(b) != "ok" {
+				t.Fatalf("child result: %s", b)
+			}
+			if processAlive(holder.Process.Pid) {
+				t.Fatal("ancestor lock holder is still running")
+			}
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("child did not replace the ancestor lock holder")
+}
+
+func buildAncestorHolder(t *testing.T, dir string) string {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := []byte(`package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"syscall"
+	"time"
+)
+
+func main() {
+	dir := os.Args[1]
+	ready := os.Args[2]
+	childBin := os.Args[3]
+	lockPath := filepath.Join(dir, "app.lock")
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		panic(err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		panic(err)
+	}
+	if err := f.Truncate(0); err != nil {
+		panic(err)
+	}
+	if _, err := f.Seek(0, 0); err != nil {
+		panic(err)
+	}
+	if _, err := fmt.Fprintf(f, "%d\n", os.Getpid()); err != nil {
+		panic(err)
+	}
+	if err := f.Sync(); err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(ready, []byte("ok"), 0o644); err != nil {
+		panic(err)
+	}
+	cmd := exec.Command(childBin, "-test.run", "TestTakeoverReplacesAncestorLockHolder")
+	cmd.Env = os.Environ()
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		panic(err)
+	}
+	time.Sleep(30 * time.Second)
+}
+`)
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), src, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module holder\n\ngo 1.22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "i2pd-desktop-backend")
+	cmd := exec.Command("go", "build", "-o", bin, ".")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("build ancestor holder: %v\n%s", err, out)
+	}
+	return bin
 }
 
 func buildHolder(t *testing.T, dir string) string {

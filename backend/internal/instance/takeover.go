@@ -75,22 +75,31 @@ func Takeover(opt TakeoverOptions) ([]int, error) {
 	}
 	recorded := readRecorded(opt.DataDir)
 	byPID := map[int]Proc{}
+	selfPPID := 0
 	for _, p := range procs {
 		byPID[p.PID] = p
+		if p.PID == opt.SelfPID {
+			selfPPID = p.PPID
+		}
+	}
+	if selfPPID == 0 {
+		if ppid, ok := realPPID(opt.SelfPID); ok {
+			selfPPID = ppid
+		}
 	}
 
 	var targets []int
 	if opt.Scope == ScopeDataDir {
 		for pid, source := range recorded {
 			p, ok := byPID[pid]
-			if !ok || !eligible(p, opt.SelfPID, ancestors, os.Getuid()) || !matchesRecord(p, source) {
+			if !ok || !eligible(p, opt.SelfPID, opt.ParentPID, selfPPID, ancestors, os.Getuid(), recorded) || !matchesRecord(p, source) {
 				continue
 			}
 			targets = append(targets, pid)
 		}
 		sort.Ints(targets)
 	} else {
-		targets = SelectTargets(procs, opt.SelfPID, ancestors, os.Getuid(), recorded)
+		targets = SelectTargets(procs, opt.SelfPID, opt.ParentPID, ancestors, os.Getuid(), recorded)
 	}
 
 	if err := Terminate(targets, opt.Wait, opt.Signal, opt.Alive); err != nil {
@@ -101,11 +110,18 @@ func Takeover(opt TakeoverOptions) ([]int, error) {
 }
 
 // SelectTargets returns the PIDs a full user-scoped launch should stop.
-func SelectTargets(procs []Proc, self int, ancestors map[int]bool, uid int, recorded map[int]string) []int {
+func SelectTargets(procs []Proc, self, parentPID int, ancestors map[int]bool, uid int, recorded map[int]string) []int {
 	seen := map[int]bool{}
+	selfPPID := 0
+	for _, p := range procs {
+		if p.PID == self {
+			selfPPID = p.PPID
+			break
+		}
+	}
 	var out []int
 	for _, p := range procs {
-		if !eligible(p, self, ancestors, uid) || !isManaged(p, recorded) {
+		if !eligible(p, self, parentPID, selfPPID, ancestors, uid, recorded) || !isManaged(p, recorded) {
 			continue
 		}
 		if seen[p.PID] {
@@ -118,8 +134,8 @@ func SelectTargets(procs []Proc, self int, ancestors map[int]bool, uid int, reco
 	return out
 }
 
-func eligible(p Proc, self int, ancestors map[int]bool, uid int) bool {
-	if p.PID <= 1 || p.PID == self || ancestors[p.PID] {
+func eligible(p Proc, self, parentPID, selfPPID int, ancestors map[int]bool, uid int, recorded map[int]string) bool {
+	if p.PID <= 1 || p.PID == self {
 		return false
 	}
 	if p.UID != uid {
@@ -128,7 +144,26 @@ func eligible(p Proc, self int, ancestors map[int]bool, uid int) bool {
 	if strings.Contains(p.Cmdline, "i2pd-desktop/browser-profile") {
 		return false
 	}
+	lockHolder := recorded[p.PID] == "lock"
+	// Keep this launch's UI parent alive. The previous instance can also be an
+	// ancestor during an AppImage update restart, because the old backend
+	// spawned the new AppImage; that previous desktop/backend must still stop.
+	if (p.PID == parentPID || p.PID == selfPPID) && !lockHolder {
+		return false
+	}
+	if ancestors[p.PID] && !lockHolder && !isDesktopProcess(p) {
+		return false
+	}
 	return true
+}
+
+func isDesktopProcess(p Proc) bool {
+	switch argv0(p.Cmdline) {
+	case "i2pd_desktop", "i2pd-desktop-backend":
+		return true
+	default:
+		return false
+	}
 }
 
 func isManaged(p Proc, recorded map[int]string) bool {
@@ -200,7 +235,25 @@ func Terminate(pids []int, wait time.Duration, signal func(int, syscall.Signal) 
 			for _, pid := range left {
 				_ = signal(pid, syscall.SIGKILL)
 			}
-			time.Sleep(50 * time.Millisecond)
+			killDeadline := time.Now().Add(time.Second)
+			for time.Now().Before(killDeadline) {
+				still := false
+				for _, pid := range left {
+					if alive(pid) {
+						still = true
+						break
+					}
+				}
+				if !still {
+					return nil
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			for _, pid := range left {
+				if alive(pid) {
+					return fmt.Errorf("process %d is still running after SIGKILL", pid)
+				}
+			}
 			return nil
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -280,7 +333,20 @@ func processAlive(pid int) bool {
 		return false
 	}
 	err := syscall.Kill(pid, 0)
-	return err == nil || err == syscall.EPERM
+	if err != nil && err != syscall.EPERM {
+		return false
+	}
+	raw, readErr := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if readErr != nil {
+		return false
+	}
+	text := string(raw)
+	end := strings.LastIndex(text, ")")
+	if end < 0 || end+2 >= len(text) {
+		return true
+	}
+	state := text[end+2]
+	return state != 'Z' && state != 'X'
 }
 
 func listProcs() ([]Proc, error) {

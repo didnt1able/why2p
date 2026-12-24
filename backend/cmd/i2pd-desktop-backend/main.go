@@ -23,6 +23,7 @@ import (
 	"i2pd-desktop/backend/internal/natpmp"
 	"i2pd-desktop/backend/internal/process"
 	"i2pd-desktop/backend/internal/torrents"
+	"i2pd-desktop/backend/internal/updater"
 	"i2pd-desktop/backend/internal/xdg"
 )
 
@@ -34,23 +35,29 @@ func main() {
 	i2pdBin := flag.String("i2pd", "", "path to i2pd binary")
 	takeover := flag.Bool("takeover", true, "stop an already running I2P Desktop before starting")
 	takeoverOnly := flag.Bool("takeover-only", false, "stop an already running I2P Desktop and exit")
+	relaunchPID := flag.Int("relaunch-after-pid", 0, "wait for this PID to exit, then start -relaunch-appimage")
+	relaunchApp := flag.String("relaunch-appimage", "", "AppImage to start after -relaunch-after-pid exits")
 	flag.Parse()
+
+	if *relaunchPID > 0 {
+		if err := updater.RelaunchAfterExit(*relaunchPID, *relaunchApp, 20*time.Second); err != nil {
+			fmt.Fprintf(os.Stderr, "relaunch: %v\n", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 
 	dirs, err := xdg.Resolve()
 	if err != nil {
 		fatal(err)
 	}
+	scope := instance.ScopeUser
+	if os.Getenv("I2PD_DESKTOP_REPLACE_SCOPE") == "xdg" {
+		scope = instance.ScopeDataDir
+	}
+	replaceWait := 8 * time.Second
 	if *takeover || *takeoverOnly {
-		scope := instance.ScopeUser
-		if os.Getenv("I2PD_DESKTOP_REPLACE_SCOPE") == "xdg" {
-			scope = instance.ScopeDataDir
-		}
-		if _, err := instance.Takeover(instance.TakeoverOptions{
-			DataDir:   dirs.Data,
-			ParentPID: *parentPID,
-			Scope:     scope,
-			Wait:      4 * time.Second,
-		}); err != nil {
+		if err := replaceRunningInstance(dirs, *parentPID, scope, replaceWait); err != nil {
 			fmt.Fprintf(os.Stderr, "takeover: %v\n", err)
 		}
 	}
@@ -61,7 +68,7 @@ func main() {
 		fatal(err)
 	}
 	process.RaiseOpenFileLimit()
-	lock, err := instance.Acquire(dirs.AppLock())
+	lock, err := acquireAfterReplace(dirs, *parentPID, scope, *takeover, replaceWait)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(2)
@@ -210,13 +217,71 @@ func main() {
 	}
 
 	tray.Close()
-	tm.Stop()
+	stopWithTimeout(2*time.Second, tm.Stop)
 	runner.Configure(false, "", "", 0)
 	sites.StopAll()
 	_ = proc.Stop(process.QuitTimeout)
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	_ = httpSrv.Shutdown(ctx)
+}
+
+func replaceRunningInstance(dirs xdg.Dirs, parentPID int, scope instance.Scope, wait time.Duration) error {
+	deadline := time.Now().Add(wait)
+	var last error
+	for {
+		_, err := instance.Takeover(instance.TakeoverOptions{
+			DataDir:   dirs.Data,
+			ParentPID: parentPID,
+			Scope:     scope,
+			Wait:      4 * time.Second,
+		})
+		if err != nil {
+			last = err
+		} else {
+			last = nil
+		}
+		if instance.LockFree(dirs.AppLock()) {
+			return last
+		}
+		if time.Now().After(deadline) {
+			if last != nil {
+				return last
+			}
+			return instance.ErrAlreadyRunning
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func acquireAfterReplace(dirs xdg.Dirs, parentPID int, scope instance.Scope, takeover bool, wait time.Duration) (*instance.Lock, error) {
+	if !takeover {
+		return instance.Acquire(dirs.AppLock())
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		lock, err := instance.Acquire(dirs.AppLock())
+		if err == nil {
+			return lock, nil
+		}
+		if err != instance.ErrAlreadyRunning || time.Now().After(deadline) {
+			return nil, err
+		}
+		_ = replaceRunningInstance(dirs, parentPID, scope, time.Second)
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func stopWithTimeout(timeout time.Duration, stop func()) {
+	done := make(chan struct{})
+	go func() {
+		stop()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(timeout):
+	}
 }
 
 func watchParent(pid int, stop chan struct{}) {
