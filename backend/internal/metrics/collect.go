@@ -17,9 +17,13 @@ import (
 )
 
 const (
-	profileScanEvery    = 8 * time.Second
-	transportScanEvery  = 8 * time.Second
-	consoleFetchTimeout = 1500 * time.Millisecond
+	profileScanEvery      = 8 * time.Second
+	transportScanEvery    = 8 * time.Second
+	consoleFetchTimeout   = 1500 * time.Millisecond
+	metricsPersistEvery   = 15 * time.Second
+	maxPeerCountries      = 4096
+	maxPeerIdentCountries = 4096
+	maxPeerHashes         = 8192
 )
 
 var (
@@ -144,6 +148,9 @@ type persisted struct {
 	LastSent           uint64            `json:"lastSent"`
 	LastPID            int               `json:"lastPid"`
 	BytesSeen          bool              `json:"bytesSeen"`
+	LifetimePeers      int               `json:"lifetimePeers,omitempty"`
+	CountryObserved    int               `json:"countryObserved,omitempty"`
+	CountryCounts      map[string]int    `json:"countryCounts,omitempty"`
 	PeerHashes         []string          `json:"peerHashes"`
 	PeerCountries      map[string]string `json:"peerCountries"`
 	PeerNames          map[string]string `json:"peerNames"`
@@ -174,6 +181,15 @@ type Collector struct {
 	lastPeerQualityScan time.Time
 	peerProfiles        []scannedProfile
 	peerProfilesSeen    bool
+
+	metricsDirty    bool
+	historyDirty    bool
+	lastMetricsSave time.Time
+	lastHistorySave time.Time
+	cachedSnap      Snapshot
+	cachedSnapAt    time.Time
+	cachedSnapOK    bool
+	persistMu       sync.Mutex
 }
 
 func New(dirs xdg.Dirs) *Collector {
@@ -184,13 +200,13 @@ func New(dirs xdg.Dirs) *Collector {
 			PeerCountries:      map[string]string{},
 			PeerNames:          map[string]string{},
 			PeerIdentCountries: map[string]string{},
+			CountryCounts:      map[string]int{},
 		},
 	}
 }
 
 func (c *Collector) Refresh(in Input) Snapshot {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.loadLocked()
 	c.loadHistoryLocked()
 	c.live = in
@@ -198,20 +214,47 @@ func (c *Collector) Refresh(in Input) Snapshot {
 	if in.ControlOK {
 		c.applyBytesLocked(uint64(in.ReceivedBytes), uint64(in.SentBytes), in.RouterPID)
 		c.applyTransitLocked(uint64(in.TransitBytes), in.RouterPID)
-		c.recordSampleLocked(in, time.Now())
+		c.metricsDirty = true
+		if c.recordSampleLocked(in, time.Now()) {
+			c.historyDirty = true
+		}
 	}
 	c.scanProfilesLocked(in.I2PDData)
 	c.scanTransportsLocked(in)
 	c.scanPeerQualityLocked(in.I2PDData)
+	c.prunePeerMapsLocked()
 
-	if err := c.saveLocked(); err != nil {
-		// Persistence failure should not hide the live snapshot.
-		_ = err
+	snap := c.snapshotLocked()
+	c.cachedSnap = snap
+	c.cachedSnapAt = time.Now()
+	c.cachedSnapOK = true
+
+	c.mu.Unlock()
+	c.flushPersist()
+	return snap
+}
+
+func (c *Collector) flushPersist() {
+	c.persistMu.Lock()
+	defer c.persistMu.Unlock()
+	c.mu.Lock()
+	metricsRaw, historyRaw := c.persistCopiesLocked(time.Now())
+	c.mu.Unlock()
+	if metricsRaw != nil {
+		_ = writeAtomic(c.path, metricsRaw)
 	}
-	if err := c.saveHistoryLocked(); err != nil {
-		_ = err
+	if historyRaw != nil {
+		_ = writeAtomic(c.historyPath(), historyRaw)
 	}
-	return c.snapshotLocked()
+}
+
+func (c *Collector) CachedSnapshot() (Snapshot, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.cachedSnapOK || time.Since(c.cachedSnapAt) > 750*time.Millisecond {
+		return Snapshot{}, false
+	}
+	return c.cachedSnap, true
 }
 
 func (c *Collector) loadLocked() {
@@ -236,26 +279,60 @@ func (c *Collector) loadLocked() {
 	if st.PeerIdentCountries == nil {
 		st.PeerIdentCountries = map[string]string{}
 	}
+	if st.CountryCounts == nil {
+		st.CountryCounts = map[string]int{}
+	}
 	c.state = st
-	if len(st.PeerHashes) > 0 {
+	c.migrateLifetimeLocked()
+	c.prunePeerMapsLocked()
+	if len(st.PeerHashes) > 0 || c.state.LifetimePeers > 0 {
 		c.profilesSeen = true
 		c.profilesOK = true
 	}
 }
 
-func (c *Collector) saveLocked() error {
-	if err := os.MkdirAll(filepath.Dir(c.path), 0o700); err != nil {
+func (c *Collector) persistCopiesLocked(now time.Time) ([]byte, []byte) {
+	var metricsRaw, historyRaw []byte
+	if c.metricsDirty {
+		if raw, err := json.Marshal(c.state); err == nil {
+			metricsRaw = raw
+			c.metricsDirty = false
+			c.lastMetricsSave = now
+		}
+	}
+	if c.historyDirty {
+		if raw, err := json.Marshal(c.history); err == nil {
+			historyRaw = raw
+			c.historyDirty = false
+			c.lastHistorySave = now
+		}
+	}
+	return metricsRaw, historyRaw
+}
+
+func writeAtomic(path string, raw []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	raw, err := json.MarshalIndent(c.state, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := c.path + ".tmp"
+	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, c.path)
+	return os.Rename(tmp, path)
+}
+
+func (c *Collector) saveLocked() error {
+	raw, err := json.Marshal(c.state)
+	if err != nil {
+		return err
+	}
+	c.metricsDirty = false
+	c.lastMetricsSave = time.Now()
+	path := c.path
+	c.mu.Unlock()
+	werr := writeAtomic(path, raw)
+	c.mu.Lock()
+	return werr
 }
 
 func (c *Collector) applyBytesLocked(received, sent uint64, pid int) {
@@ -283,17 +360,31 @@ func (c *Collector) scanProfilesLocked(dataDir string) {
 		return
 	}
 	c.lastProfileScan = time.Now()
-	root := filepath.Join(dataDir, "peerProfiles")
-	entries, err := os.ReadDir(root)
+	c.mu.Unlock()
+	hashes, err := scanConnectedProfileHashes(dataDir)
+	c.mu.Lock()
 	if err != nil {
 		return
 	}
 	c.profilesSeen = true
 	c.profilesOK = true
-	seen := map[string]struct{}{}
-	for _, hash := range c.state.PeerHashes {
-		seen[hash] = struct{}{}
+	if len(hashes) > c.state.LifetimePeers {
+		c.state.LifetimePeers = len(hashes)
 	}
+	if len(c.state.PeerHashes) > c.state.LifetimePeers {
+		c.state.LifetimePeers = len(c.state.PeerHashes)
+	}
+	c.state.PeerHashes = hashes
+	c.metricsDirty = true
+}
+
+func scanConnectedProfileHashes(dataDir string) ([]string, error) {
+	root := filepath.Join(dataDir, "peerProfiles")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]struct{}{}
 	for _, dir := range entries {
 		if !dir.IsDir() {
 			continue
@@ -326,7 +417,10 @@ func (c *Collector) scanProfilesLocked(dataDir string) {
 		hashes = append(hashes, hash)
 	}
 	sort.Strings(hashes)
-	c.state.PeerHashes = hashes
+	if len(hashes) > maxPeerHashes {
+		hashes = hashes[:maxPeerHashes]
+	}
+	return hashes, nil
 }
 
 func profileConnected(body string) bool {
@@ -379,7 +473,8 @@ func (c *Collector) rememberCountryLocked(ipText string) {
 		return
 	}
 	key := ip.String()
-	if _, exists := c.state.PeerCountries[key]; exists && c.state.PeerCountries[key] != "" && c.state.PeerCountries[key] != "ZZ" {
+	prev, exists := c.state.PeerCountries[key]
+	if exists && prev != "" && prev != "ZZ" {
 		return
 	}
 	code, name, ok := c.geo.lookup(ip)
@@ -387,13 +482,37 @@ func (c *Collector) rememberCountryLocked(ipText string) {
 		if c.geo.available() {
 			c.state.PeerCountries[key] = "ZZ"
 			c.state.PeerNames["ZZ"] = "Unknown"
-		} else if _, exists := c.state.PeerCountries[key]; !exists {
+			if !exists {
+				c.noteCountryLocked("ZZ")
+			}
+		} else if !exists {
 			c.state.PeerCountries[key] = ""
+			c.noteCountryLocked("")
 		}
+		c.metricsDirty = true
 		return
 	}
 	c.state.PeerCountries[key] = code
 	c.state.PeerNames[code] = name
+	if !exists || prev == "" || prev == "ZZ" {
+		if exists && (prev == "" || prev == "ZZ") && prev != code {
+			if c.state.CountryCounts[prev] > 0 {
+				c.state.CountryCounts[prev]--
+			}
+		}
+		c.noteCountryLocked(code)
+	}
+	c.metricsDirty = true
+}
+
+func (c *Collector) noteCountryLocked(code string) {
+	if c.state.CountryCounts == nil {
+		c.state.CountryCounts = map[string]int{}
+	}
+	c.state.CountryObserved++
+	if code != "" {
+		c.state.CountryCounts[code]++
+	}
 }
 
 func fetchTransports(port int) (string, error) {
@@ -489,9 +608,16 @@ func (c *Collector) snapshotLocked() Snapshot {
 		snap.UploadedBytes = int64(c.state.SentTotal)
 		snap.BandwidthBytes = int64(c.state.ReceivedTotal + c.state.SentTotal)
 	}
-	if len(c.state.PeerHashes) > 0 {
+	lifetime := c.state.LifetimePeers
+	if lifetime < len(c.state.PeerHashes) {
+		lifetime = len(c.state.PeerHashes)
+	}
+	if lifetime > 0 {
 		snap.LifetimePeersAvailable = true
-		snap.LifetimePeers = len(c.state.PeerHashes)
+		snap.LifetimePeers = lifetime
+	} else if c.state.CountryObserved > 0 {
+		snap.LifetimePeersAvailable = true
+		snap.LifetimePeers = c.state.CountryObserved
 	} else if len(c.state.PeerCountries) > 0 {
 		// i2pd writes peer profiles about every 22 minutes and on shutdown.
 		// Until then, unique transport addresses are the live local record of connected routers.
@@ -503,15 +629,29 @@ func (c *Collector) snapshotLocked() Snapshot {
 	}
 
 	counts := map[string]int{}
-	observed := 0
+	observed := c.state.CountryObserved
 	unresolved := 0
-	for _, code := range c.state.PeerCountries {
-		observed++
-		if code == "" {
-			unresolved++
-			continue
+	if len(c.state.CountryCounts) > 0 {
+		for code, count := range c.state.CountryCounts {
+			if code == "" {
+				unresolved += count
+				continue
+			}
+			counts[code] += count
 		}
-		counts[code]++
+		if observed == 0 {
+			observed = len(c.state.PeerCountries)
+		}
+	} else {
+		observed = 0
+		for _, code := range c.state.PeerCountries {
+			observed++
+			if code == "" {
+				unresolved++
+				continue
+			}
+			counts[code]++
+		}
 	}
 	snap.ObservedAddresses = observed
 
@@ -770,4 +910,86 @@ func (c *Collector) fillLiveLocked(snap *Snapshot) {
 	if len(all) == 0 {
 		snap.TransportMixReason = "No transport sessions are established yet."
 	}
+}
+
+func (c *Collector) migrateLifetimeLocked() {
+	if c.state.CountryCounts == nil {
+		c.state.CountryCounts = map[string]int{}
+	}
+	if c.state.LifetimePeers < len(c.state.PeerHashes) {
+		c.state.LifetimePeers = len(c.state.PeerHashes)
+	}
+	if c.state.CountryObserved < len(c.state.PeerCountries) {
+		c.state.CountryObserved = len(c.state.PeerCountries)
+	}
+	if len(c.state.CountryCounts) == 0 {
+		for _, code := range c.state.PeerCountries {
+			if code != "" {
+				c.state.CountryCounts[code]++
+			}
+		}
+	}
+}
+
+func (c *Collector) prunePeerMapsLocked() {
+	c.migrateLifetimeLocked()
+	if len(c.state.PeerHashes) > maxPeerHashes {
+		c.state.PeerHashes = append([]string(nil), c.state.PeerHashes[:maxPeerHashes]...)
+		c.metricsDirty = true
+	}
+	if len(c.state.PeerCountries) > maxPeerCountries {
+		keep := map[string]struct{}{}
+		for _, session := range c.activeSessions {
+			if session.IP != "" {
+				keep[session.IP] = struct{}{}
+			}
+		}
+		next := make(map[string]string, maxPeerCountries)
+		for ip, code := range c.state.PeerCountries {
+			if _, ok := keep[ip]; ok {
+				next[ip] = code
+			}
+		}
+		for ip, code := range c.state.PeerCountries {
+			if len(next) >= maxPeerCountries {
+				break
+			}
+			if _, ok := next[ip]; ok {
+				continue
+			}
+			next[ip] = code
+		}
+		c.state.PeerCountries = next
+		c.metricsDirty = true
+	}
+	c.pruneIdentCountriesLocked()
+}
+
+func (c *Collector) pruneIdentCountriesLocked() {
+	if len(c.state.PeerIdentCountries) <= maxPeerIdentCountries {
+		return
+	}
+	keep := map[string]struct{}{}
+	for _, item := range c.peerProfiles {
+		if item.profile.IdentHash != "" {
+			keep[item.profile.IdentHash] = struct{}{}
+		}
+	}
+	next := make(map[string]string, maxPeerIdentCountries)
+	for ident, code := range c.state.PeerIdentCountries {
+		if _, ok := keep[ident]; ok {
+			next[ident] = code
+		}
+	}
+	for ident, code := range c.state.PeerIdentCountries {
+		if len(next) >= maxPeerIdentCountries {
+			break
+		}
+		if _, ok := next[ident]; ok {
+			continue
+		}
+		next[ident] = code
+	}
+	c.state.PeerIdentCountries = next
+	c.metricsDirty = true
 }

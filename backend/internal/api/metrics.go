@@ -52,6 +52,10 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusMethodNotAllowed, "GET required")
 		return
 	}
+	if snap, ok := s.collector().CachedSnapshot(); ok {
+		writeJSON(w, http.StatusOK, snap)
+		return
+	}
 	cfg := s.loadConfig()
 	stats, controlOK, _, _ := s.readRouter(cfg)
 	writeJSON(w, http.StatusOK, s.refreshMetrics(cfg, stats, controlOK))
@@ -62,9 +66,11 @@ func (s *Server) handleMetricsPeers(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusMethodNotAllowed, "GET required")
 		return
 	}
-	cfg := s.loadConfig()
-	stats, controlOK, _, _ := s.readRouter(cfg)
-	s.refreshMetrics(cfg, stats, controlOK)
+	if _, ok := s.collector().CachedSnapshot(); !ok {
+		cfg := s.loadConfig()
+		stats, controlOK, _, _ := s.readRouter(cfg)
+		s.refreshMetrics(cfg, stats, controlOK)
+	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	writeJSON(w, http.StatusOK, s.collector().PeerQuality(s.Dirs.I2PDData(), limit))
 }

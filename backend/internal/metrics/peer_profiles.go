@@ -17,20 +17,20 @@ const (
 
 // PeerProfile is one i2pd peerProfiles INI file.
 type PeerProfile struct {
-	IdentHash         string
-	Path              string
-	Agreed            int
-	Declined          int
-	NonReplied        float64
-	Taken             int
-	Rejected          int
-	Connected         bool
-	Duplicated        bool
-	LastUpdate        int64
-	LastUnreachable   int64
-	HasParticipation  bool
-	HasUsage          bool
-	Malformed         bool
+	IdentHash        string
+	Path             string
+	Agreed           int
+	Declined         int
+	NonReplied       float64
+	Taken            int
+	Rejected         int
+	Connected        bool
+	Duplicated       bool
+	LastUpdate       int64
+	LastUnreachable  int64
+	HasParticipation bool
+	HasUsage         bool
+	Malformed        bool
 }
 
 func identHashFromProfileName(name string) string {
