@@ -276,8 +276,16 @@ func fileCompleted(meta *Meta, have []bool, offset, length int64) int64 {
 		return 0
 	}
 	end := offset + length
+	first := int(offset / meta.PieceLength)
+	last := int((end - 1) / meta.PieceLength)
+	if first < 0 {
+		first = 0
+	}
+	if last >= len(meta.Pieces) {
+		last = len(meta.Pieces) - 1
+	}
 	var done int64
-	for i := range meta.Pieces {
+	for i := first; i <= last; i++ {
 		start := int64(i) * meta.PieceLength
 		stop := start + int64(pieceLength(meta, i))
 		if stop <= offset || start >= end {
@@ -528,6 +536,23 @@ func encodeBitfield(have []bool) string {
 		}
 	}
 	return hex.EncodeToString(bits)
+}
+
+func decodeBitfield(raw string, n int) []bool {
+	if n <= 0 {
+		return nil
+	}
+	out := make([]bool, n)
+	bits, err := hex.DecodeString(raw)
+	if err != nil {
+		return out
+	}
+	for i := 0; i < n; i++ {
+		if i/8 < len(bits) && bits[i/8]&(1<<(7-uint(i%8))) != 0 {
+			out[i] = true
+		}
+	}
+	return out
 }
 
 func (m *Manager) Recheck(id string) error {

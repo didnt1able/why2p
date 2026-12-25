@@ -6,18 +6,27 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
+
+const maxOpenFiles = 32
 
 type diskFile struct {
 	path   string
 	offset int64
 	length int64
+	flag   int
+	perm   os.FileMode
 	file   *os.File
+	used   uint64
 }
 
 type storage struct {
-	files []diskFile
-	total int64
+	mu     sync.Mutex
+	files  []diskFile
+	total  int64
+	clock  uint64
+	opened int
 }
 
 func openStorage(meta *Meta, savePath string, create bool, seedOnly bool, confineRoot string) (*storage, error) {
@@ -59,28 +68,22 @@ func openStorage(meta *Meta, savePath string, create bool, seedOnly bool, confin
 			}
 		}
 		if seedOnly {
-			fh, err := os.OpenFile(path, os.O_RDONLY, 0)
-			if err != nil {
-				st.Close()
-				return nil, err
-			}
-			info, statErr := fh.Stat()
+			info, statErr := os.Stat(path)
 			if statErr != nil {
-				fh.Close()
 				st.Close()
 				return nil, statErr
 			}
 			if info.Size() != entry.Length {
-				fh.Close()
 				st.Close()
 				return nil, fmt.Errorf("seed source %s has size %d, want %d", path, info.Size(), entry.Length)
 			}
-			st.files = append(st.files, diskFile{path: path, offset: offset, length: entry.Length, file: fh})
+			st.files = append(st.files, diskFile{path: path, offset: offset, length: entry.Length, flag: os.O_RDONLY, perm: 0})
 			offset += entry.Length
 			continue
 		}
 		if create {
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				st.Close()
 				return nil, err
 			}
 		}
@@ -108,7 +111,8 @@ func openStorage(meta *Meta, savePath string, create bool, seedOnly bool, confin
 				}
 			}
 		}
-		st.files = append(st.files, diskFile{path: path, offset: offset, length: entry.Length, file: fh})
+		_ = fh.Close()
+		st.files = append(st.files, diskFile{path: path, offset: offset, length: entry.Length, flag: os.O_RDWR, perm: 0o644})
 		offset += entry.Length
 	}
 	if len(st.files) == 0 {
@@ -121,12 +125,20 @@ func (s *storage) Close() {
 	if s == nil {
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for i := range s.files {
-		if s.files[i].file != nil {
-			_ = s.files[i].file.Close()
-			s.files[i].file = nil
-		}
+		s.closeFileLocked(i)
 	}
+}
+
+func (s *storage) OpenFiles() int {
+	if s == nil {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.opened
 }
 
 func (s *storage) WriteAt(off int64, p []byte) error {
@@ -142,13 +154,22 @@ func (s *storage) ReadAt(off int64, n int) ([]byte, error) {
 }
 
 func (s *storage) do(off int64, p []byte, write bool) error {
+	if s == nil {
+		return fmt.Errorf("torrent storage is closed")
+	}
 	if off < 0 || off+int64(len(p)) > s.total {
 		return fmt.Errorf("torrent data is outside the file")
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for len(p) > 0 {
-		f := s.fileAt(off)
-		if f == nil {
+		idx := s.fileIndexAtLocked(off)
+		if idx < 0 {
 			return fmt.Errorf("torrent data is outside the file")
+		}
+		f := &s.files[idx]
+		if err := s.ensureOpenLocked(idx); err != nil {
+			return err
 		}
 		local := off - f.offset
 		n := len(p)
@@ -157,6 +178,9 @@ func (s *storage) do(off int64, p []byte, write bool) error {
 		}
 		var err error
 		if write {
+			if f.flag&os.O_RDWR == 0 {
+				return fmt.Errorf("seed-only storage is read-only")
+			}
 			_, err = f.file.WriteAt(p[:n], local)
 		} else {
 			_, err = f.file.ReadAt(p[:n], local)
@@ -170,14 +194,73 @@ func (s *storage) do(off int64, p []byte, write bool) error {
 	return nil
 }
 
-func (s *storage) fileAt(off int64) *diskFile {
-	for i := range s.files {
-		f := &s.files[i]
-		if off >= f.offset && off < f.offset+f.length {
-			return f
+func (s *storage) fileIndexAtLocked(off int64) int {
+	lo, hi := 0, len(s.files)
+	for lo < hi {
+		mid := (lo + hi) / 2
+		f := s.files[mid]
+		if off < f.offset {
+			hi = mid
+			continue
+		}
+		if f.length <= 0 || off >= f.offset+f.length {
+			lo = mid + 1
+			continue
+		}
+		return mid
+	}
+	return -1
+}
+
+func (s *storage) ensureOpenLocked(idx int) error {
+	f := &s.files[idx]
+	s.clock++
+	f.used = s.clock
+	if f.file != nil {
+		return nil
+	}
+	for s.opened >= maxOpenFiles {
+		if !s.evictLocked() {
+			break
 		}
 	}
+	fh, err := os.OpenFile(f.path, f.flag, f.perm)
+	if err != nil {
+		return err
+	}
+	f.file = fh
+	s.opened++
 	return nil
+}
+
+func (s *storage) evictLocked() bool {
+	oldest := -1
+	var oldestUsed uint64
+	for i := range s.files {
+		if s.files[i].file == nil {
+			continue
+		}
+		if oldest < 0 || s.files[i].used < oldestUsed {
+			oldest = i
+			oldestUsed = s.files[i].used
+		}
+	}
+	if oldest < 0 {
+		return false
+	}
+	s.closeFileLocked(oldest)
+	return true
+}
+
+func (s *storage) closeFileLocked(idx int) {
+	if s.files[idx].file == nil {
+		return
+	}
+	_ = s.files[idx].file.Close()
+	s.files[idx].file = nil
+	if s.opened > 0 {
+		s.opened--
+	}
 }
 
 func pieceLength(meta *Meta, index int) int {

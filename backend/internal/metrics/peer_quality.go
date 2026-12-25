@@ -215,7 +215,9 @@ func (c *Collector) scanPeerQualityLocked(dataDir string) {
 		return
 	}
 	c.lastPeerQualityScan = time.Now()
+	c.mu.Unlock()
 	scanned, err := scanPeerProfileFiles(dataDir)
+	c.mu.Lock()
 	if err != nil {
 		c.peerProfiles = nil
 		c.peerProfilesSeen = true
@@ -372,7 +374,11 @@ func (c *Collector) rememberIdentCountryLocked(ident, code string) {
 	if c.state.PeerIdentCountries == nil {
 		c.state.PeerIdentCountries = map[string]string{}
 	}
+	if _, exists := c.state.PeerIdentCountries[ident]; !exists && len(c.state.PeerIdentCountries) >= maxPeerIdentCountries {
+		c.pruneIdentCountriesLocked()
+	}
 	c.state.PeerIdentCountries[ident] = code
+	c.metricsDirty = true
 }
 
 // PeerQuality returns the current peer-quality snapshot, scanning disk if needed.

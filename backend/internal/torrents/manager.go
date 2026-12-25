@@ -64,6 +64,8 @@ type item struct {
 	Magnet        string        `json:"magnet,omitempty"`
 	TorrentFile   string        `json:"torrentFile,omitempty"`
 	Have          []bool        `json:"have,omitempty"`
+	HaveBits      string        `json:"haveBits,omitempty"`
+	HaveCount     int           `json:"haveCount,omitempty"`
 	SeedOnly      bool          `json:"seedOnly,omitempty"`
 	ConfineRoot   string        `json:"confineRoot,omitempty"`
 	Updated       int64         `json:"updated"`
@@ -117,7 +119,17 @@ type Manager struct {
 	upLim       Limiter
 	wg          sync.WaitGroup
 	stopped     bool
+	dirty       bool
+	lastSave    time.Time
+	installing  chan struct{}
+	writeMu     sync.Mutex
 }
+
+const (
+	stateSaveEvery    = 15 * time.Second
+	maxConcurrentHash = 2
+	persistLoopEvery  = 2 * time.Second
+)
 
 func New(dir string, opt Options) *Manager {
 	if opt.DownloadDir == "" {
@@ -147,6 +159,7 @@ func New(dir string, opt Options) *Manager {
 		swarms:      map[string]*swarm{},
 		announced:   map[string]time.Time{},
 		completed:   map[string]bool{},
+		installing:  make(chan struct{}, maxConcurrentHash),
 	}
 }
 
@@ -209,6 +222,7 @@ func (m *Manager) Load() error {
 		if item.ConfineRoot == "" {
 			item.ConfineRoot = m.migrateConfineRootLocked(&item)
 		}
+		item.restoreHave()
 		m.items = append(m.items, &item)
 	}
 	return nil
@@ -224,12 +238,16 @@ func (m *Manager) Start() {
 	m.cancel = cancel
 	m.ctx = ctx
 	m.stopped = false
-	m.wg.Add(1)
+	m.wg.Add(2)
 	m.mu.Unlock()
 	_ = os.MkdirAll(m.DownloadDir(), 0o755)
 	go func() {
 		defer m.wg.Done()
 		m.loop(ctx)
+	}()
+	go func() {
+		defer m.wg.Done()
+		m.persistLoop(ctx)
 	}()
 }
 
@@ -263,6 +281,49 @@ func (m *Manager) Stop() {
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
+	}
+	_ = m.saveNow()
+}
+
+func (m *Manager) persistLoop(ctx context.Context) {
+	tick := time.NewTicker(persistLoopEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			m.flushIfDue()
+		}
+	}
+}
+
+func (m *Manager) acquireInstall() bool {
+	if m.installing == nil {
+		return true
+	}
+	select {
+	case m.installing <- struct{}{}:
+		m.mu.Lock()
+		stopped := m.stopped
+		m.mu.Unlock()
+		if stopped {
+			m.releaseInstall()
+			return false
+		}
+		return true
+	case <-time.After(30 * time.Second):
+		return true
+	}
+}
+
+func (m *Manager) releaseInstall() {
+	if m.installing == nil {
+		return
+	}
+	select {
+	case <-m.installing:
+	default:
 	}
 }
 
@@ -317,8 +378,11 @@ func (m *Manager) SetDownloadDir(path string) error {
 	}
 	m.mu.Lock()
 	m.downloadDir = path
-	err := m.saveLocked()
+	raw, err := m.encodeStateLocked()
 	m.mu.Unlock()
+	if err == nil {
+		err = m.writeState(raw)
+	}
 	m.ping()
 	return err
 }
@@ -723,7 +787,7 @@ func (m *Manager) tick(ctx context.Context) {
 			continue
 		}
 		it.Updated = time.Now().Unix()
-		_ = m.saveLocked()
+		m.dirty = true
 		m.mu.Unlock()
 		m.ping()
 	}
@@ -785,10 +849,13 @@ func (m *Manager) ensureSession(ctx context.Context) {
 	}
 	m.session = sess
 	m.samDest = sess.PrivateDestination()
-	_ = m.saveLocked()
+	raw, encErr := m.encodeStateLocked()
 	startAccept := !m.accepting
 	m.accepting = true
 	m.mu.Unlock()
+	if encErr == nil {
+		_ = m.writeState(raw)
+	}
 	if startAccept && !m.spawn(m.acceptLoop) {
 		m.mu.Lock()
 		m.accepting = false
@@ -872,7 +939,7 @@ func (m *Manager) setError(id, msg string) {
 	if it := m.byID(id); it != nil {
 		it.Error = msg
 		it.Updated = time.Now().Unix()
-		_ = m.saveLocked()
+		m.dirty = true
 	}
 	m.mu.Unlock()
 	m.ping()
@@ -905,9 +972,13 @@ func (m *Manager) applyMeta(id string, meta *Meta, have []bool) {
 		if it.Progress >= 100 && it.State != "paused" {
 			it.State = "seeding"
 		}
-		_ = m.saveLocked()
+		m.dirty = true
 	}
+	raw, encErr := m.encodeStateLocked()
 	m.mu.Unlock()
+	if encErr == nil {
+		_ = m.writeState(raw)
+	}
 	m.ping()
 }
 
@@ -951,12 +1022,22 @@ func (m *Manager) noteStats(id string, have []bool, down, up, downSpeed, upSpeed
 	if len(it.Have) > 0 && it.Progress >= 100 && it.State != "paused" {
 		it.State = "seeding"
 	}
+	prevState := it.State
 	if it.SeedRatio > 0 && it.Progress >= 100 && it.Ratio >= it.SeedRatio && it.State == "seeding" {
 		it.State = "paused"
 	}
 	it.Updated = time.Now().Unix()
-	_ = m.saveLocked()
+	m.dirty = true
+	force := it.State != prevState
+	var raw []byte
+	var encErr error
+	if force {
+		raw, encErr = m.encodeStateLocked()
+	}
 	m.mu.Unlock()
+	if force && encErr == nil {
+		_ = m.writeState(raw)
+	}
 	m.ping()
 }
 
@@ -1101,15 +1182,40 @@ func (m *Manager) byHash(sum [20]byte) *item {
 }
 
 func (m *Manager) saveLocked() error {
-	if err := os.MkdirAll(m.dir, 0o700); err != nil {
+	raw, err := m.encodeStateLocked()
+	if err != nil {
 		return err
 	}
+	m.mu.Unlock()
+	werr := m.writeState(raw)
+	m.mu.Lock()
+	if werr != nil {
+		m.dirty = true
+		return werr
+	}
+	m.dirty = false
+	m.lastSave = time.Now()
+	return nil
+}
+
+func (m *Manager) encodeStateLocked() ([]byte, error) {
 	st := store{DownloadDir: m.downloadDir, PeerID: hex.EncodeToString(m.peer[:]), SAMDest: m.samDest, Limits: m.limits}
 	for _, it := range m.items {
-		st.Torrents = append(st.Torrents, *it)
+		cp := *it
+		cp.packHave()
+		st.Torrents = append(st.Torrents, cp)
 	}
-	raw, err := json.MarshalIndent(st, "", "  ")
+	raw, err := json.Marshal(st)
 	if err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
+func (m *Manager) writeState(raw []byte) error {
+	m.writeMu.Lock()
+	defer m.writeMu.Unlock()
+	if err := os.MkdirAll(m.dir, 0o700); err != nil {
 		return err
 	}
 	tmp := m.statePath() + ".tmp"
@@ -1117,6 +1223,64 @@ func (m *Manager) saveLocked() error {
 		return err
 	}
 	return os.Rename(tmp, m.statePath())
+}
+
+func (m *Manager) saveNow() error {
+	m.mu.Lock()
+	raw, err := m.encodeStateLocked()
+	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if err := m.writeState(raw); err != nil {
+		m.mu.Lock()
+		m.dirty = true
+		m.mu.Unlock()
+		return err
+	}
+	m.mu.Lock()
+	m.dirty = false
+	m.lastSave = time.Now()
+	m.mu.Unlock()
+	return nil
+}
+
+func (m *Manager) flushIfDue() {
+	m.mu.Lock()
+	if !m.dirty || time.Since(m.lastSave) < stateSaveEvery {
+		m.mu.Unlock()
+		return
+	}
+	raw, err := m.encodeStateLocked()
+	m.mu.Unlock()
+	if err == nil {
+		_ = m.writeState(raw)
+	}
+}
+
+func (it *item) packHave() {
+	if len(it.Have) == 0 {
+		it.HaveBits = ""
+		it.HaveCount = 0
+		return
+	}
+	it.HaveBits = encodeBitfield(it.Have)
+	it.HaveCount = len(it.Have)
+	it.Have = nil
+}
+
+func (it *item) restoreHave() {
+	if len(it.Have) > 0 {
+		it.HaveBits = ""
+		it.HaveCount = 0
+		return
+	}
+	if it.HaveBits == "" || it.HaveCount <= 0 {
+		return
+	}
+	it.Have = decodeBitfield(it.HaveBits, it.HaveCount)
+	it.HaveBits = ""
+	it.HaveCount = 0
 }
 
 func (m *Manager) statePath() string { return filepath.Join(m.dir, "state.json") }

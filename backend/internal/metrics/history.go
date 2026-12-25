@@ -64,21 +64,23 @@ func (c *Collector) loadHistoryLocked() {
 		return
 	}
 	c.history = st
+	before := len(c.history.Samples)
+	c.compactHistoryLocked(time.Now())
+	if len(c.history.Samples) != before {
+		c.historyDirty = true
+	}
 }
 
 func (c *Collector) saveHistoryLocked() error {
-	if err := os.MkdirAll(filepath.Dir(c.historyPath()), 0o700); err != nil {
-		return err
-	}
 	raw, err := json.Marshal(c.history)
 	if err != nil {
 		return err
 	}
-	tmp := c.historyPath() + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, c.historyPath())
+	path := c.historyPath()
+	c.mu.Unlock()
+	werr := writeAtomic(path, raw)
+	c.mu.Lock()
+	return werr
 }
 
 func (c *Collector) applyTransitLocked(transit uint64, pid int) {
@@ -90,15 +92,16 @@ func (c *Collector) applyTransitLocked(transit uint64, pid int) {
 	}
 }
 
-func (c *Collector) recordSampleLocked(in Input, now time.Time) {
+func (c *Collector) recordSampleLocked(in Input, now time.Time) bool {
 	if !in.ControlOK {
-		return
+		return false
 	}
 	if in.UptimeMs > c.history.LongestUptimeMs {
 		c.history.LongestUptimeMs = in.UptimeMs
+		c.historyDirty = true
 	}
 	if !c.lastSample.IsZero() && now.Sub(c.lastSample) < sampleEvery {
-		return
+		return false
 	}
 	c.lastSample = now
 	sample := historySample{
@@ -115,6 +118,8 @@ func (c *Collector) recordSampleLocked(in Input, now time.Time) {
 	}
 	c.history.Samples = append(c.history.Samples, sample)
 	c.pruneHistoryLocked(now)
+	c.compactHistoryLocked(now)
+	return true
 }
 
 func (c *Collector) pruneHistoryLocked(now time.Time) {
@@ -126,6 +131,39 @@ func (c *Collector) pruneHistoryLocked(now time.Time) {
 	if i > 0 {
 		c.history.Samples = append([]historySample{}, c.history.Samples[i:]...)
 	}
+}
+
+func (c *Collector) compactHistoryLocked(now time.Time) {
+	samples := c.history.Samples
+	if len(samples) == 0 {
+		return
+	}
+	hourAgo := now.Add(-time.Hour).Unix()
+	dayAgo := now.Add(-24 * time.Hour).Unix()
+	out := make([]historySample, 0, len(samples))
+	var lastKept historySample
+	haveLast := false
+	for _, sample := range samples {
+		keep := true
+		if haveLast {
+			switch {
+			case sample.T < dayAgo:
+				keep = sample.T-lastKept.T >= 300
+			case sample.T < hourAgo:
+				keep = sample.T-lastKept.T >= 60
+			}
+		}
+		if !keep {
+			continue
+		}
+		out = append(out, sample)
+		lastKept = sample
+		haveLast = true
+	}
+	if len(out) > 0 && out[len(out)-1].T != samples[len(samples)-1].T {
+		out = append(out, samples[len(samples)-1])
+	}
+	c.history.Samples = out
 }
 
 func samplesSince(samples []historySample, now time.Time, window time.Duration) []historySample {

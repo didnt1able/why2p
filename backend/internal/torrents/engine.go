@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 )
@@ -125,6 +126,10 @@ func (m *Manager) ensureSwarms() {
 }
 
 func (sw *swarm) bootstrap() {
+	if !sw.m.acquireInstall() {
+		return
+	}
+	defer sw.m.releaseInstall()
 	sw.m.mu.Lock()
 	it := sw.m.byID(sw.id)
 	if it == nil {
@@ -199,6 +204,7 @@ func (sw *swarm) install(meta *Meta, info []byte, save string, have []bool, crea
 	}
 	got := make([][]bool, len(meta.Pieces))
 	asked := make([][]bool, len(meta.Pieces))
+	verify := !(seedOnly && allHave(have))
 	for i := range meta.Pieces {
 		n := pieceLength(meta, i)
 		blocks := (n + blockSize - 1) / blockSize
@@ -208,6 +214,9 @@ func (sw *swarm) install(meta *Meta, info []byte, save string, have []bool, crea
 			for b := range got[i] {
 				got[i][b] = true
 			}
+			continue
+		}
+		if !verify {
 			continue
 		}
 		data, err := store.ReadAt(int64(i)*meta.PieceLength, n)
@@ -490,22 +499,24 @@ func (sw *swarm) pieceOrderLocked(peer *peerState) []int {
 }
 
 func sortPieces(order []int, avail []int, meta *Meta, prio []string) {
-	for i := 0; i < len(order); i++ {
-		for j := i + 1; j < len(order); j++ {
-			a, b := order[i], order[j]
-			sa, sb := piecePriorityScore(meta, prio, a), piecePriorityScore(meta, prio, b)
-			aa, ab := 0, 0
-			if a < len(avail) {
-				aa = avail[a]
-			}
-			if b < len(avail) {
-				ab = avail[b]
-			}
-			if sb > sa || (sb == sa && ab < aa) {
-				order[i], order[j] = order[j], order[i]
-			}
+	sort.Slice(order, func(i, j int) bool {
+		a, b := order[i], order[j]
+		sa, sb := piecePriorityScore(meta, prio, a), piecePriorityScore(meta, prio, b)
+		if sa != sb {
+			return sa > sb
 		}
-	}
+		aa, ab := 0, 0
+		if a < len(avail) {
+			aa = avail[a]
+		}
+		if b < len(avail) {
+			ab = avail[b]
+		}
+		if aa != ab {
+			return aa < ab
+		}
+		return a < b
+	})
 }
 
 func (sw *swarm) activePiecesLocked() []int {
@@ -720,11 +731,13 @@ func (sw *swarm) serve(peer *peerState, index, begin, length int) error {
 		return fmt.Errorf("bad piece request")
 	}
 	off := int64(index)*sw.meta.PieceLength + int64(begin)
-	data, err := sw.store.ReadAt(off, length)
+	store := sw.store
+	sw.mu.Unlock()
+	data, err := store.ReadAt(off, length)
 	if err != nil {
-		sw.mu.Unlock()
 		return err
 	}
+	sw.mu.Lock()
 	sw.up += int64(len(data))
 	peer.up += int64(len(data))
 	sw.mu.Unlock()
@@ -1000,8 +1013,11 @@ func (sw *swarm) gotMetadata(piece, total int, data []byte) error {
 		it.State = "downloading"
 		it.Error = ""
 	}
-	_ = sw.m.saveLocked()
+	rawState, encErr := sw.m.encodeStateLocked()
 	sw.m.mu.Unlock()
+	if encErr == nil {
+		_ = sw.m.writeState(rawState)
+	}
 	sw.install(meta, info, save, nil, true)
 	return nil
 }
