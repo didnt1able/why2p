@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	profileScanEvery      = 8 * time.Second
+	profileScanEvery      = 30 * time.Second
 	transportScanEvery    = 8 * time.Second
 	consoleFetchTimeout   = 1500 * time.Millisecond
 	metricsPersistEvery   = 15 * time.Second
@@ -181,6 +181,13 @@ type Collector struct {
 	lastPeerQualityScan time.Time
 	peerProfiles        []scannedProfile
 	peerProfilesSeen    bool
+	profileFileCache    map[string]cachedProfileFile
+	profileScanBusy     bool
+	qualityCache        PeerQualitySnapshot
+	qualityCacheLimit   int
+	qualityCacheAt      time.Time
+	qualityCacheOK      bool
+	qualityCacheStamp   uint64
 
 	metricsDirty    bool
 	historyDirty    bool
@@ -219,9 +226,8 @@ func (c *Collector) Refresh(in Input) Snapshot {
 			c.historyDirty = true
 		}
 	}
-	c.scanProfilesLocked(in.I2PDData)
+	c.scanPeerProfilesLocked(in.I2PDData)
 	c.scanTransportsLocked(in)
-	c.scanPeerQualityLocked(in.I2PDData)
 	c.prunePeerMapsLocked()
 
 	snap := c.snapshotLocked()
@@ -352,22 +358,37 @@ func accumulate(total, last, current uint64, continuous bool) (uint64, uint64) {
 	return total + (current - last), current
 }
 
-func (c *Collector) scanProfilesLocked(dataDir string) {
+func (c *Collector) scanPeerProfilesLocked(dataDir string) {
 	if dataDir == "" {
+		return
+	}
+	if c.profileScanBusy {
 		return
 	}
 	if !c.lastProfileScan.IsZero() && time.Since(c.lastProfileScan) < profileScanEvery {
 		return
 	}
+	c.profileScanBusy = true
 	c.lastProfileScan = time.Now()
+	c.lastPeerQualityScan = c.lastProfileScan
+	cache := c.profileFileCache
 	c.mu.Unlock()
-	hashes, err := scanConnectedProfileHashes(dataDir)
+	scanned, nextCache, err := scanPeerProfileFilesCached(dataDir, cache)
 	c.mu.Lock()
+	c.profileScanBusy = false
 	if err != nil {
+		c.peerProfilesSeen = true
+		c.profilesSeen = true
 		return
 	}
+	c.profileFileCache = nextCache
+	c.peerProfiles = scanned
+	c.peerProfilesSeen = true
 	c.profilesSeen = true
 	c.profilesOK = true
+	c.qualityCacheOK = false
+	c.qualityCacheStamp++
+	hashes := connectedProfileHashes(scanned)
 	if len(hashes) > c.state.LifetimePeers {
 		c.state.LifetimePeers = len(hashes)
 	}
@@ -376,51 +397,6 @@ func (c *Collector) scanProfilesLocked(dataDir string) {
 	}
 	c.state.PeerHashes = hashes
 	c.metricsDirty = true
-}
-
-func scanConnectedProfileHashes(dataDir string) ([]string, error) {
-	root := filepath.Join(dataDir, "peerProfiles")
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return nil, err
-	}
-	seen := map[string]struct{}{}
-	for _, dir := range entries {
-		if !dir.IsDir() {
-			continue
-		}
-		files, err := os.ReadDir(filepath.Join(root, dir.Name()))
-		if err != nil {
-			continue
-		}
-		for _, file := range files {
-			name := file.Name()
-			if !strings.HasPrefix(name, "profile-") || !strings.HasSuffix(name, ".txt") {
-				continue
-			}
-			raw, err := os.ReadFile(filepath.Join(root, dir.Name(), name))
-			if err != nil {
-				continue
-			}
-			if !profileConnected(string(raw)) {
-				continue
-			}
-			hash := strings.TrimSuffix(strings.TrimPrefix(name, "profile-"), ".txt")
-			if hash == "" {
-				continue
-			}
-			seen[hash] = struct{}{}
-		}
-	}
-	hashes := make([]string, 0, len(seen))
-	for hash := range seen {
-		hashes = append(hashes, hash)
-	}
-	sort.Strings(hashes)
-	if len(hashes) > maxPeerHashes {
-		hashes = hashes[:maxPeerHashes]
-	}
-	return hashes, nil
 }
 
 func profileConnected(body string) bool {
@@ -459,6 +435,8 @@ func (c *Collector) scanTransportsLocked(in Input) {
 		}
 	}
 	c.activeSessions = sessions
+	c.qualityCacheOK = false
+	c.qualityCacheStamp++
 	for _, ipText := range uniqueSessionIPs(sessions) {
 		c.rememberCountryLocked(ipText)
 	}

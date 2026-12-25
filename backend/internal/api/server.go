@@ -73,6 +73,16 @@ type Server struct {
 
 	routerMu    sync.Mutex
 	routerCache routerRead
+
+	liveMu    sync.Mutex
+	liveCache liveTunnelRead
+}
+
+type liveTunnelRead struct {
+	at      time.Time
+	base    string
+	running bool
+	snap    webtunnels.Snapshot
 }
 
 type routerRead struct {
@@ -668,14 +678,12 @@ func (s *Server) handleLogsClear(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogsExport(w http.ResponseWriter, r *http.Request) {
-	b, err := s.Logs.Export()
-	if err != nil {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", "attachment; filename=i2pd.log")
+	if err := s.Logs.WriteExport(w); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Content-Disposition", "attachment; filename=i2pd.log")
-	_, _ = w.Write(b)
 }
 
 func (s *Server) customBrowsers() []browser.CustomBrowser {

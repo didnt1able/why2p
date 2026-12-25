@@ -111,12 +111,7 @@ func (m *Manager) ProbeVersion() string {
 func (m *Manager) Snapshot() Snapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	pid := 0
-	if m.cmd != nil && m.cmd.Process != nil && (m.state == StateRunning || m.state == StateStarting || m.state == StateStopping) {
-		pid = m.cmd.Process.Pid
-	} else if m.adoptedPID > 0 && (m.state == StateRunning || m.state == StateStarting || m.state == StateStopping) {
-		pid = m.adoptedPID
-	}
+	pid := m.livePIDLocked()
 	return Snapshot{
 		State:     m.state,
 		PID:       pid,
@@ -276,6 +271,29 @@ func (m *Manager) Stop(timeout time.Duration) error {
 		}
 		return nil
 	}
+}
+
+func (m *Manager) livePIDLocked() int {
+	if m.cmd != nil && m.cmd.Process != nil && (m.state == StateRunning || m.state == StateStarting || m.state == StateStopping) {
+		return m.cmd.Process.Pid
+	}
+	if m.adoptedPID > 0 && (m.state == StateRunning || m.state == StateStarting || m.state == StateStopping) {
+		return m.adoptedPID
+	}
+	return 0
+}
+
+// ReopenLogs asks i2pd to close and reopen its logfile. i2pd 2.50+/3.x handles
+// SIGUSR1 for log reopen; SIGHUP reloads tunnels and must not be used here.
+func (m *Manager) ReopenLogs() error {
+	m.mu.Lock()
+	pid := m.livePIDLocked()
+	running := m.state == StateRunning || m.state == StateStarting
+	m.mu.Unlock()
+	if !running || pid <= 1 {
+		return nil
+	}
+	return syscall.Kill(pid, syscall.SIGUSR1)
 }
 
 // Reload asks the running i2pd to reread tunnels.conf. The bundled daemon

@@ -215,6 +215,7 @@ func main() {
 	srv.SyncPortMap()
 	httpSrv := &http.Server{Handler: srv.Handler()}
 
+	rotator := logs.NewRotator(dirs.I2PDLog(), proc.ReopenLogs)
 	if *autostart {
 		if err := proc.Start(); err != nil {
 			fmt.Fprintf(os.Stderr, "i2pd start: %v\n", err)
@@ -227,6 +228,7 @@ func main() {
 			}
 		}
 	}
+	rotator.Start()
 	sites.SetRestart(func() error {
 		if !proc.Running() {
 			return nil
@@ -265,6 +267,7 @@ func main() {
 	stopWithTimeout(2*time.Second, tm.Stop)
 	runner.Configure(false, "", "", 0)
 	sites.StopAll()
+	rotator.Stop()
 	_ = proc.Stop(process.QuitTimeout)
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()

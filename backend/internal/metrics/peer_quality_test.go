@@ -174,8 +174,9 @@ func TestPeerQualityMergeAndSummary(t *testing.T) {
 	c.state.PeerCountries["8.8.8.8"] = "DE"
 	c.state.PeerNames["DE"] = "Germany"
 	c.lastPeerQualityScan = time.Time{}
+	c.lastProfileScan = time.Time{}
 	c.mu.Lock()
-	c.scanPeerQualityLocked(data)
+	c.scanPeerProfilesLocked(data)
 	snap := c.peerQualityLocked(time.Unix(1_700_000_100, 0), 50)
 	c.mu.Unlock()
 	if !snap.Available || snap.ProfiledPeers != 2 {
@@ -221,6 +222,7 @@ func TestPeerQualityCachesProfileScan(t *testing.T) {
 
 	c.mu.Lock()
 	c.lastPeerQualityScan = time.Now().Add(-profileScanEvery - time.Second)
+	c.lastProfileScan = c.lastPeerQualityScan
 	c.mu.Unlock()
 	fresh := c.PeerQuality(data, 20)
 	if fresh.ProfiledPeers != 2 {
