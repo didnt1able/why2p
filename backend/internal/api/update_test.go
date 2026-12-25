@@ -99,6 +99,7 @@ func webUpdateServer(t *testing.T, current, latest string, assets []map[string]a
 
 	s, _ := testServer(t)
 	s.WebMode = true
+	s.WebPassword = "correct-horse"
 	s.Updater = updater.New()
 	s.Updater.HTTP = gh.Client()
 	s.Updater.HTTP.Timeout = 5 * time.Second
