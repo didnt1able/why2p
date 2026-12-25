@@ -100,7 +100,25 @@ func (s *Server) touchReach(label string) time.Duration {
 	return now.Sub(s.reachSince)
 }
 
+const liveTunnelsCacheFor = 2 * time.Second
+
 func (s *Server) liveTunnels(cfg config.RouterConfig, running bool, base string) webtunnels.Snapshot {
+	s.liveMu.Lock()
+	if time.Since(s.liveCache.at) < liveTunnelsCacheFor && s.liveCache.base == base && s.liveCache.running == running {
+		snap := s.liveCache.snap
+		s.liveMu.Unlock()
+		return snap
+	}
+	s.liveMu.Unlock()
+
+	snap := s.liveTunnelsUncached(running, base)
+	s.liveMu.Lock()
+	s.liveCache = liveTunnelRead{at: time.Now(), base: base, running: running, snap: snap}
+	s.liveMu.Unlock()
+	return snap
+}
+
+func (s *Server) liveTunnelsUncached(running bool, base string) webtunnels.Snapshot {
 	if running && base != "" {
 		page, transit, err := webtunnels.FetchPages(base)
 		if err == nil {

@@ -17,6 +17,7 @@ func writeFakeI2PD(t *testing.T) string {
 	path := filepath.Join(dir, "i2pd")
 	script := `#!/bin/bash
 trap '' HUP
+trap '' USR1
 trap 'echo stopped >> "$logfile"; exit 0' TERM INT
 if [[ "$1" == "--version" ]]; then
   echo "i2pd version 0.0.0-fake"
@@ -93,6 +94,13 @@ func TestStartStopAndCrash(t *testing.T) {
 	time.Sleep(150 * time.Millisecond)
 	if !m.Running() {
 		t.Fatalf("SIGHUP stopped i2pd: %+v", m.Snapshot())
+	}
+	if err := m.ReopenLogs(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	if !m.Running() {
+		t.Fatalf("SIGUSR1 stopped i2pd: %+v", m.Snapshot())
 	}
 	if err := m.Stop(3 * time.Second); err != nil {
 		t.Fatal(err)
@@ -179,6 +187,7 @@ func TestApplyTunnelConfigReloadsWithoutRestart(t *testing.T) {
 	bin := filepath.Join(dir, "i2pd")
 	script := `#!/bin/bash
 trap '' HUP
+trap '' USR1
 trap 'exit 0' TERM INT
 if [[ "$1" == "--version" ]]; then
   echo "i2pd version 0.0.0-fake"

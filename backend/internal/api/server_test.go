@@ -53,7 +53,7 @@ func testServer(t *testing.T) (*Server, xdg.Dirs) {
 	}
 	disableDefaultRouterPorts(t, dirs.I2PDConf())
 	bin := filepath.Join(root, "i2pd")
-	script := "#!/bin/bash\ntrap '' HUP\ntrap 'exit 0' TERM INT\nif [[ \"$1\" == \"--version\" ]]; then echo fake; exit 0; fi\necho fake i2pd started\nwhile true; do sleep 0.2; done\n"
+	script := "#!/bin/bash\ntrap '' HUP\ntrap '' USR1\ntrap 'exit 0' TERM INT\nif [[ \"$1\" == \"--version\" ]]; then echo fake; exit 0; fi\necho fake i2pd started\nwhile true; do sleep 0.2; done\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

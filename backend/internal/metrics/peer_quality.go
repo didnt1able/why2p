@@ -207,29 +207,12 @@ func matchSession(hash string, sessions []TransportSession) *TransportSession {
 	return nil
 }
 
-func (c *Collector) scanPeerQualityLocked(dataDir string) {
-	if dataDir == "" {
-		return
-	}
-	if !c.lastPeerQualityScan.IsZero() && time.Since(c.lastPeerQualityScan) < profileScanEvery {
-		return
-	}
-	c.lastPeerQualityScan = time.Now()
-	c.mu.Unlock()
-	scanned, err := scanPeerProfileFiles(dataDir)
-	c.mu.Lock()
-	if err != nil {
-		c.peerProfiles = nil
-		c.peerProfilesSeen = true
-		return
-	}
-	c.peerProfilesSeen = true
-	c.peerProfiles = scanned
-}
-
 func (c *Collector) peerQualityLocked(now time.Time, limit int) PeerQualitySnapshot {
 	if limit <= 0 || limit > peerQualityPeerCap {
 		limit = peerQualityPeerCap
+	}
+	if c.qualityCacheOK && c.qualityCacheLimit == limit && time.Since(c.qualityCacheAt) < 2*time.Second {
+		return c.qualityCache
 	}
 	snap := PeerQualitySnapshot{
 		Peers: []PeerQualityPeer{},
@@ -340,6 +323,10 @@ func (c *Collector) peerQualityLocked(now time.Time, limit int) PeerQualitySnaps
 	}
 	snap.ReturnedPeers = len(peers)
 	snap.Peers = peers
+	c.qualityCache = snap
+	c.qualityCacheLimit = limit
+	c.qualityCacheAt = now
+	c.qualityCacheOK = true
 	return snap
 }
 
@@ -389,7 +376,7 @@ func (c *Collector) PeerQuality(dataDir string, limit int) PeerQualitySnapshot {
 	defer c.mu.Unlock()
 	c.loadLocked()
 	if dataDir != "" {
-		c.scanPeerQualityLocked(dataDir)
+		c.scanPeerProfilesLocked(dataDir)
 	}
 	return c.peerQualityLocked(time.Now(), limit)
 }
@@ -403,6 +390,8 @@ func (c *Collector) ClearStaleProfiles(dataDir string) (ClearStaleResult, error)
 	c.mu.Lock()
 	c.lastPeerQualityScan = time.Time{}
 	c.lastProfileScan = time.Time{}
+	c.profileFileCache = nil
+	c.qualityCacheOK = false
 	c.mu.Unlock()
 	return result, nil
 }

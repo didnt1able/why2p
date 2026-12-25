@@ -1,8 +1,10 @@
 package metrics
 
 import (
+	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -90,6 +92,18 @@ func parsePeerProfile(body, ident, path string) PeerProfile {
 				if ts, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64); err == nil {
 					profile.LastUnreachable = ts
 				}
+			case "taken":
+				profile.HasUsage = true
+				profile.Taken = parseProfileInt(value)
+			case "rejected":
+				profile.HasUsage = true
+				profile.Rejected = parseProfileInt(value)
+			case "connected":
+				profile.HasUsage = true
+				profile.Connected = parseProfileBool(value)
+			case "duplicated":
+				profile.HasUsage = true
+				profile.Duplicated = parseProfileBool(value)
 			}
 		case "participation":
 			profile.HasParticipation = true
@@ -195,18 +209,32 @@ type scannedProfile struct {
 	modTime time.Time
 }
 
+type cachedProfileFile struct {
+	size    int64
+	modTime time.Time
+	profile PeerProfile
+}
+
+const maxPeerProfileBytes = 16 << 10
+
 func scanPeerProfileFiles(dataDir string) ([]scannedProfile, error) {
+	out, _, err := scanPeerProfileFilesCached(dataDir, nil)
+	return out, err
+}
+
+func scanPeerProfileFilesCached(dataDir string, cache map[string]cachedProfileFile) ([]scannedProfile, map[string]cachedProfileFile, error) {
 	if dataDir == "" {
-		return nil, nil
+		return nil, cache, nil
 	}
 	root := filepath.Join(dataDir, "peerProfiles")
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, nil
+			return nil, map[string]cachedProfileFile{}, nil
 		}
-		return nil, err
+		return nil, cache, err
 	}
+	next := make(map[string]cachedProfileFile, len(cache))
 	var out []scannedProfile
 	for _, dir := range entries {
 		if !dir.IsDir() {
@@ -228,23 +256,83 @@ func scanPeerProfileFiles(dataDir string) ([]scannedProfile, error) {
 				continue
 			}
 			path := filepath.Join(root, dir.Name(), file.Name())
-			raw, err := os.ReadFile(path)
+			info, err := file.Info()
 			if err != nil {
 				continue
 			}
-			info, _ := file.Info()
-			mod := time.Time{}
-			if info != nil {
-				mod = info.ModTime()
+			mod := info.ModTime()
+			size := info.Size()
+			if cached, ok := cache[path]; ok && cached.size == size && cached.modTime.Equal(mod) {
+				next[path] = cached
+				out = append(out, scannedProfile{profile: cached.profile, modTime: mod})
+				continue
+			}
+			raw, err := readSmallFile(path, size)
+			if err != nil {
+				continue
 			}
 			profile := parsePeerProfile(string(raw), hash, path)
 			if profile.LastUpdate == 0 && !mod.IsZero() {
 				profile.LastUpdate = mod.Unix()
 			}
+			next[path] = cachedProfileFile{size: size, modTime: mod, profile: profile}
 			out = append(out, scannedProfile{profile: profile, modTime: mod})
 		}
 	}
-	return out, nil
+	return out, next, nil
+}
+
+func readSmallFile(path string, size int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if size < 0 {
+		size = 0
+	}
+	if size > maxPeerProfileBytes {
+		size = maxPeerProfileBytes
+	}
+	if size == 0 {
+		buf := make([]byte, 512)
+		n, err := f.Read(buf)
+		if n > 0 {
+			return buf[:n], nil
+		}
+		if err == io.EOF {
+			return []byte{}, nil
+		}
+		return nil, err
+	}
+	buf := make([]byte, size)
+	n, err := io.ReadFull(f, buf)
+	if err == io.EOF || err == io.ErrUnexpectedEOF {
+		return buf[:n], nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return buf, nil
+}
+
+func connectedProfileHashes(profiles []scannedProfile) []string {
+	seen := map[string]struct{}{}
+	for _, item := range profiles {
+		if !item.profile.Connected || item.profile.IdentHash == "" {
+			continue
+		}
+		seen[item.profile.IdentHash] = struct{}{}
+	}
+	hashes := make([]string, 0, len(seen))
+	for hash := range seen {
+		hashes = append(hashes, hash)
+	}
+	sort.Strings(hashes)
+	if len(hashes) > maxPeerHashes {
+		hashes = hashes[:maxPeerHashes]
+	}
+	return hashes
 }
 
 func safeProfileDirName(name string) bool {
