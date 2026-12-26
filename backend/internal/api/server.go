@@ -20,6 +20,7 @@ import (
 	"i2pd-desktop/backend/internal/desktop"
 	"i2pd-desktop/backend/internal/destkeys"
 	"i2pd-desktop/backend/internal/eepsite"
+	"i2pd-desktop/backend/internal/extclients"
 	"i2pd-desktop/backend/internal/i2pcontrol"
 	"i2pd-desktop/backend/internal/iniconf"
 	"i2pd-desktop/backend/internal/interfaces"
@@ -76,6 +77,10 @@ type Server struct {
 
 	liveMu    sync.Mutex
 	liveCache liveTunnelRead
+
+	clientsMu    sync.Mutex
+	clientsCache []extclients.Client
+	clientsAt    time.Time
 }
 
 type liveTunnelRead struct {

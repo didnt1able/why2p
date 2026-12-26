@@ -150,9 +150,10 @@ func consoleBase(cfg config.RouterConfig) string {
 	return fmt.Sprintf("http://%s:%d/", host, port)
 }
 
+var consoleHTTP = &http.Client{Timeout: 1200 * time.Millisecond}
+
 func fetchText(url string) string {
-	client := &http.Client{Timeout: 1200 * time.Millisecond}
-	resp, err := client.Get(url)
+	resp, err := consoleHTTP.Get(url)
 	if err != nil {
 		return ""
 	}

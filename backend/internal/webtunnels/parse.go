@@ -289,8 +289,10 @@ func atoiDefault(s string, def int) int {
 }
 
 // FetchPages loads the tunnels and transit pages from a local web console.
+var consoleHTTP = &http.Client{Timeout: 1500 * time.Millisecond}
+
 func FetchPages(base string) (tunnelsPage, transitPage string, err error) {
-	client := &http.Client{Timeout: 1500 * time.Millisecond}
+	client := consoleHTTP
 	tunnelsPage, err = getText(client, strings.TrimRight(base, "/")+"/?page=tunnels")
 	if err != nil {
 		return "", "", err

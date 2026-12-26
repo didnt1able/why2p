@@ -152,15 +152,17 @@ class _BandwidthChartState extends State<BandwidthChart> {
               child: SizedBox(
                 height: 160,
                 width: double.infinity,
-                child: CustomPaint(
-                  painter: _ChartPainter(
-                    samples: samples,
-                    inbound: scheme.primary,
-                    outbound: scheme.tertiary,
-                    grid: scheme.outlineVariant,
-                    hover: hover,
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _ChartPainter(
+                      samples: samples,
+                      inbound: scheme.primary,
+                      outbound: scheme.tertiary,
+                      grid: scheme.outlineVariant,
+                      hover: hover,
+                    ),
+                    child: const SizedBox.expand(),
                   ),
-                  child: const SizedBox.expand(),
                 ),
               ),
             );
