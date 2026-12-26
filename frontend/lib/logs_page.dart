@@ -32,6 +32,8 @@ class _LogsPageState extends State<LogsPage> {
   Timer? _timer;
   DateTime? _updatedAt;
   String _lastLogs = '';
+  List<ParsedLogLine> _parsedCache = const [];
+  String _parsedKey = '';
 
   @override
   void initState() {
@@ -152,10 +154,16 @@ class _LogsPageState extends State<LogsPage> {
     _jumpToBottom();
   }
 
-  List<ParsedLogLine> get _parsed => [
-    for (final line in widget.controller.logs)
-      parseLogLine(line.raw, fallbackLevel: line.level),
-  ];
+  List<ParsedLogLine> get _parsed {
+    final logs = widget.controller.logs;
+    final key = '${logs.length}|${logs.isEmpty ? '' : logs.first.raw}|${logs.isEmpty ? '' : logs.last.raw}|$_lastLogs';
+    if (key == _parsedKey) return _parsedCache;
+    _parsedKey = key;
+    _parsedCache = [
+      for (final line in logs) parseLogLine(line.raw, fallbackLevel: line.level),
+    ];
+    return _parsedCache;
+  }
 
   List<ParsedLogLine> get _visible {
     final q = query.text.trim().toLowerCase();

@@ -94,6 +94,7 @@ class AppController extends ChangeNotifier {
   bool _refreshingStatus = false;
   bool _refreshingTorrentDetail = false;
   String _pendingTorrentDetailId = '';
+  bool _refreshingLogs = false;
   DateTime? _torrentClientsAt;
   bool exitRequested = false;
 
@@ -1177,21 +1178,23 @@ class AppController extends ChangeNotifier {
       status = await client.status();
       if (status.webMode) webMode = true;
       liveTunnels = status.liveTunnels;
-      try {
-        metrics = await client.metrics();
-      } catch (_) {
-        metrics = MetricsSnapshot.unavailable(
-          'Router metrics could not be read.',
-        );
-      }
-      try {
-        peerQuality = await client.peerQuality();
-      } catch (_) {
-        peerQuality = PeerQualitySnapshot(
-          summary: metrics.peerQuality.available
-              ? metrics.peerQuality
-              : PeerQualitySummary(reason: 'Peer quality could not be read.'),
-        );
+      if (visiblePage == 'metrics') {
+        try {
+          metrics = await client.metrics();
+        } catch (_) {
+          metrics = MetricsSnapshot.unavailable(
+            'Router metrics could not be read.',
+          );
+        }
+        try {
+          peerQuality = await client.peerQuality();
+        } catch (_) {
+          peerQuality = PeerQualitySnapshot(
+            summary: metrics.peerQuality.available
+                ? metrics.peerQuality
+                : PeerQualitySummary(reason: 'Peer quality could not be read.'),
+          );
+        }
       }
       if (status.reachability.label.isNotEmpty) {
         reachabilityLabel = status.reachability.label;
@@ -1208,11 +1211,8 @@ class AppController extends ChangeNotifier {
       if (visiblePage == 'torrents' && selectedTorrentId.isNotEmpty) {
         await refreshTorrentDetail(selectedTorrentId);
       }
-      await refreshNatPMP();
-      if (logsLive) {
-        try {
-          logs = await client.logs();
-        } catch (_) {}
+      if (visiblePage == 'network') {
+        await refreshNatPMP();
       }
     } catch (e) {
       error = '$e';
@@ -1408,7 +1408,35 @@ class AppController extends ChangeNotifier {
   Future<void> refreshLogs({String level = '', String q = ''}) async {
     final client = api;
     if (client == null) return;
-    logs = await client.logs(level: level, q: q);
+    if (_refreshingLogs) return;
+    _refreshingLogs = true;
+    try {
+      logs = await client.logs(level: level, q: q);
+      notifyListeners();
+    } finally {
+      _refreshingLogs = false;
+    }
+  }
+
+  Future<void> refreshMetricsPage() async {
+    final client = api;
+    if (client == null || demo) return;
+    try {
+      metrics = await client.metrics();
+    } catch (_) {
+      metrics = MetricsSnapshot.unavailable(
+        'Router metrics could not be read.',
+      );
+    }
+    try {
+      peerQuality = await client.peerQuality();
+    } catch (_) {
+      peerQuality = PeerQualitySnapshot(
+        summary: metrics.peerQuality.available
+            ? metrics.peerQuality
+            : PeerQualitySummary(reason: 'Peer quality could not be read.'),
+      );
+    }
     notifyListeners();
   }
 
@@ -1626,7 +1654,7 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    await refreshStatus();
+    await refreshMetricsPage();
   }
 
   Future<void> clearLogBuffer() async {

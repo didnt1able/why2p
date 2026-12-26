@@ -72,6 +72,17 @@ func TestTorrentDetailEndpoints(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("detail: %d %s", rr.Code, rr.Body.String())
 	}
+	var detail map[string]any
+	if err := json.Unmarshal(rr.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	detailPieces, _ := detail["pieces"].(map[string]any)
+	if detailPieces == nil {
+		t.Fatalf("detail missing pieces: %s", rr.Body.String())
+	}
+	if _, ok := detailPieces["availability"]; ok {
+		t.Fatalf("detail pieces should omit the unused availability vector: %s", rr.Body.String())
+	}
 
 	rr = post("/api/torrents/trackers", map[string]any{"id": rec.ID, "url": "http://evil.example/announce"})
 	if rr.Code == http.StatusOK {

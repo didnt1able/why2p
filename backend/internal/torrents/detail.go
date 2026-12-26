@@ -529,6 +529,17 @@ func (m *Manager) Reannounce(id string) error {
 }
 
 func (m *Manager) Pieces(id string) (PieceInfo, error) {
+	return m.pieces(id, true)
+}
+
+// PieceSummary is the compact piece payload used by torrent detail polls.
+// The per-piece availability vector is omitted because the UI never reads it
+// and large torrents would otherwise serialize tens of thousands of integers.
+func (m *Manager) PieceSummary(id string) (PieceInfo, error) {
+	return m.pieces(id, false)
+}
+
+func (m *Manager) pieces(id string, includeAvailability bool) (PieceInfo, error) {
 	m.mu.Lock()
 	it := m.byID(id)
 	sw := m.swarms[id]
@@ -554,7 +565,9 @@ func (m *Manager) Pieces(id string) (PieceInfo, error) {
 		if len(sw.have) > 0 {
 			have = append([]bool(nil), sw.have...)
 		}
-		info.Availability = sw.availabilityLocked()
+		if includeAvailability {
+			info.Availability = sw.availabilityLocked()
+		}
 		active := sw.activePiecesLocked()
 		info.ActivePieces = active
 		info.DownloadingPieces = append([]int(nil), active...)

@@ -517,7 +517,7 @@ func (s *Server) torrentDetail(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	pieces, _ := s.Torrents.Pieces(id)
+	pieces, _ := s.Torrents.PieceSummary(id)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"files":    files,
 		"peers":    peers,

@@ -127,7 +127,11 @@ class _AppShellState extends State<AppShell> {
     if (id == 'torrents' && widget.controller.selectedTorrentId.isNotEmpty) {
       widget.controller.refreshTorrentDetail(widget.controller.selectedTorrentId);
     }
+    if (id == 'metrics') {
+      widget.controller.refreshMetricsPage();
+    }
     if (id == 'network') {
+      widget.controller.refreshNatPMP();
       widget.controller.refreshDiagnostics(
         widget.controller.status.config.ifname,
       );
