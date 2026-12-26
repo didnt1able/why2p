@@ -74,6 +74,8 @@ type item struct {
 	ForceAnnounce bool          `json:"-"`
 	PieceLength   int64         `json:"pieceLength,omitempty"`
 	FileSizes     []int64       `json:"fileSizes,omitempty"`
+	pieceWant     []bool        `json:"-"`
+	metaCache     *Meta         `json:"-"`
 }
 
 type store struct {

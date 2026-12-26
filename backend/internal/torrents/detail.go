@@ -96,11 +96,30 @@ func (it *item) cacheMeta(meta *Meta) {
 	if meta == nil {
 		return
 	}
+	it.metaCache = meta
 	it.PieceLength = meta.PieceLength
 	it.FileSizes = make([]int64, len(meta.Files))
 	for i, file := range meta.Files {
 		it.FileSizes[i] = file.Length
 	}
+	it.rebuildWantLocked()
+}
+
+func (it *item) rebuildWantLocked() {
+	if it.PieceLength <= 0 || len(it.FileSizes) == 0 || len(it.Have) == 0 {
+		it.pieceWant = nil
+		return
+	}
+	meta := it.metaCache
+	if meta == nil {
+		meta = &Meta{PieceLength: it.PieceLength, Total: it.Size, Pieces: make([][20]byte, len(it.Have))}
+		for _, size := range it.FileSizes {
+			meta.Files = append(meta.Files, FileEntry{Length: size})
+		}
+	}
+	it.pieceWant = make([]bool, len(it.Have))
+	score := make([]int, len(it.Have))
+	indexPieces(meta, it.FilePriority, score, it.pieceWant)
 }
 
 func (it *item) wantedComplete() bool {
@@ -110,12 +129,11 @@ func (it *item) wantedComplete() bool {
 	if it.PieceLength <= 0 || len(it.FileSizes) == 0 {
 		return allHave(it.Have)
 	}
-	meta := &Meta{PieceLength: it.PieceLength, Total: it.Size, Pieces: make([][20]byte, len(it.Have))}
-	for i, size := range it.FileSizes {
-		meta.Files = append(meta.Files, FileEntry{Length: size, Path: fmt.Sprintf("%d", i)})
+	if len(it.pieceWant) != len(it.Have) {
+		it.rebuildWantLocked()
 	}
 	for i, ok := range it.Have {
-		if !ok && pieceWanted(meta, it.FilePriority, i) {
+		if !ok && i < len(it.pieceWant) && it.pieceWant[i] {
 			return false
 		}
 	}
@@ -211,7 +229,13 @@ func freeSpace(path string) int64 {
 }
 
 func (m *Manager) loadMeta(it *item) (*Meta, error) {
-	if it == nil || strings.TrimSpace(it.TorrentFile) == "" {
+	if it == nil {
+		return nil, fmt.Errorf("torrent metadata is not available yet")
+	}
+	if it.metaCache != nil {
+		return it.metaCache, nil
+	}
+	if strings.TrimSpace(it.TorrentFile) == "" {
 		return nil, fmt.Errorf("torrent metadata is not available yet")
 	}
 	raw, err := os.ReadFile(it.TorrentFile)
@@ -221,29 +245,55 @@ func (m *Manager) loadMeta(it *item) (*Meta, error) {
 	return Parse(raw)
 }
 
-func (m *Manager) Files(id string) ([]FileInfo, error) {
+func (m *Manager) cachedMeta(id string) (*Meta, []bool, []string, error) {
 	m.mu.Lock()
 	it := m.byID(id)
 	if it == nil {
 		m.mu.Unlock()
-		return nil, fmt.Errorf("torrent not found")
+		return nil, nil, nil, fmt.Errorf("torrent not found")
 	}
-	prio := append([]string(nil), it.FilePriority...)
+	meta := it.metaCache
 	have := append([]bool(nil), it.Have...)
+	prio := append([]string(nil), it.FilePriority...)
+	path := it.TorrentFile
 	sw := m.swarms[id]
-	cp := *it
 	m.mu.Unlock()
-
-	meta, err := m.loadMeta(&cp)
-	if err != nil {
-		return nil, err
-	}
 	if sw != nil {
 		sw.mu.Lock()
+		if sw.meta != nil {
+			meta = sw.meta
+		}
 		if len(sw.have) > 0 {
 			have = append([]bool(nil), sw.have...)
 		}
 		sw.mu.Unlock()
+	}
+	if meta == nil {
+		if strings.TrimSpace(path) == "" {
+			return nil, have, prio, fmt.Errorf("torrent metadata is not available yet")
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return nil, have, prio, fmt.Errorf("torrent metadata is not available yet")
+		}
+		parsed, err := Parse(raw)
+		if err != nil {
+			return nil, have, prio, err
+		}
+		meta = parsed
+		m.mu.Lock()
+		if current := m.byID(id); current != nil && current.metaCache == nil {
+			current.cacheMeta(meta)
+		}
+		m.mu.Unlock()
+	}
+	return meta, have, prio, nil
+}
+
+func (m *Manager) Files(id string) ([]FileInfo, error) {
+	meta, have, prio, err := m.cachedMeta(id)
+	if err != nil {
+		return nil, err
 	}
 	if len(prio) != len(meta.Files) {
 		prio = defaultPriorities(len(meta.Files))
@@ -325,6 +375,9 @@ func (m *Manager) SetFilePriority(id string, index int, priority string) error {
 		m.mu.Unlock()
 		return err
 	}
+	if it.metaCache == nil {
+		it.cacheMeta(meta)
+	}
 	if index < 0 || index >= len(meta.Files) {
 		m.mu.Unlock()
 		return fmt.Errorf("file index out of range")
@@ -333,6 +386,7 @@ func (m *Manager) SetFilePriority(id string, index int, priority string) error {
 		it.FilePriority = defaultPriorities(len(meta.Files))
 	}
 	it.FilePriority[index] = prio
+	it.rebuildWantLocked()
 	it.Updated = time.Now().Unix()
 	sw := m.swarms[id]
 	err = m.saveLocked()
@@ -507,7 +561,7 @@ func (m *Manager) Pieces(id string) (PieceInfo, error) {
 		sw.mu.Unlock()
 	}
 	if info.Count == 0 {
-		if meta, err := m.loadMeta(it); err == nil {
+		if meta, _, _, err := m.cachedMeta(id); err == nil {
 			info.Count = len(meta.Pieces)
 			info.PieceLength = meta.PieceLength
 			if len(have) != info.Count {

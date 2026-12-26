@@ -1258,48 +1258,52 @@ class _TorrentsPageState extends State<TorrentsPage> {
         if (file is Map) Map<String, dynamic>.from(file),
     ];
     if (files.isEmpty) return const Text('File list is not available yet.');
-    return ListView(
-      children: [
-        if (!compact) const Text('Tick to download · priority High / Normal / Skip'),
-        for (final file in files)
-          Row(
-            children: [
-              Checkbox(
-                key: Key('torrent-file-${file['index']}'),
-                value: '${file['priority']}' != 'skip',
-                onChanged: (v) => c.setTorrentFilePriority(
-                  id,
-                  (file['index'] as num?)?.toInt() ?? 0,
-                  v == true ? 'normal' : 'skip',
-                ),
+    final header = compact ? 0 : 1;
+    return ListView.builder(
+      itemCount: files.length + header,
+      itemBuilder: (context, index) {
+        if (!compact && index == 0) {
+          return const Text('Tick to download · priority High / Normal / Skip');
+        }
+        final file = files[index - header];
+        return Row(
+          children: [
+            Checkbox(
+              key: Key('torrent-file-${file['index']}'),
+              value: '${file['priority']}' != 'skip',
+              onChanged: (v) => c.setTorrentFilePriority(
+                id,
+                (file['index'] as num?)?.toInt() ?? 0,
+                v == true ? 'normal' : 'skip',
               ),
-              Expanded(
-                child: Text('${file['path']}', overflow: TextOverflow.ellipsis),
+            ),
+            Expanded(
+              child: Text('${file['path']}', overflow: TextOverflow.ellipsis),
+            ),
+            Flexible(
+              child: Text(
+                formatBytes((file['size'] as num?)?.toInt() ?? 0),
+                overflow: TextOverflow.ellipsis,
               ),
-              Flexible(
-                child: Text(
-                  formatBytes((file['size'] as num?)?.toInt() ?? 0),
-                  overflow: TextOverflow.ellipsis,
-                ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 56,
+              child: LinearProgressIndicator(
+                value: (((file['progress'] as num?) ?? 0) / 100).clamp(0, 1),
               ),
-              const SizedBox(width: 8),
-              SizedBox(
-                width: 56,
-                child: LinearProgressIndicator(
-                  value: (((file['progress'] as num?) ?? 0) / 100).clamp(0, 1),
-                ),
+            ),
+            TextButton(
+              onPressed: () => c.setTorrentFilePriority(
+                id,
+                (file['index'] as num?)?.toInt() ?? 0,
+                _nextPriority('${file['priority']}'),
               ),
-              TextButton(
-                onPressed: () => c.setTorrentFilePriority(
-                  id,
-                  (file['index'] as num?)?.toInt() ?? 0,
-                  _nextPriority('${file['priority']}'),
-                ),
-                child: Text('${file['priority'] ?? 'normal'}'),
-              ),
-            ],
-          ),
-      ],
+              child: Text('${file['priority'] ?? 'normal'}'),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -1309,23 +1313,24 @@ class _TorrentsPageState extends State<TorrentsPage> {
         if (peer is Map) Map<String, dynamic>.from(peer),
     ];
     if (peers.isEmpty) return const Text('No connected I2P peers.');
-    return ListView(
-      children: [
-        for (final peer in peers)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Row(
-              children: [
-                Expanded(flex: 3, child: Text('${peer['dest']}', overflow: TextOverflow.ellipsis)),
-                Expanded(flex: 2, child: Text('${peer['client']}', overflow: TextOverflow.ellipsis)),
-                SizedBox(width: 44, child: Text('${((peer['progress'] as num?) ?? 0).toStringAsFixed(0)}%')),
-                SizedBox(width: 32, child: Text('${peer['direction']}')),
-                Flexible(child: Text(_rate(peer['rxRate']), overflow: TextOverflow.ellipsis)),
-                Flexible(child: Text(_rate(peer['txRate']), overflow: TextOverflow.ellipsis)),
-              ],
-            ),
+    return ListView.builder(
+      itemCount: peers.length,
+      itemBuilder: (context, index) {
+        final peer = peers[index];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Row(
+            children: [
+              Expanded(flex: 3, child: Text('${peer['dest']}', overflow: TextOverflow.ellipsis)),
+              Expanded(flex: 2, child: Text('${peer['client']}', overflow: TextOverflow.ellipsis)),
+              SizedBox(width: 44, child: Text('${((peer['progress'] as num?) ?? 0).toStringAsFixed(0)}%')),
+              SizedBox(width: 32, child: Text('${peer['direction']}')),
+              Flexible(child: Text(_rate(peer['rxRate']), overflow: TextOverflow.ellipsis)),
+              Flexible(child: Text(_rate(peer['txRate']), overflow: TextOverflow.ellipsis)),
+            ],
           ),
-      ],
+        );
+      },
     );
   }
 

@@ -151,9 +151,8 @@ func (s *Server) handleTorrents(w http.ResponseWriter, r *http.Request) {
 		s.restartIfRunning()
 		writeJSON(w, http.StatusOK, s.samStatus())
 	case path == "clients" && r.Method == http.MethodGet:
-		home, _ := os.UserHomeDir()
 		writeJSON(w, http.StatusOK, map[string]any{
-			"clients": extclients.Detect(home),
+			"clients": s.detectedClients(),
 			"presets": torrents.TrackerPresets,
 			"sam":     s.samStatus(),
 		})
@@ -173,8 +172,7 @@ func (s *Server) handleTorrents(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		home, _ := os.UserHomeDir()
-		for _, client := range extclients.Detect(home) {
+		for _, client := range s.detectedClients() {
 			if client.ID != body.ID {
 				continue
 			}
@@ -612,7 +610,7 @@ func applyQBittorrent(home string) ([]string, error) {
 		}
 	}
 	if len(paths) == 0 {
-		clients := extclients.Detect(home)
+		clients := extclients.Detect(home) // apply path still wants a fresh scan
 		if len(clients) == 0 || !clients[0].Installed || clients[0].ConfigPath == "" {
 			return nil, fmt.Errorf("qBittorrent is not installed")
 		}
@@ -624,6 +622,18 @@ func applyQBittorrent(home string) ([]string, error) {
 		}
 	}
 	return paths, nil
+}
+
+func (s *Server) detectedClients() []extclients.Client {
+	s.clientsMu.Lock()
+	defer s.clientsMu.Unlock()
+	if s.clientsCache != nil && time.Since(s.clientsAt) < 30*time.Second {
+		return append([]extclients.Client(nil), s.clientsCache...)
+	}
+	home, _ := os.UserHomeDir()
+	s.clientsCache = extclients.Detect(home)
+	s.clientsAt = time.Now()
+	return append([]extclients.Client(nil), s.clientsCache...)
 }
 
 func dirOf(path string) string {
