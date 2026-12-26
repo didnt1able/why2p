@@ -254,20 +254,47 @@ class PieceMapView extends StatefulWidget {
 class _PieceMapViewState extends State<PieceMapView> {
   int? _hoverColumn;
   String? _hoverText;
+  List<bool> _have = const [];
+  List<int> _active = const [];
+  PieceMapSummary? _summary;
+  String _cacheKey = '';
+  List<PieceBucket> _buckets = const [];
+  int _bucketColumns = 0;
+  String _bucketKey = '';
 
-  @override
-  Widget build(BuildContext context) {
+  void _syncCache() {
     final pieces = widget.pieces;
     final count = (pieces['count'] as num?)?.toInt() ?? 0;
     final pieceLength = (pieces['pieceLength'] as num?)?.toInt() ?? 0;
     final bitfield = '${pieces['bitfield'] ?? ''}';
-    final have = decodePieceBitfield(bitfield, count);
-    final active = parseActivePieces(pieces);
-    final summary = summarizePieces(
-      have: have,
-      active: active,
+    final key = '$count|$pieceLength|$bitfield|${pieces['activePieces']}|${pieces['downloadingPieces']}';
+    if (key == _cacheKey && _summary != null) return;
+    _cacheKey = key;
+    _have = decodePieceBitfield(bitfield, count);
+    _active = parseActivePieces(pieces);
+    _summary = summarizePieces(
+      have: _have,
+      active: _active,
       pieceLength: pieceLength,
     );
+    _bucketKey = '';
+  }
+
+  List<PieceBucket> _bucketsFor(int columns) {
+    if (_bucketKey == _cacheKey && _bucketColumns == columns) {
+      return _buckets;
+    }
+    _bucketColumns = columns;
+    _bucketKey = _cacheKey;
+    _buckets = bucketPieces(have: _have, active: _active, columns: columns);
+    return _buckets;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _syncCache();
+    final summary = _summary!;
+    final count = _have.length;
     final colors = PieceMapColors.of(context);
     final theme = Theme.of(context);
 
@@ -290,11 +317,7 @@ class _PieceMapViewState extends State<PieceMapView> {
                 ? constraints.maxWidth
                 : 320.0;
             final columns = pieceMapColumnCount(width);
-            final buckets = bucketPieces(
-              have: have,
-              active: active,
-              columns: columns,
-            );
+            final buckets = _bucketsFor(columns);
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
@@ -328,13 +351,15 @@ class _PieceMapViewState extends State<PieceMapView> {
                         border: Border.all(color: colors.border),
                       ),
                       clipBehavior: Clip.antiAlias,
-                      child: CustomPaint(
-                        painter: _PieceMapPainter(
-                          buckets: buckets,
-                          colors: colors,
-                          hoverColumn: _hoverColumn,
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          painter: _PieceMapPainter(
+                            buckets: buckets,
+                            colors: colors,
+                            hoverColumn: _hoverColumn,
+                          ),
+                          child: const SizedBox.expand(),
                         ),
-                        child: const SizedBox.expand(),
                       ),
                     ),
                   ),

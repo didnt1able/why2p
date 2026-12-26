@@ -493,9 +493,10 @@ func (c *Collector) noteCountryLocked(code string) {
 	}
 }
 
+var transportsHTTP = &http.Client{Timeout: consoleFetchTimeout}
+
 func fetchTransports(port int) (string, error) {
-	client := &http.Client{Timeout: consoleFetchTimeout}
-	resp, err := client.Get("http://127.0.0.1:" + itoa(port) + "/?page=transports")
+	resp, err := transportsHTTP.Get("http://127.0.0.1:" + itoa(port) + "/?page=transports")
 	if err != nil {
 		return "", err
 	}

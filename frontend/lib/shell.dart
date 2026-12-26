@@ -115,9 +115,23 @@ class _AppShellState extends State<AppShell> {
     ),
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.setVisiblePage(page);
+  }
+
   void _open(String id) {
     setState(() => page = id);
+    widget.controller.setVisiblePage(id);
+    if (id == 'torrents' && widget.controller.selectedTorrentId.isNotEmpty) {
+      widget.controller.refreshTorrentDetail(widget.controller.selectedTorrentId);
+    }
+    if (id == 'metrics') {
+      widget.controller.refreshMetricsPage();
+    }
     if (id == 'network') {
+      widget.controller.refreshNatPMP();
       widget.controller.refreshDiagnostics(
         widget.controller.status.config.ifname,
       );
@@ -216,7 +230,10 @@ class _AppShellState extends State<AppShell> {
             ),
           );
         case 'status':
-          if (mounted) setState(() => page = 'dashboard');
+          if (mounted) {
+            setState(() => page = 'dashboard');
+            widget.controller.setVisiblePage('dashboard');
+          }
         case 'quit':
           try {
             await windowChannel.invokeMethod('quit');
@@ -243,6 +260,7 @@ class _AppShellState extends State<AppShell> {
           onOpenRawTunnels: () => setState(() {
             page = 'router';
             _focusRawTunnels = true;
+            widget.controller.setVisiblePage('router');
           }),
         );
       case 'torrents':

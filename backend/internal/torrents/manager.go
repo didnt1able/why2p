@@ -74,6 +74,8 @@ type item struct {
 	ForceAnnounce bool          `json:"-"`
 	PieceLength   int64         `json:"pieceLength,omitempty"`
 	FileSizes     []int64       `json:"fileSizes,omitempty"`
+	pieceWant     []bool        `json:"-"`
+	metaCache     *Meta         `json:"-"`
 }
 
 type store struct {
@@ -993,10 +995,11 @@ func (m *Manager) noteStats(id string, have []bool, down, up, downSpeed, upSpeed
 		m.mu.Unlock()
 		return
 	}
-	if it.SeedOnly && allHave(it.Have) && !allHave(have) {
+	if len(have) > 0 && it.SeedOnly && allHave(it.Have) && !allHave(have) {
 		have = it.Have
 	}
-	if len(have) > 0 {
+	haveUpdated := len(have) > 0
+	if haveUpdated {
 		it.Have = append([]bool(nil), have...)
 	}
 	if it.SeedOnly {
@@ -1014,11 +1017,13 @@ func (m *Manager) noteStats(id string, have []bool, down, up, downSpeed, upSpeed
 		it.UpSpeed = upSpeed
 	}
 	it.Peers = peers
-	it.recompute()
-	it.refreshLiveStats()
-	if it.wantedComplete() {
-		it.Progress = 100
+	if haveUpdated {
+		it.recompute()
+		if it.wantedComplete() {
+			it.Progress = 100
+		}
 	}
+	it.refreshLiveStats()
 	if len(it.Have) > 0 && it.Progress >= 100 && it.State != "paused" {
 		it.State = "seeding"
 	}
@@ -1038,7 +1043,9 @@ func (m *Manager) noteStats(id string, have []bool, down, up, downSpeed, upSpeed
 	if force && encErr == nil {
 		_ = m.writeState(raw)
 	}
-	m.ping()
+	if haveUpdated || downSpeed >= 0 {
+		m.ping()
+	}
 }
 
 type announceJob struct {
