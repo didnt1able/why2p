@@ -148,7 +148,7 @@ jobs:
     if: needs.apply.result == 'success'
     permissions:
       contents: read
-    uses: ./.github/workflows/appimage.yml
+    uses: ./.github/workflows/appimage-build.yml
     with:
       ref: ${{ needs.apply.outputs.ref }}
 
