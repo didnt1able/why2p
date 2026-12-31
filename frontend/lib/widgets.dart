@@ -252,7 +252,19 @@ class _ChartPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _ChartPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _ChartPainter oldDelegate) {
+    return oldDelegate.hover != hover ||
+        oldDelegate.inbound != inbound ||
+        oldDelegate.outbound != outbound ||
+        oldDelegate.grid != grid ||
+        oldDelegate.samples.length != samples.length ||
+        (samples.isNotEmpty &&
+            oldDelegate.samples.isNotEmpty &&
+            (oldDelegate.samples.last.t != samples.last.t ||
+                oldDelegate.samples.last.inboundBps != samples.last.inboundBps ||
+                oldDelegate.samples.last.outboundBps !=
+                    samples.last.outboundBps));
+  }
 }
 
 class MetricTile extends StatelessWidget {

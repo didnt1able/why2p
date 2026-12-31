@@ -1390,7 +1390,16 @@ class _BandwidthHistoryPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _BandwidthHistoryPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _BandwidthHistoryPainter oldDelegate) {
+    return oldDelegate.inbound != inbound ||
+        oldDelegate.outbound != outbound ||
+        oldDelegate.grid != grid ||
+        oldDelegate.label != label ||
+        oldDelegate.samples.length != samples.length ||
+        (samples.isNotEmpty &&
+            oldDelegate.samples.isNotEmpty &&
+            oldDelegate.samples.last.t != samples.last.t);
+  }
 }
 
 class _SparklinePainter extends CustomPainter {
@@ -1430,5 +1439,11 @@ class _SparklinePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _SparklinePainter oldDelegate) => true;
+  bool shouldRepaint(covariant _SparklinePainter oldDelegate) {
+    return oldDelegate.color != color ||
+        oldDelegate.values.length != values.length ||
+        (values.isNotEmpty &&
+            oldDelegate.values.isNotEmpty &&
+            oldDelegate.values.last != values.last);
+  }
 }
