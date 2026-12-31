@@ -64,7 +64,7 @@ func VerifyAppImage(path, wantSHA256 string) error {
 	}
 	want := parseSHA256Digest(wantSHA256)
 	if want == "" {
-		return nil
+		return fmt.Errorf("release is missing a SHA-256 digest for the AppImage")
 	}
 	sum, err := fileSHA256(path)
 	if err != nil {

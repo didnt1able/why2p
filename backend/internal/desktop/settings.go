@@ -9,15 +9,16 @@ import (
 
 // Settings are desktop-shell preferences stored in XDG config.
 type Settings struct {
-	MinimizeToTray bool   `json:"minimizeToTray"`
-	Notifications  bool   `json:"notifications"`
-	StartOnLogin   bool   `json:"startOnLogin"`
-	Accent         string `json:"accent"`
-	ThemeMode      string `json:"themeMode"`
-	NatPMP         bool   `json:"natpmp"`
-	NatPMPGateway  string `json:"natpmpGateway"`
-	TorrentsLayout string `json:"torrentsLayout"`
-	BrowserID      string `json:"browserId"`
+	MinimizeToTray   bool   `json:"minimizeToTray"`
+	Notifications    bool   `json:"notifications"`
+	StartOnLogin     bool   `json:"startOnLogin"`
+	Accent           string `json:"accent"`
+	ThemeMode        string `json:"themeMode"`
+	NatPMP           bool   `json:"natpmp"`
+	NatPMPGateway    string `json:"natpmpGateway"`
+	TorrentsLayout   string `json:"torrentsLayout"`
+	BrowserID        string `json:"browserId"`
+	EphemeralBrowser bool   `json:"ephemeralBrowser"`
 }
 
 func DefaultSettings() Settings {

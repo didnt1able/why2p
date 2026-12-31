@@ -1,6 +1,8 @@
 package api
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +14,11 @@ import (
 
 	"i2pd-desktop/backend/internal/updater"
 )
+
+func sha256Digest(payload []byte) string {
+	sum := sha256.Sum256(payload)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
 
 func TestUpdateRoutesRequireAuth(t *testing.T) {
 	s, _ := testServer(t)
@@ -231,6 +238,7 @@ func TestUpdateInstallAndRestartHooks(t *testing.T) {
 				"name":                 updater.AssetFileName,
 				"browser_download_url": gh.URL + "/asset",
 				"size":                 len(payload),
+				"digest":               sha256Digest(payload),
 			}},
 		})
 	})

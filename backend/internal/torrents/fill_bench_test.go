@@ -63,14 +63,15 @@ type dummyAddr string
 func (d dummyAddr) Network() string { return "discard" }
 func (d dummyAddr) String() string  { return string(d) }
 
-func BenchmarkPieceOrderLargeTorrent(b *testing.B) {
+func BenchmarkPickPiecesLargeTorrent(b *testing.B) {
 	sw, peers := benchLargeSwarm(8)
+	sw.rebuildPieceCacheLocked()
 	peer := peers[0]
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		sw.mu.Lock()
-		_ = sw.pieceOrderLocked(peer)
+		_ = sw.pickPiecesLocked(peer, 8)
 		sw.mu.Unlock()
 	}
 }

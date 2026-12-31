@@ -347,6 +347,10 @@ func (c *Client) runInstall(needCheck bool) {
 		c.fail("latest release is missing " + AssetFileName)
 		return
 	}
+	if parseSHA256Digest(wantHash) == "" {
+		c.fail("latest release is missing a SHA-256 digest for " + AssetFileName)
+		return
+	}
 
 	tmpPath, err := c.download(assetURL, assetSize, appPath)
 	if err != nil {

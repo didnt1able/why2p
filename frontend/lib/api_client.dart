@@ -102,9 +102,6 @@ class ApiClient {
         .toList();
   }
 
-  Future<AppRouterConfig> getConfig() async =>
-      AppRouterConfig.fromJson(await _get('/v1/config'));
-
   Future<AppRouterConfig> putConfig(AppRouterConfig cfg) async {
     final json = await _sendJson('PUT', '/v1/config', cfg.toJson());
     return AppRouterConfig.fromJson(json);
@@ -308,13 +305,6 @@ class ApiClient {
     _ensure(res);
   }
 
-  Future<List<String>> eepsiteFiles(String id) async {
-    final json = await _get(
-      '/v1/eepsites/files?id=${Uri.encodeQueryComponent(id)}&list=1',
-    );
-    return (json['files'] as List? ?? []).map((e) => '$e').toList();
-  }
-
   Future<String> readEepsiteFile(String id, String path) async {
     final json = await _get(
       '/v1/eepsites/files?id=${Uri.encodeQueryComponent(id)}&path=${Uri.encodeQueryComponent(path)}',
@@ -340,16 +330,6 @@ class ApiClient {
 
   Future<void> rebuildEepsite(String id) =>
       _post('/v1/eepsites/rebuild?id=${Uri.encodeQueryComponent(id)}');
-
-  Future<Map<String, dynamic>> deployEepsitePaths(
-    String id,
-    List<String> paths, {
-    String dest = '',
-  }) => _sendJson(
-    'POST',
-    '/v1/eepsites/deploy?id=${Uri.encodeQueryComponent(id)}',
-    {'id': id, 'paths': paths, 'path': dest},
-  );
 
   Future<Map<String, dynamic>> eepsiteVanity(
     String id, {
@@ -542,9 +522,6 @@ class ApiClient {
   Future<Map<String, dynamic>> torrentDetail(String id) =>
       _get('/api/torrents/detail?id=${Uri.encodeQueryComponent(id)}');
 
-  Future<Map<String, dynamic>> torrentFiles(String id) =>
-      _get('/api/torrents/files?id=${Uri.encodeQueryComponent(id)}');
-
   Future<Map<String, dynamic>> setTorrentFilePriority(
     String id,
     int index,
@@ -554,12 +531,6 @@ class ApiClient {
     'index': index,
     'priority': priority,
   });
-
-  Future<Map<String, dynamic>> torrentPeers(String id) =>
-      _get('/api/torrents/peers?id=${Uri.encodeQueryComponent(id)}');
-
-  Future<Map<String, dynamic>> torrentTrackers(String id) =>
-      _get('/api/torrents/trackers?id=${Uri.encodeQueryComponent(id)}');
 
   Future<Map<String, dynamic>> addTorrentTracker(String id, String url) =>
       _sendJson('POST', '/api/torrents/trackers', {'id': id, 'url': url});
