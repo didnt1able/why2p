@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="$ROOT/dist"
 APPDIR="$DIST/AppDir"
 TOOLS="${APPIMAGE_TOOLS:-/opt/appimage-tools}"
-JOBS="${JOBS:-2}"
+JOBS="${JOBS:-$(nproc)}"
 
 load_versions() {
   local file="$ROOT/packaging/versions.env"
@@ -39,7 +39,8 @@ mkdir -p "$DIST" "$ROOT/third_party/i2pd" "$TOOLS"
 
 echo "==> Building i2pd $I2PD_VERSION"
 I2PD_PATCHLEVEL="i2pcontrol-skip-token-1"
-if [[ ! -x "$ROOT/third_party/i2pd/i2pd" || "$(cat "$ROOT/third_party/i2pd/PATCHLEVEL" 2>/dev/null || true)" != "$I2PD_PATCHLEVEL" ]]; then
+I2PD_STAMP="$I2PD_VERSION $I2PD_PATCHLEVEL"
+if [[ ! -x "$ROOT/third_party/i2pd/i2pd" || "$(cat "$ROOT/third_party/i2pd/PATCHLEVEL" 2>/dev/null || true)" != "$I2PD_STAMP" ]]; then
   SRC="$DIST/i2pd-src"
   if [[ ! -d "$SRC/.git" ]]; then
     rm -rf "$SRC"
@@ -53,7 +54,7 @@ if [[ ! -x "$ROOT/third_party/i2pd/i2pd" || "$(cat "$ROOT/third_party/i2pd/PATCH
     -DCMAKE_BUILD_TYPE=Release -DWITH_UPNP=ON -DWITH_LIBRARY=OFF -DWITH_BINARY=ON -DWITH_TORRENTS=OFF
   cmake --build "$DIST/i2pd-build" -j"$JOBS"
   install -m 755 "$DIST/i2pd-build/i2pd" "$ROOT/third_party/i2pd/i2pd"
-  echo "$I2PD_PATCHLEVEL" > "$ROOT/third_party/i2pd/PATCHLEVEL"
+  echo "$I2PD_STAMP" > "$ROOT/third_party/i2pd/PATCHLEVEL"
   mkdir -p "$ROOT/third_party/i2pd/certificates"
   cp -a "$SRC/contrib/certificates/." "$ROOT/third_party/i2pd/certificates/"
 fi
@@ -72,11 +73,13 @@ echo "==> Fetching DB-IP Country Lite for local peer country lookup"
 GEOIP_DIR="$ROOT/third_party/geoip"
 GEOIP_DB="$GEOIP_DIR/dbip-country-lite.mmdb"
 mkdir -p "$GEOIP_DIR"
-if [[ ! -s "$GEOIP_DB" ]]; then
+GEOIP_STAMP="$GEOIP_DIR/MONTH"
+if [[ ! -s "$GEOIP_DB" || "$(cat "$GEOIP_STAMP" 2>/dev/null || true)" != "$GEOIP_MONTH" ]]; then
   curl -fL --retry 4 -o "$GEOIP_DIR/dbip-country-lite.mmdb.gz" \
     "https://download.db-ip.com/free/dbip-country-lite-${GEOIP_MONTH}.mmdb.gz"
   gzip -dc "$GEOIP_DIR/dbip-country-lite.mmdb.gz" > "$GEOIP_DB"
   rm -f "$GEOIP_DIR/dbip-country-lite.mmdb.gz"
+  printf '%s\n' "$GEOIP_MONTH" > "$GEOIP_STAMP"
 fi
 if [[ ! -s "$GEOIP_DB" ]]; then
   echo "country database missing: $GEOIP_DB" >&2
@@ -166,10 +169,8 @@ for lib in "$APPDIR/usr/lib/"*.so*; do
   bundle_libs "$lib"
 done
 
-# Flutter engine libraries stay next to the Flutter binary; also expose them on LD_LIBRARY_PATH.
-if [[ -d "$APPDIR/usr/lib/i2pd-desktop/lib" ]]; then
-  cp -a "$APPDIR/usr/lib/i2pd-desktop/lib/." "$APPDIR/usr/lib/"
-fi
+# Flutter engine libraries stay next to the Flutter binary. AppRun adds that
+# directory to LD_LIBRARY_PATH so the AppImage does not ship a second copy.
 
 echo "==> Fetching AppImage tools if needed"
 APPIMAGETOOL_VERSION="1.9.1"
