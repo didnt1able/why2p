@@ -646,16 +646,30 @@ func (m *Manager) Recheck(id string) error {
 	path := it.TorrentFile
 	m.mu.Unlock()
 
+	restore := func(err error) error {
+		m.mu.Lock()
+		if it := m.byID(id); it != nil && it.State == "checking" {
+			it.State = prev
+			if err != nil {
+				it.Error = err.Error()
+			}
+			it.Updated = time.Now().Unix()
+			m.dirty = true
+		}
+		m.mu.Unlock()
+		m.ping()
+		return err
+	}
 	if path == "" {
-		return fmt.Errorf("torrent metadata is not available yet")
+		return restore(fmt.Errorf("torrent metadata is not available yet"))
 	}
 	blob, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return restore(err)
 	}
 	meta, err := Parse(blob)
 	if err != nil {
-		return err
+		return restore(err)
 	}
 	m.mu.Lock()
 	confineRoot := m.downloadDir
@@ -665,8 +679,7 @@ func (m *Manager) Recheck(id string) error {
 	m.mu.Unlock()
 	store, err := openStorage(meta, save, false, seedOnly, confineRoot)
 	if err != nil {
-		m.setError(id, err.Error())
-		return err
+		return restore(err)
 	}
 	defer store.Close()
 	have := make([]bool, len(meta.Pieces))
@@ -697,7 +710,10 @@ func (m *Manager) Recheck(id string) error {
 			it.State = "downloading"
 		}
 		it.Updated = time.Now().Unix()
-		_ = m.saveLocked()
+		if err := m.saveLocked(); err != nil {
+			m.mu.Unlock()
+			return err
+		}
 	}
 	m.mu.Unlock()
 	m.ping()

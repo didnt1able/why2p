@@ -22,11 +22,15 @@ class _LogsPageState extends State<LogsPage> {
 
   final query = TextEditingController();
   final scroll = ScrollController();
-  String level = 'all';
-  String component = 'all';
-  bool following = true;
+  String get level => widget.controller.logsLevel;
+  set level(String value) => widget.controller.logsLevel = value;
+  String get component => widget.controller.logsComponent;
+  set component(String value) => widget.controller.logsComponent = value;
+  bool get following => widget.controller.logsFollowing;
+  set following(bool value) => widget.controller.logsFollowing = value;
   bool autoScroll = true;
-  bool wrapLines = false;
+  bool get wrapLines => widget.controller.logsWrapLines;
+  set wrapLines(bool value) => widget.controller.logsWrapLines = value;
   bool _programmaticScroll = false;
   bool _userScroll = false;
   Timer? _timer;
@@ -38,6 +42,10 @@ class _LogsPageState extends State<LogsPage> {
   @override
   void initState() {
     super.initState();
+    query.text = widget.controller.logsQuery;
+    query.addListener(() {
+      widget.controller.logsQuery = query.text;
+    });
     _lastLogs = _logText();
     widget.controller.addListener(_onLogs);
     widget.controller.setLogsLive(true);
