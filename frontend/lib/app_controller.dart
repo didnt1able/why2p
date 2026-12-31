@@ -88,6 +88,11 @@ class AppController extends ChangeNotifier {
   String accent = 'teal';
   bool ephemeralBrowser = false;
   bool logsLive = false;
+  String logsLevel = 'all';
+  String logsComponent = 'all';
+  String logsQuery = '';
+  bool logsFollowing = true;
+  bool logsWrapLines = false;
   String visiblePage = 'dashboard';
   Timer? _poll;
   bool _quitting = false;
@@ -1054,6 +1059,7 @@ class AppController extends ChangeNotifier {
       settings.torrentsLayout = 'classic';
     }
     settings.browserId = settings.browserId.trim();
+    ephemeralBrowser = settings.ephemeralBrowser;
     await refreshDiagnostics(status.config.ifname);
   }
 
@@ -1679,7 +1685,7 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  void setTheme(ThemeMode mode) {
+  Future<void> setTheme(ThemeMode mode) async {
     themeMode = mode;
     settings.themeMode = switch (mode) {
       ThemeMode.light => 'light',
@@ -1687,19 +1693,21 @@ class AppController extends ChangeNotifier {
       ThemeMode.system => 'system',
     };
     notifyListeners();
-    persistSettings();
+    await persistSettings();
   }
 
-  void setAccent(String value) {
+  Future<void> setAccent(String value) async {
     accent = value;
     settings.accent = value;
     notifyListeners();
-    persistSettings();
+    await persistSettings();
   }
 
-  void setEphemeralBrowser(bool value) {
+  Future<void> setEphemeralBrowser(bool value) async {
     ephemeralBrowser = value;
+    settings.ephemeralBrowser = value;
     notifyListeners();
+    await persistSettings();
   }
 
   Future<void> persistSettings() async {
@@ -2084,20 +2092,6 @@ class AppController extends ChangeNotifier {
     await run((api) => api.rebuildEepsite(id));
   }
 
-  Future<void> deployEepsitePaths(String id, List<String> paths) async {
-    if (demo) {
-      for (final path in paths) {
-        final name = path.split('/').last;
-        demoFiles['$id:$name'] = demoFiles['$id:$name'] ?? '';
-      }
-      notifyListeners();
-      return;
-    }
-    await run((api) async {
-      await api.deployEepsitePaths(id, paths);
-    });
-  }
-
   Future<Map<String, dynamic>> checkEepsiteVanity(
     String id, {
     String host = '',
@@ -2388,14 +2382,14 @@ class AppController extends ChangeNotifier {
     return 'classic';
   }
 
-  void setTorrentsLayout(String layout) {
+  Future<void> setTorrentsLayout(String layout) async {
     settings.torrentsLayout = switch (layout) {
       'side' => 'side',
       'rail' => 'rail',
       _ => 'classic',
     };
     notifyListeners();
-    persistSettings();
+    await persistSettings();
   }
 
   void selectTorrent(String id) {
@@ -2446,8 +2440,13 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    await api!.torrentRecheck(id);
-    await refreshTorrents();
+    try {
+      await api!.torrentRecheck(id);
+      await refreshTorrents();
+    } catch (e) {
+      error = '$e';
+      notifyListeners();
+    }
   }
 
   Future<void> reannounceTorrent(String id) async {
@@ -2664,14 +2663,22 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> enableSam() async {
-    samEnabled = true;
-    notifyListeners();
-    if (demo) return;
-    final json = await api!.enableSam();
-    samEnabled = json['enabled'] == true;
-    samReady = json['ready'] == true;
-    samAddress = '${json['address'] ?? samAddress}';
-    httpProxyAddress = '${json['proxy'] ?? httpProxyAddress}';
+    if (demo) {
+      samEnabled = true;
+      notifyListeners();
+      return;
+    }
+    try {
+      final json = await api!.enableSam();
+      samEnabled = json['enabled'] == true;
+      samReady = json['ready'] == true;
+      samAddress = '${json['address'] ?? samAddress}';
+      httpProxyAddress = '${json['proxy'] ?? httpProxyAddress}';
+      error = null;
+    } catch (e) {
+      samEnabled = false;
+      error = '$e';
+    }
     notifyListeners();
   }
 

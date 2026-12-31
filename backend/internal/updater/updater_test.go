@@ -517,7 +517,7 @@ func TestCheckHTTPError(t *testing.T) {
 
 func TestInstallRejectsNonELFDownload(t *testing.T) {
 	payload := []byte("not-an-elf-binary")
-	srv := mockGitHub(t, "v0.2.2", payload, "")
+	srv := mockGitHub(t, "v0.2.2", payload, "sha256:"+sha256Hex(payload))
 	dir := t.TempDir()
 	app := writeAppImage(t, dir, "keep-me")
 	c := testClient(t, srv, "v0.2.1", app)
@@ -532,6 +532,37 @@ func TestInstallRejectsNonELFDownload(t *testing.T) {
 	got, _ := os.ReadFile(app)
 	if string(got) != "keep-me" {
 		t.Fatalf("original file changed: %q", got)
+	}
+}
+
+func TestInstallRejectsMissingDigest(t *testing.T) {
+	payload := elfPayload("new")
+	srv := mockGitHub(t, "v0.2.2", payload, "")
+	dir := t.TempDir()
+	app := writeAppImage(t, dir, "keep-me")
+	c := testClient(t, srv, "v0.2.1", app)
+	_ = c.Check(context.Background())
+	if _, err := c.Install(); err != nil {
+		t.Fatal(err)
+	}
+	st := waitState(t, c, StateError)
+	if !strings.Contains(strings.ToLower(st.Error), "sha-256") {
+		t.Fatalf("error = %q", st.Error)
+	}
+	got, _ := os.ReadFile(app)
+	if string(got) != "keep-me" {
+		t.Fatalf("original file changed: %q", got)
+	}
+}
+
+func TestVerifyAppImageRequiresDigest(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "app")
+	if err := os.WriteFile(path, elfPayload("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyAppImage(path, ""); err == nil {
+		t.Fatal("expected missing digest to fail closed")
 	}
 }
 

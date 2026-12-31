@@ -811,9 +811,9 @@ class _SettingsPageState extends State<SettingsPage> {
                       : 'Tray host not detected; closing the window still quits',
                 ),
                 value: s.minimizeToTray,
-                onChanged: (v) {
+                onChanged: (v) async {
                   setState(() => s.minimizeToTray = v);
-                  c.persistSettings();
+                  await c.persistSettings();
                 },
               ),
             if (!(kIsWeb || c.webMode))
@@ -823,9 +823,9 @@ class _SettingsPageState extends State<SettingsPage> {
                   'Notify when the router is ready or an eepsite starts or stops',
                 ),
                 value: s.notifications,
-                onChanged: (v) {
+                onChanged: (v) async {
                   setState(() => s.notifications = v);
-                  c.persistSettings();
+                  await c.persistSettings();
                 },
               ),
             if (!(kIsWeb || c.webMode))
@@ -836,9 +836,9 @@ class _SettingsPageState extends State<SettingsPage> {
                   'Writes ~/.config/autostart/i2pd-desktop.desktop',
                 ),
                 value: s.startOnLogin,
-                onChanged: (v) {
+                onChanged: (v) async {
                   setState(() => s.startOnLogin = v);
-                  c.persistSettings();
+                  await c.persistSettings();
                 },
               ),
             if (!(kIsWeb || c.webMode))

@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"sort"
 	"sync"
 	"time"
 )
@@ -501,26 +500,6 @@ func (sw *swarm) applyHave(have []bool) {
 	}
 	sw.cacheReady = false
 	sw.rebuildPieceCacheLocked()
-}
-
-func (sw *swarm) pieceOrderLocked(peer *peerState) []int {
-	n := len(sw.have)
-	order := make([]int, 0, n)
-	for i := 0; i < n; i++ {
-		order = append(order, i)
-	}
-	if sw.sequential {
-		return order
-	}
-	sw.ensurePieceCacheLocked()
-	sortPiecesCached(order, sw)
-	return order
-}
-
-func sortPiecesCached(order []int, sw *swarm) {
-	sort.Slice(order, func(i, j int) bool {
-		return sw.pieceBetterLocked(order[i], order[j])
-	})
 }
 
 func (sw *swarm) activePiecesLocked() []int {

@@ -601,6 +601,7 @@ class DesktopSettings {
     this.natpmpGateway = '',
     this.torrentsLayout = 'classic',
     this.browserId = '',
+    this.ephemeralBrowser = false,
   });
   bool minimizeToTray;
   bool notifications;
@@ -611,6 +612,7 @@ class DesktopSettings {
   String natpmpGateway;
   String torrentsLayout;
   String browserId;
+  bool ephemeralBrowser;
   factory DesktopSettings.fromJson(Map<String, dynamic>? json) {
     json ??= {};
     return DesktopSettings(
@@ -623,6 +625,7 @@ class DesktopSettings {
       natpmpGateway: '${json['natpmpGateway'] ?? ''}',
       torrentsLayout: '${json['torrentsLayout'] ?? 'classic'}',
       browserId: '${json['browserId'] ?? ''}',
+      ephemeralBrowser: json['ephemeralBrowser'] == true,
     );
   }
   Map<String, dynamic> toJson() => {
@@ -635,6 +638,7 @@ class DesktopSettings {
     'natpmpGateway': natpmpGateway,
     'torrentsLayout': torrentsLayout,
     'browserId': browserId,
+    'ephemeralBrowser': ephemeralBrowser,
   };
 }
 

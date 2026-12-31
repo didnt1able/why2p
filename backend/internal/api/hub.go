@@ -82,6 +82,9 @@ func (s *Server) handleDesktopSettings(w http.ResponseWriter, r *http.Request) {
 		if _, ok := payload["browserId"]; !ok {
 			st.BrowserID = current.BrowserID
 		}
+		if _, ok := payload["ephemeralBrowser"]; !ok {
+			st.EphemeralBrowser = current.EphemeralBrowser
+		}
 		st.BrowserID = strings.TrimSpace(st.BrowserID)
 		if err := desktop.SaveSettings(s.Dirs.AppSettings(), st); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())

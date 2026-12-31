@@ -979,7 +979,11 @@ func (m *Manager) applyMeta(id string, meta *Meta, have []bool) {
 	raw, encErr := m.encodeStateLocked()
 	m.mu.Unlock()
 	if encErr == nil {
-		_ = m.writeState(raw)
+		if err := m.writeState(raw); err != nil {
+			m.mu.Lock()
+			m.dirty = true
+			m.mu.Unlock()
+		}
 	}
 	m.ping()
 }
@@ -1041,7 +1045,11 @@ func (m *Manager) noteStats(id string, have []bool, down, up, downSpeed, upSpeed
 	}
 	m.mu.Unlock()
 	if force && encErr == nil {
-		_ = m.writeState(raw)
+		if err := m.writeState(raw); err != nil {
+			m.mu.Lock()
+			m.dirty = true
+			m.mu.Unlock()
+		}
 	}
 	if haveUpdated || downSpeed >= 0 {
 		m.ping()
