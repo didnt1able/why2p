@@ -10,6 +10,11 @@ on:
         description: Rebuild even when no major updates are found
         type: boolean
         default: false
+  pull_request:
+    paths:
+      - ".github/workflows/scheduled-package-update.yml"
+      - ".github/workflows/appimage-build.yml"
+      - ".github/workflows/appimage.yml"
 
 permissions:
   contents: read
@@ -38,7 +43,7 @@ jobs:
         id: check
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          FORCE_REBUILD: ${{ inputs.force_rebuild || false }}
+          FORCE_REBUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.force_rebuild || false }}
         run: |
           args=(check --report package-update-report.json)
           if [[ "${FORCE_REBUILD}" == "true" ]]; then
@@ -57,7 +62,7 @@ jobs:
   apply:
     name: Apply major updates and test
     needs: check
-    if: needs.check.outputs.rebuild == 'true'
+    if: github.event_name != 'pull_request' && needs.check.outputs.rebuild == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -148,7 +153,7 @@ jobs:
     if: needs.apply.result == 'success'
     permissions:
       contents: read
-    uses: ./.github/workflows/appimage.yml
+    uses: ./.github/workflows/appimage-build.yml
     with:
       ref: ${{ needs.apply.outputs.ref }}
 
