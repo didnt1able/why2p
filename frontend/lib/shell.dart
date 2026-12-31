@@ -130,6 +130,18 @@ class _AppShellState extends State<AppShell> {
     if (id == 'metrics') {
       widget.controller.refreshMetricsPage();
     }
+    if (id == 'logs') {
+      widget.controller.refreshLogs(
+        level: widget.controller.logsLevel == 'all'
+            ? ''
+            : widget.controller.logsLevel,
+        q: widget.controller.logsQuery,
+      );
+    }
+    if (id == 'eepsites') {
+      widget.controller.refreshEepsites();
+      widget.controller.refreshKeys();
+    }
     if (id == 'network') {
       widget.controller.refreshNatPMP();
       widget.controller.refreshDiagnostics(

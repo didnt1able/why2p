@@ -150,6 +150,36 @@ class _CountryTooltip extends StatelessWidget {
   }
 }
 
+Size? _landCacheSize;
+Path? _landCachePath;
+
+Path _landPath(Size size) {
+  if (_landCachePath != null && _landCacheSize == size) {
+    return _landCachePath!;
+  }
+  final path = Path();
+  for (final ring in worldLandRings) {
+    var started = false;
+    Offset? previous;
+    for (final point in ring) {
+      final offset = projectCountry(point[0], point[1], size);
+      if (!started ||
+          (previous != null &&
+              (offset.dx - previous.dx).abs() > size.width / 2)) {
+        path.moveTo(offset.dx, offset.dy);
+        started = true;
+      } else {
+        path.lineTo(offset.dx, offset.dy);
+      }
+      previous = offset;
+    }
+    path.close();
+  }
+  _landCacheSize = size;
+  _landCachePath = path;
+  return path;
+}
+
 class _WorldMapPainter extends CustomPainter {
   _WorldMapPainter({
     required this.countries,
@@ -184,26 +214,9 @@ class _WorldMapPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.6;
 
-    for (final ring in worldLandRings) {
-      final path = Path();
-      var started = false;
-      Offset? previous;
-      for (final point in ring) {
-        final offset = projectCountry(point[0], point[1], size);
-        if (!started ||
-            (previous != null &&
-                (offset.dx - previous.dx).abs() > size.width / 2)) {
-          path.moveTo(offset.dx, offset.dy);
-          started = true;
-        } else {
-          path.lineTo(offset.dx, offset.dy);
-        }
-        previous = offset;
-      }
-      path.close();
-      canvas.drawPath(path, landPaint);
-      canvas.drawPath(path, borderPaint);
-    }
+    final path = _landPath(size);
+    canvas.drawPath(path, landPaint);
+    canvas.drawPath(path, borderPaint);
 
     for (final country in countries) {
       if (!country.mapped) continue;

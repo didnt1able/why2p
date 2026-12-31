@@ -913,7 +913,6 @@ class AppController extends ChangeNotifier {
       refreshTunnels(),
       refreshHosts(),
       refreshBrowsers(),
-      refreshLogs(),
       refreshEepsites(),
       refreshKeys(),
       refreshHub(),
