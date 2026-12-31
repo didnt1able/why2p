@@ -18,12 +18,12 @@ func (s *Server) collector() *metrics.Collector {
 	return s.Metrics
 }
 
-func (s *Server) refreshMetrics(cfg config.RouterConfig, stats i2pcontrol.RouterStats, controlOK bool) metrics.Snapshot {
+func (s *Server) metricsInput(cfg config.RouterConfig, stats i2pcontrol.RouterStats, controlOK bool) metrics.Input {
 	pid := 0
 	if s.Proc != nil {
 		pid = s.Proc.Snapshot().PID
 	}
-	return s.collector().Refresh(metrics.Input{
+	return metrics.Input{
 		ReceivedBytes:     stats.ReceivedBytes,
 		SentBytes:         stats.SentBytes,
 		TransitBytes:      stats.TransitBytes,
@@ -44,7 +44,15 @@ func (s *Server) refreshMetrics(cfg config.RouterConfig, stats i2pcontrol.Router
 		TunnelSuccessRate: stats.TunnelSuccessRate,
 		NetStatus:         stats.NetStatus,
 		NetStatusText:     stats.NetStatusText,
-	})
+	}
+}
+
+func (s *Server) refreshMetrics(cfg config.RouterConfig, stats i2pcontrol.RouterStats, controlOK bool) metrics.Snapshot {
+	return s.collector().Refresh(s.metricsInput(cfg, stats, controlOK))
+}
+
+func (s *Server) noteMetrics(cfg config.RouterConfig, stats i2pcontrol.RouterStats, controlOK bool) {
+	s.collector().NoteLive(s.metricsInput(cfg, stats, controlOK))
 }
 
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {

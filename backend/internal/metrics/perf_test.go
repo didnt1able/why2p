@@ -94,6 +94,35 @@ func TestRefreshBoundsPeerMapsAndHistory(t *testing.T) {
 	}
 }
 
+func TestPersistHonorsIntervalAndNoteLiveSkipsSnapshot(t *testing.T) {
+	root := t.TempDir()
+	dirs := xdg.Dirs{Data: filepath.Join(root, "data")}
+	if err := os.MkdirAll(dirs.Data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c := New(dirs)
+	in := Input{ReceivedBytes: 10, SentBytes: 4, ControlOK: true, RouterPID: 1}
+	_ = c.Refresh(in)
+	path := filepath.Join(dirs.Data, "metrics.json")
+	first, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	_ = c.Refresh(Input{ReceivedBytes: 20, SentBytes: 8, ControlOK: true, RouterPID: 1})
+	second, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.ModTime().After(first.ModTime()) {
+		t.Fatal("metrics.json was rewritten before the persist interval")
+	}
+	c.NoteLive(Input{ReceivedBytes: 30, SentBytes: 9, ControlOK: true, RouterPID: 1, InboundBps: 5})
+	if _, ok := c.CachedSnapshot(); !ok {
+		t.Fatal("NoteLive should leave the previous metrics snapshot cached")
+	}
+}
+
 func BenchmarkCollectorRefreshLargeHistory(b *testing.B) {
 	root := b.TempDir()
 	dirs := xdg.Dirs{Data: filepath.Join(root, "data")}

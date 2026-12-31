@@ -84,6 +84,7 @@ func TestCollectorPersistsLifetimePeersAndBytes(t *testing.T) {
 		t.Fatalf("peers %+v", snap)
 	}
 
+	c.Flush()
 	c2 := New(dirs)
 	snap = c2.Refresh(Input{ReceivedBytes: 50, SentBytes: 20, ControlOK: true, RouterPID: 11, I2PDData: filepath.Join(root, "i2pd")})
 	if snap.DownloadedBytes != 1050 || snap.UploadedBytes != 420 {
@@ -212,6 +213,7 @@ func TestHistoryPersistsBandwidthUptimeAndReachability(t *testing.T) {
 		t.Fatalf("reachable %+v", snap)
 	}
 
+	c.Flush()
 	c2 := New(dirs)
 	in.ControlOK = false
 	in.UptimeMs = 0
