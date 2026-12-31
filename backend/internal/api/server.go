@@ -81,6 +81,13 @@ type Server struct {
 	clientsMu    sync.Mutex
 	clientsCache []extclients.Client
 	clientsAt    time.Time
+
+	configMu       sync.Mutex
+	configCache    config.RouterConfig
+	configPassword string
+	configMod      time.Time
+	configSize     int64
+	configOK       bool
 }
 
 type liveTunnelRead struct {
@@ -180,7 +187,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/update/install", s.auth(s.handleUpdateInstall))
 	mux.HandleFunc("/v1/update/restart", s.auth(s.handleUpdateRestart))
 	s.registerHub(mux)
-	return s.withWebUI(mux)
+	return withGzip(s.withWebUI(mux))
 }
 
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
@@ -256,7 +263,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	s.refreshMetrics(cfg, stats, resp.ControlOK)
+	s.noteMetrics(cfg, stats, resp.ControlOK)
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -379,6 +386,7 @@ func (s *Server) handleConfigRaw(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		s.invalidateConfigCache()
 		_ = s.hardenBinds()
 		if body.Restart && s.Proc.Running() {
 			_ = s.Proc.Restart()
@@ -415,6 +423,7 @@ func (s *Server) handleInterfaceApply(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.invalidateConfigCache()
 	if s.Proc.Running() {
 		if err := s.Proc.Restart(); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
@@ -617,6 +626,7 @@ func (s *Server) handleSubscriptions(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		s.invalidateConfigCache()
 		s.restartIfRunning()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	default:
@@ -814,11 +824,49 @@ func (s *Server) handleOpenDir(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) loadConfig() config.RouterConfig {
-	f, err := iniconf.Load(s.Dirs.I2PDConf())
+	path := s.Dirs.I2PDConf()
+	st, statErr := os.Stat(path)
+	s.configMu.Lock()
+	if statErr == nil && s.configOK && s.configMod.Equal(st.ModTime()) && s.configSize == st.Size() {
+		cfg := s.configCache
+		s.configMu.Unlock()
+		return cfg
+	}
+	s.configMu.Unlock()
+
+	f, err := iniconf.Load(path)
 	if err != nil {
 		return config.FromINI(config.DefaultI2PDConf(s.Dirs, "missing"))
 	}
-	return config.FromINI(f)
+	cfg := config.FromINI(f)
+	password := strings.TrimSpace(f.Get("i2pcontrol", "password"))
+	if statErr == nil {
+		s.configMu.Lock()
+		s.configCache = cfg
+		s.configPassword = password
+		s.configMod = st.ModTime()
+		s.configSize = st.Size()
+		s.configOK = true
+		s.configMu.Unlock()
+	}
+	return cfg
+}
+
+func (s *Server) controlPassword() string {
+	_ = s.loadConfig()
+	s.configMu.Lock()
+	password := s.configPassword
+	s.configMu.Unlock()
+	if password == "" {
+		return "itoopie"
+	}
+	return password
+}
+
+func (s *Server) invalidateConfigCache() {
+	s.configMu.Lock()
+	s.configOK = false
+	s.configMu.Unlock()
 }
 
 func (s *Server) saveConfig(cfg config.RouterConfig, restart bool) error {
@@ -830,6 +878,7 @@ func (s *Server) saveConfig(cfg config.RouterConfig, restart bool) error {
 	if err := f.Save(s.Dirs.I2PDConf()); err != nil {
 		return err
 	}
+	s.invalidateConfigCache()
 	if err := s.hardenBinds(); err != nil {
 		return err
 	}
@@ -840,13 +889,7 @@ func (s *Server) saveConfig(cfg config.RouterConfig, restart bool) error {
 }
 
 func (s *Server) controlClient(cfg config.RouterConfig) *i2pcontrol.Client {
-	f, _ := iniconf.Load(s.Dirs.I2PDConf())
-	password := "itoopie"
-	if f != nil {
-		if p := f.Get("i2pcontrol", "password"); p != "" {
-			password = p
-		}
-	}
+	password := s.controlPassword()
 	port := cfg.I2PControl.Port
 	s.controlMu.Lock()
 	defer s.controlMu.Unlock()

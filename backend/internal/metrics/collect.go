@@ -244,7 +244,7 @@ func (c *Collector) flushPersist() {
 	c.persistMu.Lock()
 	defer c.persistMu.Unlock()
 	c.mu.Lock()
-	metricsRaw, historyRaw := c.persistCopiesLocked(time.Now())
+	metricsRaw, historyRaw := c.persistCopiesLocked(time.Now(), false)
 	c.mu.Unlock()
 	if metricsRaw != nil {
 		_ = writeAtomic(c.path, metricsRaw)
@@ -297,16 +297,34 @@ func (c *Collector) loadLocked() {
 	}
 }
 
-func (c *Collector) persistCopiesLocked(now time.Time) ([]byte, []byte) {
+func persistDue(last time.Time, now time.Time) bool {
+	return last.IsZero() || now.Sub(last) >= metricsPersistEvery
+}
+
+func (c *Collector) Flush() {
+	c.persistMu.Lock()
+	defer c.persistMu.Unlock()
+	c.mu.Lock()
+	metricsRaw, historyRaw := c.persistCopiesLocked(time.Now(), true)
+	c.mu.Unlock()
+	if metricsRaw != nil {
+		_ = writeAtomic(c.path, metricsRaw)
+	}
+	if historyRaw != nil {
+		_ = writeAtomic(c.historyPath(), historyRaw)
+	}
+}
+
+func (c *Collector) persistCopiesLocked(now time.Time, force bool) ([]byte, []byte) {
 	var metricsRaw, historyRaw []byte
-	if c.metricsDirty {
+	if c.metricsDirty && (force || persistDue(c.lastMetricsSave, now)) {
 		if raw, err := json.Marshal(c.state); err == nil {
 			metricsRaw = raw
 			c.metricsDirty = false
 			c.lastMetricsSave = now
 		}
 	}
-	if c.historyDirty {
+	if c.historyDirty && (force || persistDue(c.lastHistorySave, now)) {
 		if raw, err := json.Marshal(c.history); err == nil {
 			historyRaw = raw
 			c.historyDirty = false
@@ -314,6 +332,26 @@ func (c *Collector) persistCopiesLocked(now time.Time) ([]byte, []byte) {
 		}
 	}
 	return metricsRaw, historyRaw
+}
+
+// NoteLive records router counters and history samples without rebuilding the
+// Metrics snapshot or walking peerProfiles. /v1/status uses this so the 1.5s
+// poll loop does not pay floodfill scan and persist costs.
+func (c *Collector) NoteLive(in Input) {
+	c.mu.Lock()
+	c.loadLocked()
+	c.loadHistoryLocked()
+	c.live = in
+	if in.ControlOK {
+		c.applyBytesLocked(uint64(in.ReceivedBytes), uint64(in.SentBytes), in.RouterPID)
+		c.applyTransitLocked(uint64(in.TransitBytes), in.RouterPID)
+		c.metricsDirty = true
+		if c.recordSampleLocked(in, time.Now()) {
+			c.historyDirty = true
+		}
+	}
+	c.mu.Unlock()
+	c.flushPersist()
 }
 
 func writeAtomic(path string, raw []byte) error {

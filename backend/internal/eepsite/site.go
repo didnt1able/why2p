@@ -40,31 +40,31 @@ var slugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
 
 // Site is a persisted eepsite definition.
 type Site struct {
-	ID               string `json:"id"`
-	Name             string `json:"name"`
-	Slug             string `json:"slug"`
-	Mode             string `json:"mode"`
-	Root             string `json:"root"`
-	ProxyHost        string `json:"proxyHost,omitempty"`
-	ProxyPort        int    `json:"proxyPort,omitempty"`
-	RewriteOrigin    *bool  `json:"rewriteOrigin,omitempty"`
-	LocalPort        int    `json:"localPort"`
-	Keys             string `json:"keys"`
-	DirectoryListing bool   `json:"directoryListing"`
-	Custom404        string `json:"custom404,omitempty"`
-	ReadOnly         bool   `json:"readOnly"`
-	RateLimit        int    `json:"rateLimit"`
-	SecurityHeaders  bool   `json:"securityHeaders"`
-	VanityHost       string `json:"vanityHost,omitempty"`
-	Running          bool   `json:"running"`
-	InboundLength    string `json:"inboundLength,omitempty"`
-	OutboundLength   string `json:"outboundLength,omitempty"`
-	InboundQuantity  string `json:"inboundQuantity,omitempty"`
-	OutboundQuantity string `json:"outboundQuantity,omitempty"`
-	B32              string `json:"b32,omitempty"`
-	Destination      string `json:"destination,omitempty"`
-	LocalURL         string `json:"localUrl,omitempty"`
-	Tunnel           string `json:"tunnel,omitempty"`
+	ID               string  `json:"id"`
+	Name             string  `json:"name"`
+	Slug             string  `json:"slug"`
+	Mode             string  `json:"mode"`
+	Root             string  `json:"root"`
+	ProxyHost        string  `json:"proxyHost,omitempty"`
+	ProxyPort        int     `json:"proxyPort,omitempty"`
+	RewriteOrigin    *bool   `json:"rewriteOrigin,omitempty"`
+	LocalPort        int     `json:"localPort"`
+	Keys             string  `json:"keys"`
+	DirectoryListing bool    `json:"directoryListing"`
+	Custom404        string  `json:"custom404,omitempty"`
+	ReadOnly         bool    `json:"readOnly"`
+	RateLimit        int     `json:"rateLimit"`
+	SecurityHeaders  bool    `json:"securityHeaders"`
+	VanityHost       string  `json:"vanityHost,omitempty"`
+	Running          bool    `json:"running"`
+	InboundLength    string  `json:"inboundLength,omitempty"`
+	OutboundLength   string  `json:"outboundLength,omitempty"`
+	InboundQuantity  string  `json:"inboundQuantity,omitempty"`
+	OutboundQuantity string  `json:"outboundQuantity,omitempty"`
+	B32              string  `json:"b32,omitempty"`
+	Destination      string  `json:"destination,omitempty"`
+	LocalURL         string  `json:"localUrl,omitempty"`
+	Tunnel           string  `json:"tunnel,omitempty"`
 	RequestsPerMin   float64 `json:"requestsPerMin,omitempty"`
 	Sparkline        []int   `json:"sparkline,omitempty"`
 	Health           string  `json:"health,omitempty"`
@@ -91,6 +91,10 @@ type Manager struct {
 	sites  []Site
 	live   map[string]*live
 	limits map[string]*rateWindow
+
+	tunnelCache   []tunnels.Tunnel
+	tunnelCacheAt time.Time
+	tunnelCacheOK bool
 }
 
 func New(configPath, sitesRoot, keysDir, tunnelsPath string, restart func() error) *Manager {
@@ -838,7 +842,11 @@ func (m *Manager) syncTunnelsLocked() error {
 		}
 		keep = append(keep, m.eepsiteTunnelLocked(s))
 	}
-	return tunnels.Save(m.tunnelsPath, keep)
+	if err := tunnels.Save(m.tunnelsPath, keep); err != nil {
+		return err
+	}
+	m.invalidateTunnelCacheLocked()
+	return nil
 }
 
 // eepsiteTunnelLocked builds the HTTP server tunnel for a running eepsite.
