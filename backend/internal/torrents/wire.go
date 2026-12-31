@@ -119,12 +119,12 @@ func writeBitfield(conn net.Conn, have []bool) error {
 	if len(have) == 0 {
 		return nil
 	}
-	bits := make([]byte, (len(have)+7)/8)
+	bits := bitsetFromBools(have)
 	any := false
-	for i, ok := range have {
-		if ok {
-			bits[i/8] |= 1 << (7 - uint(i%8))
+	for _, b := range bits {
+		if b != 0 {
 			any = true
+			break
 		}
 	}
 	if !any {
@@ -133,11 +133,15 @@ func writeBitfield(conn net.Conn, have []bool) error {
 	return writeMessage(conn, msgBitfield, bits)
 }
 
-func parseBitfield(payload []byte, pieces int) []bool {
-	have := make([]bool, pieces)
-	for i := 0; i < pieces; i++ {
-		if i/8 < len(payload) && payload[i/8]&(1<<(7-uint(i%8))) != 0 {
-			have[i] = true
+func parseBitfield(payload []byte, pieces int) bitset {
+	have := newBitset(pieces)
+	n := pieces
+	if max := len(payload) * 8; n > max {
+		n = max
+	}
+	for i := 0; i < n; i++ {
+		if payload[i/8]&(1<<(7-uint(i%8))) != 0 {
+			have.set(i)
 		}
 	}
 	return have

@@ -49,14 +49,15 @@ type swarm struct {
 	downLim    Limiter
 	upLim      Limiter
 
-	pieceScore []int
-	pieceWant  []bool
-	peerAvail  []int
-	wantedLeft int
-	haveCount  int
-	availSum   int
-	active     map[int]struct{}
-	cacheReady bool
+	pieceScore    []int
+	pieceWant     []bool
+	peerAvail     []int
+	wantedLeft    int
+	haveCount     int
+	availSum      int
+	active        map[int]struct{}
+	cacheReady    bool
+	wantedMissing []int
 }
 
 type peerState struct {
@@ -65,7 +66,7 @@ type peerState struct {
 	peerID       [20]byte
 	incoming     bool
 	metaID       int
-	bitfield     []bool
+	bitfield     bitset
 	rawBits      []byte
 	choked       bool
 	amChoked     bool
@@ -216,6 +217,13 @@ func (sw *swarm) install(meta *Meta, info []byte, save string, have []bool, crea
 	got := make([][]bool, len(meta.Pieces))
 	asked := make([][]bool, len(meta.Pieces))
 	verify := !(seedOnly && allHave(have))
+	// Persisted have-bits are trusted when every file still has the expected
+	// size. A size mismatch falls back to hashing so a replaced file cannot
+	// be seeded as complete.
+	if verify && allHave(have) && store.filesMatch(meta) {
+		verify = false
+	}
+	pieceBuf := make([]byte, meta.PieceLength)
 	for i := range meta.Pieces {
 		n := pieceLength(meta, i)
 		blocks := (n + blockSize - 1) / blockSize
@@ -230,8 +238,7 @@ func (sw *swarm) install(meta *Meta, info []byte, save string, have []bool, crea
 		if !verify {
 			continue
 		}
-		data, err := store.ReadAt(int64(i)*meta.PieceLength, n)
-		if err == nil && checkPiece(meta, i, data) {
+		if err := store.ReadInto(int64(i)*meta.PieceLength, pieceBuf[:n]); err == nil && checkPiece(meta, i, pieceBuf[:n]) {
 			have[i] = true
 			for b := range got[i] {
 				got[i][b] = true
@@ -551,11 +558,17 @@ func (sw *swarm) peerInfos() []PeerInfo {
 			peer.lastRate = now
 		}
 		progress := 0.0
-		if n := len(peer.bitfield); n > 0 {
+		pieceCount := 0
+		if sw.meta != nil {
+			pieceCount = len(sw.meta.Pieces)
+		} else if peer.bitfield != nil {
+			pieceCount = peer.bitfield.len()
+		}
+		if pieceCount > 0 {
 			if peer.haveCount == 0 {
 				sw.refreshPeerHaveLocked(peer)
 			}
-			progress = float64(peer.haveCount) * 100 / float64(n)
+			progress = float64(peer.haveCount) * 100 / float64(pieceCount)
 		}
 		dir := "out"
 		if peer.incoming {
@@ -621,10 +634,10 @@ func (sw *swarm) handleMessage(peer *peerState, id byte, payload []byte) error {
 		index := int(binary.BigEndian.Uint32(payload))
 		sw.mu.Lock()
 		if peer.bitfield == nil && sw.meta != nil {
-			peer.bitfield = make([]bool, len(sw.meta.Pieces))
+			peer.bitfield = newBitset(len(sw.meta.Pieces))
 		}
-		if index >= 0 && index < len(peer.bitfield) && !peer.bitfield[index] {
-			peer.bitfield[index] = true
+		if peer.bitfield != nil && index >= 0 && !peer.bitfield.has(index) && (sw.meta == nil || index < len(sw.meta.Pieces)) {
+			peer.bitfield.set(index)
 			sw.ensurePieceCacheLocked()
 			sw.notePeerHaveLocked(peer, index)
 		}
@@ -679,8 +692,8 @@ func (sw *swarm) serve(peer *peerState, index, begin, length int) error {
 	off := int64(index)*sw.meta.PieceLength + int64(begin)
 	store := sw.store
 	sw.mu.Unlock()
-	data, err := store.ReadAt(off, length)
-	if err != nil {
+	data := make([]byte, length)
+	if err := store.ReadInto(off, data); err != nil {
 		return err
 	}
 	sw.mu.Lock()
@@ -739,7 +752,8 @@ func (sw *swarm) gotBlock(peer *peerState, index, begin int, block []byte) error
 	pieceLen := pieceLength(meta, index)
 	sw.mu.Unlock()
 
-	data, err := store.ReadAt(int64(index)*meta.PieceLength, pieceLen)
+	data := make([]byte, pieceLen)
+	err := store.ReadInto(int64(index)*meta.PieceLength, data)
 	ok := err == nil && checkPiece(meta, index, data)
 
 	sw.mu.Lock()

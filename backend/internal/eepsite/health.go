@@ -6,27 +6,50 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"i2pd-desktop/backend/internal/destkeys"
 	"i2pd-desktop/backend/internal/tunnels"
 )
 
+const tunnelCacheFor = 2 * time.Second
+
+func (m *Manager) cachedTunnelsLocked() []tunnels.Tunnel {
+	if m.tunnelCacheOK && time.Since(m.tunnelCacheAt) < tunnelCacheFor {
+		return m.tunnelCache
+	}
+	list, err := tunnels.Load(m.tunnelsPath)
+	if err != nil {
+		m.tunnelCacheOK = false
+		return nil
+	}
+	m.tunnelCache = list
+	m.tunnelCacheAt = time.Now()
+	m.tunnelCacheOK = true
+	return list
+}
+
+func (m *Manager) invalidateTunnelCacheLocked() {
+	m.tunnelCacheOK = false
+	m.tunnelCache = nil
+}
+
 // TunnelHealth is the live HTTP server tunnel snapshot for one eepsite.
 type TunnelHealth struct {
-	Name              string `json:"name"`
-	Status            string `json:"status"`
-	InboundLength     int    `json:"inboundLength"`
-	InboundQuantity   int    `json:"inboundQuantity"`
-	OutboundLength    int    `json:"outboundLength"`
-	OutboundQuantity  int    `json:"outboundQuantity"`
-	ActiveInbound     int    `json:"activeInbound"`
-	ActiveOutbound    int    `json:"activeOutbound"`
-	ActiveTunnels     int    `json:"activeTunnels"`
-	LeaseSet          string `json:"leaseSet"`
-	LocalServer       string `json:"localServer"`
-	SignatureType     string `json:"signatureType"`
-	TunnelPublished   bool   `json:"tunnelPublished"`
-	LocalServerLive   bool   `json:"localServerLive"`
+	Name             string `json:"name"`
+	Status           string `json:"status"`
+	InboundLength    int    `json:"inboundLength"`
+	InboundQuantity  int    `json:"inboundQuantity"`
+	OutboundLength   int    `json:"outboundLength"`
+	OutboundQuantity int    `json:"outboundQuantity"`
+	ActiveInbound    int    `json:"activeInbound"`
+	ActiveOutbound   int    `json:"activeOutbound"`
+	ActiveTunnels    int    `json:"activeTunnels"`
+	LeaseSet         string `json:"leaseSet"`
+	LocalServer      string `json:"localServer"`
+	SignatureType    string `json:"signatureType"`
+	TunnelPublished  bool   `json:"tunnelPublished"`
+	LocalServerLive  bool   `json:"localServerLive"`
 }
 
 // LiveHint is optional router-side tunnel information from the web console.
@@ -55,7 +78,7 @@ func (m *Manager) Health(id string, hint LiveHint) (TunnelHealth, error) {
 	m.decorateLocked(site)
 	live := m.live[site.ID] != nil
 	published := false
-	if list, err := tunnels.Load(m.tunnelsPath); err == nil {
+	if list := m.cachedTunnelsLocked(); list != nil {
 		want := tunnelName(site.Slug)
 		for _, t := range list {
 			if t.Name == want && t.IsEnabled() {

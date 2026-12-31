@@ -563,7 +563,7 @@ func (m *Manager) pieces(id string, includeAvailability bool) (PieceInfo, error)
 			info.PieceLength = sw.meta.PieceLength
 		}
 		if len(sw.have) > 0 {
-			have = append([]bool(nil), sw.have...)
+			have = sw.have
 		}
 		if includeAvailability {
 			info.Availability = sw.availabilityLocked()
@@ -571,7 +571,15 @@ func (m *Manager) pieces(id string, includeAvailability bool) (PieceInfo, error)
 		active := sw.activePiecesLocked()
 		info.ActivePieces = active
 		info.DownloadingPieces = append([]int(nil), active...)
+		info.Have = 0
+		for _, ok := range have {
+			if ok {
+				info.Have++
+			}
+		}
+		info.Bitfield = encodeBitfield(have)
 		sw.mu.Unlock()
+		return info, nil
 	}
 	if info.Count == 0 {
 		if meta, _, _, err := m.cachedMeta(id); err == nil {

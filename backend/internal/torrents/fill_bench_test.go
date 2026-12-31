@@ -37,7 +37,7 @@ func benchLargeSwarm(peers int) (*swarm, []*peerState) {
 		}
 		peer := &peerState{
 			conn:       discardConn{},
-			bitfield:   bits,
+			bitfield:   bitsetFromBools(bits),
 			choked:     false,
 			requestedM: map[int]bool{},
 		}

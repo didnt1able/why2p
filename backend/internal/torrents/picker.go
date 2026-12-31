@@ -46,6 +46,7 @@ func (sw *swarm) rebuildPieceCacheLocked() {
 	}
 	sw.rebuildAvailLocked()
 	sw.rebuildActiveLocked()
+	sw.rebuildWantedMissingLocked()
 	sw.cacheReady = true
 }
 
@@ -140,11 +141,11 @@ func (sw *swarm) addPeerAvailabilityLocked(peer *peerState, sign int) {
 		return
 	}
 	n := len(sw.peerAvail)
-	if len(peer.bitfield) < n {
-		n = len(peer.bitfield)
+	if peer.bitfield.len() < n {
+		n = peer.bitfield.len()
 	}
 	for i := 0; i < n; i++ {
-		if peer.bitfield[i] {
+		if peer.bitfield.has(i) {
 			sw.peerAvail[i] += sign
 		}
 	}
@@ -160,15 +161,15 @@ func (sw *swarm) refreshPeerHaveLocked(peer *peerState) {
 	if sw.meta != nil {
 		n = len(sw.meta.Pieces)
 	}
-	if n == 0 || len(peer.bitfield) < n {
+	if n == 0 || peer.bitfield.len() < n {
 		complete = false
 	}
-	limit := len(peer.bitfield)
-	if n > 0 && n < limit {
-		limit = n
+	limit := n
+	if limit <= 0 {
+		limit = peer.bitfield.len()
 	}
 	for i := 0; i < limit; i++ {
-		if peer.bitfield[i] {
+		if peer.bitfield.has(i) {
 			got++
 		} else {
 			complete = false
@@ -187,7 +188,7 @@ func (sw *swarm) notePeerHaveLocked(peer *peerState, index int) {
 		sw.availSum++
 	}
 	peer.haveCount++
-	if sw.meta != nil && peer.haveCount >= len(sw.meta.Pieces) && len(peer.bitfield) >= len(sw.meta.Pieces) {
+	if sw.meta != nil && peer.haveCount >= len(sw.meta.Pieces) && peer.bitfield.len() >= len(sw.meta.Pieces) {
 		peer.complete = true
 	}
 }
@@ -296,7 +297,7 @@ func (sw *swarm) peerHasPieceLocked(peer *peerState, index int) bool {
 	if peer == nil || peer.bitfield == nil {
 		return true
 	}
-	return index >= 0 && index < len(peer.bitfield) && peer.bitfield[index]
+	return peer.bitfield.has(index)
 }
 
 func (sw *swarm) pieceBetterLocked(a, b int) bool {
@@ -344,9 +345,13 @@ func (sw *swarm) pickPiecesLocked(peer *peerState, limit int) []int {
 		return nil
 	}
 	n := len(sw.have)
+	scan := sw.wantedMissingLocked()
 	if sw.sequential {
 		out := make([]int, 0, limit)
-		for i := 0; i < n && len(out) < limit; i++ {
+		for _, i := range scan {
+			if len(out) >= limit {
+				break
+			}
 			if sw.pieceEligibleLocked(peer, i) {
 				out = append(out, i)
 			}
@@ -354,8 +359,8 @@ func (sw *swarm) pickPiecesLocked(peer *peerState, limit int) []int {
 		return out
 	}
 	best := make([]int, 0, limit)
-	for i := 0; i < n; i++ {
-		if !sw.pieceEligibleLocked(peer, i) {
+	for _, i := range scan {
+		if i < 0 || i >= n || !sw.pieceEligibleLocked(peer, i) {
 			continue
 		}
 		if len(best) < limit {
@@ -376,6 +381,29 @@ func (sw *swarm) pickPiecesLocked(peer *peerState, limit int) []int {
 	return best
 }
 
+func (sw *swarm) wantedMissingLocked() []int {
+	if len(sw.wantedMissing) > 0 || sw.wantedLeft == 0 {
+		return sw.wantedMissing
+	}
+	sw.rebuildWantedMissingLocked()
+	return sw.wantedMissing
+}
+
+func (sw *swarm) rebuildWantedMissingLocked() {
+	n := len(sw.have)
+	out := make([]int, 0, n)
+	for i := 0; i < n; i++ {
+		if sw.have[i] {
+			continue
+		}
+		if i < len(sw.pieceWant) && !sw.pieceWant[i] {
+			continue
+		}
+		out = append(out, i)
+	}
+	sw.wantedMissing = out
+}
+
 func (sw *swarm) noteHavePieceLocked(index int) {
 	if index < 0 || index >= len(sw.have) {
 		return
@@ -387,8 +415,18 @@ func (sw *swarm) noteHavePieceLocked(index int) {
 			sw.wantedLeft--
 		}
 		sw.availSum++
+		sw.dropWantedMissingLocked(index)
 	}
 	sw.clearPieceActiveLocked(index)
+}
+
+func (sw *swarm) dropWantedMissingLocked(index int) {
+	for i, piece := range sw.wantedMissing {
+		if piece == index {
+			sw.wantedMissing = append(sw.wantedMissing[:i], sw.wantedMissing[i+1:]...)
+			return
+		}
+	}
 }
 
 func (sw *swarm) needsLocked() bool {

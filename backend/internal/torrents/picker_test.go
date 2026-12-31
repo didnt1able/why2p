@@ -42,7 +42,7 @@ func testPickerSwarm(pieces int, files []FileEntry, prio []string) *swarm {
 func addPickerPeer(sw *swarm, have []bool) *peerState {
 	peer := &peerState{
 		conn:       discardConn{},
-		bitfield:   append([]bool(nil), have...),
+		bitfield:   bitsetFromBools(have),
 		requestedM: map[int]bool{},
 	}
 	sw.peers[peer] = struct{}{}
@@ -265,7 +265,7 @@ func TestAvailabilityTracksHaveAndBitfield(t *testing.T) {
 		t.Fatalf("have should count toward availability, got %d", sw.availabilityValueLocked(1))
 	}
 	sw.addPeerAvailabilityLocked(peer, -1)
-	peer.bitfield = []bool{true, true, true, true}
+	peer.bitfield = bitsetFromBools([]bool{true, true, true, true})
 	sw.addPeerAvailabilityLocked(peer, 1)
 	sw.refreshPeerHaveLocked(peer)
 	if !peer.complete {

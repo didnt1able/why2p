@@ -147,10 +147,27 @@ func (s *storage) WriteAt(off int64, p []byte) error {
 
 func (s *storage) ReadAt(off int64, n int) ([]byte, error) {
 	buf := make([]byte, n)
-	if err := s.do(off, buf, false); err != nil {
+	if err := s.ReadInto(off, buf); err != nil {
 		return nil, err
 	}
 	return buf, nil
+}
+
+func (s *storage) ReadInto(off int64, buf []byte) error {
+	return s.do(off, buf, false)
+}
+
+func (s *storage) filesMatch(meta *Meta) bool {
+	if s == nil || meta == nil || len(s.files) != len(meta.Files) {
+		return false
+	}
+	for i, entry := range meta.Files {
+		info, err := os.Stat(s.files[i].path)
+		if err != nil || info.Size() != entry.Length {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *storage) do(off int64, p []byte, write bool) error {
