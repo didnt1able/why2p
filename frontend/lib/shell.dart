@@ -619,7 +619,12 @@ class _NetworkPageState extends State<NetworkPage> {
   @override
   void initState() {
     super.initState();
-    _sync(resetGateway: true);
+    final draft = widget.controller.networkDraft;
+    if (draft != null) {
+      _restoreDraft(draft);
+    } else {
+      _sync(resetGateway: true);
+    }
     widget.controller.addListener(_onController);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) widget.controller.refreshDiagnostics(ifname);
@@ -628,6 +633,7 @@ class _NetworkPageState extends State<NetworkPage> {
 
   @override
   void dispose() {
+    _rememberDraft();
     widget.controller.removeListener(_onController);
     port.dispose();
     host.dispose();
@@ -647,6 +653,7 @@ class _NetworkPageState extends State<NetworkPage> {
     } else {
       setState(() {});
     }
+    _rememberDraft();
   }
 
   bool get _gatewayDirty => natGateway.text.trim() != _savedGateway.trim();
@@ -670,6 +677,50 @@ class _NetworkPageState extends State<NetworkPage> {
     _savedBaseline = AppRouterConfig.fromJson(cfg.toJson());
   }
 
+  void _restoreDraft(NetworkFormDraft draft) {
+    cfg = AppRouterConfig.fromJson(draft.cfg.toJson());
+    port.text = draft.port;
+    host.text = draft.host;
+    natGateway.text = draft.natGateway;
+    address4.text = draft.address4;
+    address6.text = draft.address6;
+    bandwidth.text = draft.bandwidth;
+    share.text = draft.share;
+    reseed.text = draft.reseed;
+    ifname = draft.ifname;
+    ifname4 = draft.ifname4;
+    ifname6 = draft.ifname6;
+    _savedBaseline = AppRouterConfig.fromJson(draft.savedBaseline.toJson());
+    _savedGateway = draft.savedGateway;
+  }
+
+  void _rememberDraft() {
+    if (!_dirty && !_gatewayDirty) {
+      widget.controller.networkDraft = null;
+      return;
+    }
+    widget.controller.networkDraft = NetworkFormDraft(
+      cfg: AppRouterConfig.fromJson(cfg.toJson()),
+      savedBaseline: AppRouterConfig.fromJson(_savedBaseline.toJson()),
+      port: port.text,
+      host: host.text,
+      natGateway: natGateway.text,
+      savedGateway: _savedGateway,
+      address4: address4.text,
+      address6: address6.text,
+      bandwidth: bandwidth.text,
+      share: share.text,
+      reseed: reseed.text,
+      ifname: ifname,
+      ifname4: ifname4,
+      ifname6: ifname6,
+    );
+  }
+
+  void _clearDraft() {
+    widget.controller.networkDraft = null;
+  }
+
   Future<void> _applyPreset(String id) async {
     if (_applyingPreset) return;
     setState(() => _applyingPreset = true);
@@ -678,6 +729,7 @@ class _NetworkPageState extends State<NetworkPage> {
     setState(() {
       _applyingPreset = false;
       _sync();
+      _clearDraft();
     });
     final messenger = ScaffoldMessenger.of(context);
     messenger.clearSnackBars();
@@ -766,6 +818,7 @@ class _NetworkPageState extends State<NetworkPage> {
     setState(() {
       _saving = false;
       _sync();
+      _clearDraft();
     });
   }
 
@@ -786,7 +839,10 @@ class _NetworkPageState extends State<NetworkPage> {
       banner: _dirty
           ? UnsavedChangesBanner(
               message: 'Unsaved network changes. Saving restarts the router.',
-              onDiscard: () => setState(() => _sync(resetGateway: true)),
+              onDiscard: () => setState(() {
+                _sync(resetGateway: true);
+                _clearDraft();
+              }),
               onSave: _save,
             )
           : null,
@@ -923,7 +979,10 @@ class _NetworkPageState extends State<NetworkPage> {
                   TextField(
                     key: const Key('router-host'),
                     controller: host,
-                    onChanged: (_) => setState(() {}),
+                    onChanged: (_) {
+                      setState(() {});
+                      _rememberDraft();
+                    },
                     decoration: const InputDecoration(
                       labelText: 'External host',
                       hintText: 'Optional public IPv4 (host in i2pd.conf)',
@@ -958,7 +1017,10 @@ class _NetworkPageState extends State<NetworkPage> {
                   TextField(
                     key: const Key('natpmp-gateway'),
                     controller: natGateway,
-                    onChanged: (_) => setState(() {}),
+                    onChanged: (_) {
+                      setState(() {});
+                      _rememberDraft();
+                    },
                     decoration: const InputDecoration(
                       labelText: 'NAT-PMP gateway',
                       hintText: 'Blank uses the VPN gateway, such as 10.2.0.1',
@@ -974,7 +1036,12 @@ class _NetworkPageState extends State<NetworkPage> {
                               await widget.controller.syncNatPMP(
                                 natGateway.text.trim(),
                               );
-                              if (mounted) setState(_sync);
+                              if (mounted) {
+                                setState(() {
+                                  _sync();
+                                  _rememberDraft();
+                                });
+                              }
                             }
                           : null,
                       child: const Text('Sync now'),
@@ -1100,7 +1167,10 @@ class _NetworkPageState extends State<NetworkPage> {
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: HoverCard(
-                onTap: () => setState(() => ifname = iface.name),
+                onTap: () => setState(() {
+                  ifname = iface.name;
+                  _rememberDraft();
+                }),
                 child: ListTile(
                   leading: Icon(
                     iface.up ? Icons.check_circle : Icons.pause_circle,
@@ -1136,19 +1206,28 @@ class _NetworkPageState extends State<NetworkPage> {
                 'ifname',
                 ifname,
                 ifaces,
-                (v) => setState(() => ifname = v),
+                (v) => setState(() {
+                  ifname = v;
+                  _rememberDraft();
+                }),
               ),
               _ifaceDropdown(
                 'ifname4',
                 ifname4,
                 ifaces,
-                (v) => setState(() => ifname4 = v),
+                (v) => setState(() {
+                  ifname4 = v;
+                  _rememberDraft();
+                }),
               ),
               _ifaceDropdown(
                 'ifname6',
                 ifname6,
                 ifaces,
-                (v) => setState(() => ifname6 = v),
+                (v) => setState(() {
+                  ifname6 = v;
+                  _rememberDraft();
+                }),
               ),
             ],
           ),
@@ -1159,7 +1238,10 @@ class _NetworkPageState extends State<NetworkPage> {
                 child: TextField(
                   key: const Key('address4-field'),
                   controller: address4,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) {
+                    setState(() {});
+                    _rememberDraft();
+                  },
                   decoration: const InputDecoration(labelText: 'IPv4 address'),
                 ),
               ),
@@ -1167,7 +1249,10 @@ class _NetworkPageState extends State<NetworkPage> {
               Expanded(
                 child: TextField(
                   controller: address6,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) {
+                    setState(() {});
+                    _rememberDraft();
+                  },
                   decoration: const InputDecoration(labelText: 'IPv6 address'),
                 ),
               ),
@@ -1175,7 +1260,10 @@ class _NetworkPageState extends State<NetworkPage> {
               Expanded(
                 child: TextField(
                   controller: port,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) {
+                    setState(() {});
+                    _rememberDraft();
+                  },
                   decoration: const InputDecoration(
                     labelText: 'Listening port',
                   ),
@@ -1190,7 +1278,10 @@ class _NetworkPageState extends State<NetworkPage> {
                 child: TextField(
                   key: const Key('bandwidth-field'),
                   controller: bandwidth,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) {
+                    setState(() {});
+                    _rememberDraft();
+                  },
                   decoration: const InputDecoration(
                     labelText: 'Bandwidth (L/O/P/X or KB/s)',
                   ),
@@ -1201,7 +1292,10 @@ class _NetworkPageState extends State<NetworkPage> {
                 child: TextField(
                   key: const Key('share-field'),
                   controller: share,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) {
+                    setState(() {});
+                    _rememberDraft();
+                  },
                   decoration: const InputDecoration(labelText: 'Share ratio %'),
                 ),
               ),
@@ -1210,38 +1304,59 @@ class _NetworkPageState extends State<NetworkPage> {
           SwitchListTile(
             title: const Text('IPv4'),
             value: cfg.ipv4,
-            onChanged: (v) => setState(() => cfg.ipv4 = v),
+            onChanged: (v) => setState(() {
+              cfg.ipv4 = v;
+              _rememberDraft();
+            }),
           ),
           SwitchListTile(
             title: const Text('IPv6'),
             value: cfg.ipv6,
-            onChanged: (v) => setState(() => cfg.ipv6 = v),
+            onChanged: (v) => setState(() {
+              cfg.ipv6 = v;
+              _rememberDraft();
+            }),
           ),
           SwitchListTile(
             title: const Text('NAT'),
             value: cfg.nat,
-            onChanged: (v) => setState(() => cfg.nat = v),
+            onChanged: (v) => setState(() {
+              cfg.nat = v;
+              _rememberDraft();
+            }),
           ),
           SwitchListTile(
             title: const Text('UPnP'),
             value: cfg.upnp,
-            onChanged: (v) => setState(() => cfg.upnp = v),
+            onChanged: (v) => setState(() {
+              cfg.upnp = v;
+              _rememberDraft();
+            }),
           ),
           SwitchListTile(
             key: const Key('notransit-switch'),
             title: const Text('No transit'),
             value: cfg.notransit,
-            onChanged: (v) => setState(() => cfg.notransit = v),
+            onChanged: (v) => setState(() {
+              cfg.notransit = v;
+              _rememberDraft();
+            }),
           ),
           SwitchListTile(
             key: const Key('floodfill-switch'),
             title: const Text('Floodfill'),
             value: cfg.floodfill,
-            onChanged: (v) => setState(() => cfg.floodfill = v),
+            onChanged: (v) => setState(() {
+              cfg.floodfill = v;
+              _rememberDraft();
+            }),
           ),
           TextField(
             controller: reseed,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) {
+              setState(() {});
+              _rememberDraft();
+            },
             decoration: const InputDecoration(labelText: 'Reseed URLs'),
           ),
           const SizedBox(height: 8),

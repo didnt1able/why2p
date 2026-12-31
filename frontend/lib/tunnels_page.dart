@@ -55,7 +55,14 @@ class _TunnelsPageState extends State<TunnelsPage> {
   @override
   void initState() {
     super.initState();
-    _filter.addListener(() => setState(() {}));
+    final draft = controller.tunnelDraft;
+    if (draft != null) {
+      _restoreDraft(draft);
+    }
+    _filter.addListener(() {
+      setState(() {});
+      _rememberDraft();
+    });
     for (final field in [
       _name,
       _host,
@@ -79,6 +86,7 @@ class _TunnelsPageState extends State<TunnelsPage> {
 
   @override
   void dispose() {
+    _rememberDraft();
     _filter.dispose();
     _name.dispose();
     _host.dispose();
@@ -93,8 +101,68 @@ class _TunnelsPageState extends State<TunnelsPage> {
   }
 
   void _markDirty() {
-    if (_syncing || _dirty) return;
-    setState(() => _dirty = true);
+    if (_syncing) return;
+    final wasDirty = _dirty;
+    _dirty = true;
+    _rememberDraft();
+    if (!wasDirty) setState(() {});
+  }
+
+  bool get _hasPendingEnabled {
+    final selected = _selected;
+    return selected != null && _pendingEnabled != selected.enabled;
+  }
+
+  void _restoreDraft(TunnelFormDraft draft) {
+    _syncing = true;
+    _filter.text = draft.filter;
+    _category = draft.category;
+    _selectedName = draft.selectedName;
+    _originalName = draft.originalName;
+    _type = _tunnelTypes.contains(draft.type) ? draft.type : 'client';
+    _creating = draft.creating;
+    _pendingEnabled = draft.pendingEnabled;
+    _dirty = draft.dirty;
+    _name.text = draft.name;
+    _host.text = draft.host;
+    _port.text = draft.port;
+    _keys.text = draft.keys;
+    _dest.text = draft.dest;
+    _inHops.text = draft.inHops;
+    _outHops.text = draft.outHops;
+    _inQty.text = draft.inQty;
+    _outQty.text = draft.outQty;
+    _syncing = false;
+  }
+
+  void _rememberDraft() {
+    if (!_creating && !_dirty && !_hasPendingEnabled) {
+      controller.tunnelDraft = null;
+      return;
+    }
+    controller.tunnelDraft = TunnelFormDraft(
+      filter: _filter.text,
+      category: _category,
+      selectedName: _selectedName,
+      originalName: _originalName,
+      type: _type,
+      creating: _creating,
+      pendingEnabled: _pendingEnabled,
+      dirty: _dirty,
+      name: _name.text,
+      host: _host.text,
+      port: _port.text,
+      keys: _keys.text,
+      dest: _dest.text,
+      inHops: _inHops.text,
+      outHops: _outHops.text,
+      inQty: _inQty.text,
+      outQty: _outQty.text,
+    );
+  }
+
+  void _clearDraft() {
+    controller.tunnelDraft = null;
   }
 
   List<TunnelEntry> get _visible {
@@ -159,7 +227,7 @@ class _TunnelsPageState extends State<TunnelsPage> {
     final visible = _visible;
     if (_selectedName != null &&
         controller.tunnels.any((t) => t.name == _selectedName)) {
-      if (!_dirty) {
+      if (!_dirty && !_hasPendingEnabled) {
         final current = controller.tunnels.firstWhere(
           (t) => t.name == _selectedName,
         );
@@ -184,6 +252,7 @@ class _TunnelsPageState extends State<TunnelsPage> {
       _selectedName = tunnel.name;
       _loadEditor(tunnel, creating: false);
     });
+    _clearDraft();
   }
 
   void _loadEditor(TunnelEntry tunnel, {required bool creating}) {
@@ -226,6 +295,7 @@ class _TunnelsPageState extends State<TunnelsPage> {
       _selectedName = null;
       _loadEditor(draft, creating: true);
     });
+    _rememberDraft();
   }
 
   void _prefill(Map<String, dynamic> preset) {
@@ -248,6 +318,7 @@ class _TunnelsPageState extends State<TunnelsPage> {
         _dirty = true;
       }
     });
+    _rememberDraft();
   }
 
   void _discard() {
@@ -262,12 +333,14 @@ class _TunnelsPageState extends State<TunnelsPage> {
           _selectedName = null;
           _dirty = false;
         });
+        _clearDraft();
       }
       return;
     }
     final selected = _selected;
     if (selected != null) {
       setState(() => _loadEditor(selected, creating: false));
+      _clearDraft();
     }
   }
 
@@ -339,6 +412,7 @@ class _TunnelsPageState extends State<TunnelsPage> {
     if (saved.isNotEmpty) {
       _loadEditor(saved.first, creating: false);
     }
+    _clearDraft();
     _showFeedback(msg);
     if (!controller.demo) {
       await Future<void>.delayed(const Duration(milliseconds: 800));
@@ -355,6 +429,7 @@ class _TunnelsPageState extends State<TunnelsPage> {
     final msg = await controller.setTunnelEnabled(selected, _pendingEnabled);
     if (!mounted) return;
     setState(() {});
+    _clearDraft();
     _showFeedback(msg);
   }
 
@@ -395,6 +470,7 @@ class _TunnelsPageState extends State<TunnelsPage> {
       _selectedName = null;
       _creating = false;
     });
+    _clearDraft();
     _ensureSelection();
     _showFeedback(msg);
   }
@@ -468,6 +544,7 @@ class _TunnelsPageState extends State<TunnelsPage> {
                   selectedName: _creating ? null : _selectedName,
                   onCategory: (value) => setState(() {
                     _category = value;
+                    _rememberDraft();
                   }),
                   onSelect: _selectTunnel,
                   presetState: _presetState,
@@ -515,8 +592,12 @@ class _TunnelsPageState extends State<TunnelsPage> {
                   onType: (value) => setState(() {
                     _type = value;
                     _dirty = true;
+                    _rememberDraft();
                   }),
-                  onEnabled: (value) => setState(() => _pendingEnabled = value),
+                  onEnabled: (value) => setState(() {
+                    _pendingEnabled = value;
+                    _rememberDraft();
+                  }),
                   onApply: _applyEnabled,
                   onRefresh: _refresh,
                   onDelete: _confirmDelete,
