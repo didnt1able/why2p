@@ -136,9 +136,16 @@ jobs:
         with:
           name: I2PD-Desktop-x86_64.AppImage
 
+      - name: Download SHA-256 artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: I2PD-Desktop-x86_64.AppImage.sha256
+
       - name: Attach AppImage to the tag release
         uses: softprops/action-gh-release@v3
         with:
-          files: I2PD-Desktop-x86_64.AppImage
+          files: |
+            I2PD-Desktop-x86_64.AppImage
+            I2PD-Desktop-x86_64.AppImage.sha256
           fail_on_unmatched_files: true
           generate_release_notes: true
