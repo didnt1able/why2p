@@ -440,6 +440,80 @@ class TunnelEntry {
   };
 }
 
+class NetworkFormDraft {
+  NetworkFormDraft({
+    required this.cfg,
+    required this.savedBaseline,
+    required this.port,
+    required this.host,
+    required this.natGateway,
+    required this.savedGateway,
+    required this.address4,
+    required this.address6,
+    required this.bandwidth,
+    required this.share,
+    required this.reseed,
+    required this.ifname,
+    required this.ifname4,
+    required this.ifname6,
+  });
+
+  final AppRouterConfig cfg;
+  final AppRouterConfig savedBaseline;
+  final String port;
+  final String host;
+  final String natGateway;
+  final String savedGateway;
+  final String address4;
+  final String address6;
+  final String bandwidth;
+  final String share;
+  final String reseed;
+  final String ifname;
+  final String ifname4;
+  final String ifname6;
+}
+
+class TunnelFormDraft {
+  TunnelFormDraft({
+    required this.filter,
+    required this.category,
+    required this.selectedName,
+    required this.originalName,
+    required this.type,
+    required this.creating,
+    required this.pendingEnabled,
+    required this.dirty,
+    required this.name,
+    required this.host,
+    required this.port,
+    required this.keys,
+    required this.dest,
+    required this.inHops,
+    required this.outHops,
+    required this.inQty,
+    required this.outQty,
+  });
+
+  final String filter;
+  final String category;
+  final String? selectedName;
+  final String originalName;
+  final String type;
+  final bool creating;
+  final bool pendingEnabled;
+  final bool dirty;
+  final String name;
+  final String host;
+  final String port;
+  final String keys;
+  final String dest;
+  final String inHops;
+  final String outHops;
+  final String inQty;
+  final String outQty;
+}
+
 class AddressEntry {
   AddressEntry({
     required this.host,

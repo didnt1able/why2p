@@ -93,6 +93,8 @@ class AppController extends ChangeNotifier {
   String logsQuery = '';
   bool logsFollowing = true;
   bool logsWrapLines = false;
+  NetworkFormDraft? networkDraft;
+  TunnelFormDraft? tunnelDraft;
   String visiblePage = 'dashboard';
   Timer? _poll;
   bool _quitting = false;
