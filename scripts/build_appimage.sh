@@ -193,8 +193,50 @@ fi
 
 echo "==> Creating AppImage"
 OUT="$DIST/I2PD-Desktop-x86_64.AppImage"
-rm -f "$OUT"
-ARCH=x86_64 "$TOOLS/appimagetool/AppRun" "$APPDIR" "$OUT"
+ZSYNC="$OUT.zsync"
+# Stable GitHub asset names: Gear Lever, AppImageUpdate, and appimageupdatetool
+# resolve this string against the latest release. Keep the filename unversioned.
+UPDATE_INFORMATION="gh-releases-zsync|didnt1able|why2p|latest|I2PD-Desktop-x86_64.AppImage.zsync"
+rm -f "$OUT" "$ZSYNC" "$ROOT/I2PD-Desktop-x86_64.AppImage.zsync"
+# appimagetool looks up zsyncmake on PATH when -u is set, and writes the
+# .zsync into the current working directory rather than next to DESTINATION.
+export PATH="$TOOLS/appimagetool/usr/bin:$PATH"
+(
+  cd "$DIST"
+  ARCH=x86_64 "$TOOLS/appimagetool/AppRun" -u "$UPDATE_INFORMATION" "$APPDIR" "$OUT"
+)
 chmod +x "$OUT"
+rm -f "$ROOT/I2PD-Desktop-x86_64.AppImage.zsync"
+
+find_zsyncmake() {
+  if command -v zsyncmake >/dev/null 2>&1; then
+    command -v zsyncmake
+    return
+  fi
+  if [[ -x "$TOOLS/appimagetool/usr/bin/zsyncmake" ]]; then
+    printf '%s\n' "$TOOLS/appimagetool/usr/bin/zsyncmake"
+    return
+  fi
+  echo "zsyncmake is required to publish AppImage delta updates" >&2
+  exit 1
+}
+
+echo "==> Generating zsync from the final AppImage"
+ZSYNCMAKE="$(find_zsyncmake)"
+# Relative URL so AppImageUpdate fetches the AppImage next to the .zsync on the
+# same GitHub Release. Regenerating after chmod keeps the checksums aligned
+# with the uploaded bytes.
+(
+  cd "$DIST"
+  "$ZSYNCMAKE" -u "I2PD-Desktop-x86_64.AppImage" -o "I2PD-Desktop-x86_64.AppImage.zsync" "I2PD-Desktop-x86_64.AppImage"
+)
+if [[ ! -s "$ZSYNC" ]]; then
+  echo "zsync file was not written: $ZSYNC" >&2
+  exit 1
+fi
+
+echo "==> Verifying embedded update information"
+"$ROOT/scripts/verify_appimage_updateinfo.sh" "$OUT"
+
 echo "Wrote $OUT"
-ls -l "$OUT"
+ls -l "$OUT" "$ZSYNC"

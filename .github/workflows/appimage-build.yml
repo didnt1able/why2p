@@ -68,7 +68,9 @@ jobs:
             desktop-file-utils \
             file \
             unzip \
-            xz-utils
+            xz-utils \
+            zsync \
+            binutils
           sudo apt-get install -y --no-install-recommends libfuse2t64 \
             || sudo apt-get install -y --no-install-recommends libfuse2
 
@@ -103,6 +105,9 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: ./scripts/smoke_test_appimage.sh "$GITHUB_WORKSPACE/dist/I2PD-Desktop-x86_64.AppImage"
 
+      - name: Verify AppImage update information
+        run: ./scripts/verify_appimage_updateinfo.sh "$GITHUB_WORKSPACE/dist/I2PD-Desktop-x86_64.AppImage"
+
       - name: Write SHA-256
         run: |
           sha256sum dist/I2PD-Desktop-x86_64.AppImage | tee dist/I2PD-Desktop-x86_64.AppImage.sha256
@@ -121,5 +126,13 @@ jobs:
         with:
           name: I2PD-Desktop-x86_64.AppImage.sha256
           path: dist/I2PD-Desktop-x86_64.AppImage.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload zsync artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: I2PD-Desktop-x86_64.AppImage.zsync
+          path: dist/I2PD-Desktop-x86_64.AppImage.zsync
           if-no-files-found: error
           retention-days: 14

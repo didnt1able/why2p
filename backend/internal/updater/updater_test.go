@@ -52,6 +52,18 @@ func mockGitHub(t *testing.T, tag string, payload []byte, digest string) *httpte
 			"published_at": "2026-12-23T13:16:56Z",
 			"assets": []map[string]any{
 				{
+					"name":                 AssetFileName + ".zsync",
+					"browser_download_url": srv.URL + "/download/" + AssetFileName + ".zsync",
+					"size":                 128,
+					"digest":               "sha256:" + sha256Hex([]byte("zsync")),
+				},
+				{
+					"name":                 AssetFileName + ".sha256",
+					"browser_download_url": srv.URL + "/download/" + AssetFileName + ".sha256",
+					"size":                 64,
+					"digest":               "sha256:" + sha256Hex([]byte("checksum")),
+				},
+				{
 					"name":                 AssetFileName,
 					"browser_download_url": assetURL,
 					"size":                 len(payload),
