@@ -29,19 +29,35 @@ Target desktop: Bazzite / Fedora Atomic (x86_64, KDE Wayland with X11 fallback).
 
 ## Build
 
-Requirements: Go 1.27.5+, Flutter Linux desktop SDK, CMake, a C++20 compiler, Boost, OpenSSL, zlib, and AppImage tools (`linuxdeploy`, `appimagetool`).
+Requirements: Go 1.27.5+, Flutter Linux desktop SDK, CMake, a C++20 compiler, Boost, OpenSSL, zlib, AppImage tools (`linuxdeploy`, `appimagetool`), `zsyncmake`, and `readelf`.
 
 ```bash
 ./scripts/build_appimage.sh
 ```
 
-The script writes `dist/I2PD-Desktop-x86_64.AppImage`.
+The script writes `dist/I2PD-Desktop-x86_64.AppImage` and `dist/I2PD-Desktop-x86_64.AppImage.zsync`. The AppImage embeds GitHub update information so Gear Lever, AppImageUpdate, and `appimageupdatetool` can find later releases:
+
+```
+gh-releases-zsync|didnt1able|why2p|latest|I2PD-Desktop-x86_64.AppImage.zsync
+```
+
+Keep the AppImage file name `I2PD-Desktop-x86_64.AppImage`. The update string looks up that stable name on the latest GitHub Release.
+
+## Updates with Gear Lever or AppImageUpdate
+
+Install a release AppImage that already contains the embedded update information, then let Gear Lever manage it. Gear Lever reads `.upd_info` with `readelf` and, for `gh-releases-zsync`, queries `didnt1able/why2p` latest release for `I2PD-Desktop-x86_64.AppImage.zsync`. No extra repository URL is required when that section is present.
+
+If an older copy has no update information, set Gear Lever's update source to GitHub, repository `didnt1able/why2p`, and release file name `I2PD-Desktop-x86_64.AppImage` or `I2PD-Desktop-x86_64.AppImage.zsync`.
+
+AppImageUpdate and `appimageupdatetool` use the `.zsync` file for a delta download. Gear Lever uses the `.zsync` SHA-1 to detect a newer file, then downloads the AppImage from the same release.
+
+Delta updates start with the first GitHub Release that ships both the AppImage with embedded update information and `I2PD-Desktop-x86_64.AppImage.zsync`. Copies from earlier releases need one full download of that first update-enabled AppImage before later zsync updates can apply. Settings → Updates still downloads the full AppImage and checks the GitHub SHA-256 digest.
 
 ## GitHub Actions
 
 Pushes to `main`, pull requests, and manual runs build the Linux x86_64 AppImage with `scripts/build_appimage.sh` and upload `I2PD-Desktop-x86_64.AppImage` as a workflow artifact. Download it from the GitHub Actions run.
 
-Version tags named `v*` also attach that AppImage to the GitHub Release for the tag.
+Version tags named `v*` also attach that AppImage, its `.sha256`, and `I2PD-Desktop-x86_64.AppImage.zsync` to the GitHub Release for the tag.
 
 Pinned builder versions live in `packaging/versions.env` (`i2pd`, Go, Flutter, GeoIP month). A weekly scheduled workflow checks upstream releases and, when a major update lands, records the new pins, runs `go test -race ./...`, `flutter analyze`, and `flutter test`, rebuilds the AppImage, and opens or updates the `chore/scheduled-package-updates` pull request. Trigger the same check manually with **Scheduled package update** and optional `force_rebuild`.
 

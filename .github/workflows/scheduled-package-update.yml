@@ -213,6 +213,7 @@ jobs:
               f"- Workflow run and artifacts: {run_url}",
               "- Artifact `I2PD-Desktop-x86_64.AppImage`",
               "- Artifact `I2PD-Desktop-x86_64.AppImage.sha256`",
+              "- Artifact `I2PD-Desktop-x86_64.AppImage.zsync`",
               "",
               "Tests run before this branch was pushed: `go test -race ./...`, `flutter analyze`, `flutter test`.",
           ]

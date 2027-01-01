@@ -3,6 +3,7 @@
 /build/
 *.AppImage
 *.AppImage.part*
+*.zsync
 
 # Go
 /backend/bin/
